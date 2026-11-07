@@ -1,0 +1,329 @@
+/* ==========================================================================
+   APUYA: DSS - Reports & Management page
+   Shell, tables, badges and buttons come from portal.css.
+   ========================================================================== */
+
+.report-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.tone-green {
+  color: var(--green-ink);
+  font-weight: 600;
+}
+
+.tone-orange {
+  color: var(--orange-ink);
+  font-weight: 600;
+}
+
+.tone-red {
+  color: var(--red-ink);
+  font-weight: 600;
+}
+
+.badge-gray {
+  background: #e3e8e8;
+  color: #4a5a58;
+}
+
+.badge-teal {
+  background: #dcf6f4;
+  color: var(--teal-ink);
+}
+
+/* ---------------- Export & generate ---------------- */
+.export-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.fm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--teal-ink);
+  min-width: 0;
+}
+
+.fm-field .select {
+  width: 100%;
+  min-width: 0;
+  background-color: var(--soft);
+}
+
+.report-preview {
+  min-height: 220px;
+  border: 1.5px solid var(--soft-line);
+  border-radius: 8px;
+  background: #dffdfb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.report-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  color: #6fb7b0;
+  font-size: 12.5px;
+}
+
+.report-empty strong {
+  font-size: 14px;
+  color: #5fa9a3;
+}
+
+.report-doc {
+  width: 100%;
+  align-self: stretch;
+  background: #fff;
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 18px 20px;
+  color: var(--ink);
+}
+
+.report-doc[hidden] {
+  display: none;
+}
+
+.report-doc h3 {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--teal-ink);
+}
+
+.report-brand {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.report-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 6px 0 14px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.report-meta strong {
+  color: var(--ink);
+}
+
+.report-doc .table-wrap {
+  max-height: 340px;
+  overflow: auto;
+}
+
+.report-note {
+  margin-top: 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.export-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.btn-wide {
+  min-width: 220px;
+  background: var(--thead);
+  border-color: var(--thead);
+}
+
+.btn-wide:hover {
+  background: var(--teal);
+}
+
+.btn-wide:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.btn-download {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 18px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1.5px solid var(--teal);
+  background: #fff;
+  color: var(--teal-ink);
+}
+
+.btn-download:hover {
+  background: var(--soft);
+}
+
+.btn-download[hidden] {
+  display: none;
+}
+
+/* ---------------- Heat map ---------------- */
+.heat-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 18px;
+}
+
+.heat-scroll {
+  overflow-x: auto;
+  padding: 4px;
+}
+
+.heat-grid {
+  --cell: 26px;
+  display: grid;
+  grid-template-columns: 40px repeat(12, var(--cell));
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-width: max-content;
+  margin: 0 auto;
+}
+
+.heat-day,
+.heat-month {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--teal-ink);
+}
+
+.heat-day {
+  text-align: right;
+  padding-right: 6px;
+}
+
+.heat-month {
+  text-align: center;
+}
+
+.hm {
+  display: inline-block;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.hm-low {
+  background: #9fd0ca;
+}
+
+.hm-med {
+  background: #2db8af;
+}
+
+.hm-peak {
+  background: #007a72;
+}
+
+.heat-grid .hm {
+  width: var(--cell);
+  height: var(--cell);
+}
+
+.heat-legend {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-self: end;
+}
+
+.heat-legend li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--teal-ink);
+}
+
+.heat-legend .hm {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+
+@media (max-width: 1100px) {
+  .export-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .heat-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .heat-legend {
+    flex-direction: row;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 900px) {
+  .report-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .export-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------- Print: only the generated report ---------------- */
+@media print {
+  body.print-report * {
+    visibility: hidden !important;
+  }
+
+  body.print-report #reportPreview,
+  body.print-report #reportPreview * {
+    visibility: visible !important;
+  }
+
+  body.print-report #reportPreview {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    border: 0;
+    background: #fff;
+    padding: 0;
+  }
+
+  body.print-report .report-doc {
+    border: 0;
+    padding: 0;
+  }
+
+  body.print-report .report-doc .table-wrap {
+    max-height: none;
+    overflow: visible;
+  }
+}

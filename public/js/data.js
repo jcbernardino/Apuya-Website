@@ -1,0 +1,907 @@
+// APUYA: DSS - data layer.
+// One place that talks to the database. Every page uses window.Data:
+//   Data.inventory / Data.tanks / Data.trips : list(), save(item), remove(id), subscribe(cb)
+//   Data.auth                                : signIn, signOut, session, profile
+//   Data.ready                               : resolves once the page may show (signed in)
+// With Supabase configured (js/config.js) everything is stored in the cloud database.
+// Without it, the same calls fall back to this browser's localStorage (offline demo).
+
+window.Data = (function () {
+  "use strict";
+
+  const cfg = window.APUYA_CONFIG || {};
+  const configured =
+    /^https:\/\/.+/.test(cfg.SUPABASE_URL || "") &&
+    (cfg.SUPABASE_ANON_KEY || "").length > 20 &&
+    !/YOUR_/i.test((cfg.SUPABASE_URL || "") + (cfg.SUPABASE_ANON_KEY || ""));
+
+  const mode = configured ? "supabase" : "local";
+  const sb =
+    configured && window.supabase && window.supabase.createClient
+      ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY)
+      : null;
+
+  function needClient() {
+    if (!sb) throw new Error("Could not load Supabase. Check your internet connection and js/config.js.");
+    return sb;
+  }
+
+  let lastWrite = 0; // ignore live-update echoes of our own writes
+  const touch = () => (lastWrite = Date.now());
+
+  /* ------------------------------------------------------------------
+     Row <-> object mapping (database snake_case <-> page camelCase)
+     ------------------------------------------------------------------ */
+  const DEFS = {
+    inventory: {
+      table: "inventory_records",
+      order: { col: "created_at", asc: true },
+      fromRow: (r) => ({
+        id: r.id,
+        product: r.product,
+        branch: r.branch,
+        beginning: r.beginning,
+        additional: r.additional,
+        remaining: r.remaining,
+        safety: r.safety_level,
+      }),
+      toRow: (o) => ({
+        id: o.id || undefined,
+        product: o.product,
+        branch: o.branch,
+        beginning: o.beginning,
+        additional: o.additional,
+        remaining: o.remaining,
+        safety_level: o.safety,
+      }),
+      local: { key: "apuya.dss.inventory.records.v2", insertAtEnd: true },
+    },
+    tanks: {
+      table: "tanks",
+      order: { col: "created_at", asc: false },
+      fromRow: (r) => ({
+        id: r.id,
+        size: r.size,
+        status: r.status,
+        location: r.location,
+        updated: Date.parse(r.updated_at) || Date.now(),
+      }),
+      toRow: (o) => ({
+        id: o.id,
+        size: o.size,
+        status: o.status,
+        location: o.location,
+      }),
+      local: { key: "apuya.dss.tanks.v2", insertAtEnd: false },
+    },
+    trips: {
+      table: "trips",
+      order: { col: "created_at", asc: false },
+      fromRow: (r) => ({
+        id: r.id,
+        driver: r.driver,
+        type: r.vehicle_type,
+        make: r.make,
+        plate: r.plate,
+        from: r.from_place,
+        to: r.to_place,
+        full: r.full_goods,
+        empties: r.empties,
+        timeIn: r.time_in || "",
+        timeOut: r.time_out || "",
+        status: r.status,
+        progress: r.progress,
+        approved: r.approved,
+        route: r.route || null,
+      }),
+      toRow: (o) => ({
+        id: o.id || undefined,
+        driver: o.driver,
+        vehicle_type: o.type,
+        make: o.make,
+        plate: o.plate,
+        from_place: o.from,
+        to_place: o.to,
+        full_goods: o.full,
+        empties: o.empties == null ? null : o.empties,
+        time_in: o.timeIn || null,
+        time_out: o.timeOut || null,
+        status: o.status,
+        progress: Math.round(o.progress),
+        approved: !!o.approved,
+        route: o.route || null,
+      }),
+      local: { key: "apuya.dss.fleet.v1", insertAtEnd: false },
+    },
+  };
+
+  /* ------------------------------------------------------------------
+     Offline demo data (only used when Supabase is NOT configured)
+     ------------------------------------------------------------------ */
+  function readOldBlob() {
+    try {
+      const b = JSON.parse(window.localStorage.getItem("apuya.dss.inventory.v1"));
+      return b && typeof b === "object" ? b : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  const SEEDS = {
+    inventory: () => {
+      const old = readOldBlob();
+      if (old && Array.isArray(old.inventory) && old.inventory.length) return old.inventory;
+      return [
+        { id: "i1", product: "11kg", branch: "Daet", beginning: 480, additional: 0, remaining: 120, safety: 500 },
+        { id: "i2", product: "5kg", branch: "San Lorenzo Ruiz", beginning: 600, additional: 0, remaining: 380, safety: 400 },
+        { id: "i3", product: "11kg", branch: "Pambuhan", beginning: 800, additional: 200, remaining: 610, safety: 400 },
+        { id: "i4", product: "50kg", branch: "Basud", beginning: 120, additional: 0, remaining: 95, safety: 80 },
+        { id: "i5", product: "5kg", branch: "Magang", beginning: 700, additional: 100, remaining: 540, safety: 300 },
+      ];
+    },
+    tanks: () => {
+      const old = readOldBlob();
+      if (old && Array.isArray(old.tanks) && old.tanks.length) return old.tanks;
+      const now = Date.now();
+      const min = 60 * 1000;
+      return [
+        { id: "TK-0042", size: "11kg", status: "full", location: "Daet", updated: now - 95 * min },
+        { id: "TK-0081", size: "5kg", status: "empty", location: "Pambuhan", updated: now - 110 * min },
+        { id: "TK-0019", size: "50kg", status: "defective", location: "Magang", updated: now - 26 * 60 * min },
+        { id: "TK-0055", size: "11kg", status: "full", location: "Alawihao", updated: now - 45 * min },
+        { id: "TK-0056", size: "11kg", status: "full", location: "San Roque", updated: now - 20 * min },
+      ];
+    },
+    trips: () => {
+      // Bring over deliveries typed into the very first map-only version, if any.
+      try {
+        const old = JSON.parse(window.localStorage.getItem("apuya.dss.deliveries.v1"));
+        if (Array.isArray(old) && old.length) {
+          const map = { loading: "pending", enroute: "enroute", delivered: "closed" };
+          return old
+            .slice()
+            .reverse()
+            .map((d, i) => ({
+              id: "#TRP-" + (201 + i),
+              driver: d.rider || "",
+              type: d.type || "Truck",
+              make: d.make || "",
+              plate: d.plate || "",
+              from: d.from,
+              to: d.to,
+              full: 0,
+              empties: null,
+              timeIn: "",
+              timeOut: "",
+              status: map[d.status] || "pending",
+              progress: d.progress || 0,
+              approved: false,
+              route: d.route || null,
+            }))
+            .reverse();
+        }
+      } catch (err) {
+        /* use sample trips */
+      }
+      return [
+        { id: "#TRP-201", driver: "J. Avila", type: "Truck", make: "Isuzu", plate: "XPJ440", from: "Daet", to: "Jose Panganiban", full: 120, empties: 118, timeIn: "08:00", timeOut: "13:45", status: "closed", progress: 100, approved: false, route: null },
+        { id: "#TRP-202", driver: "M. Dela Cruz", type: "L300", make: "Mitsubishi", plate: "XPJ332", from: "Daet", to: "Mercedes (Pambuhan)", full: 85, empties: 72, timeIn: "09:30", timeOut: "", status: "enroute", progress: 55, approved: false, route: null },
+        { id: "#TRP-203", driver: "B. Santos", type: "Hauler", make: "Hino", plate: "XPJ219", from: "Daet", to: "Labo", full: 200, empties: null, timeIn: "11:00", timeOut: "", status: "pending", progress: 0, approved: false, route: null },
+      ];
+    },
+  };
+
+  /* ------------------------------------------------------------------
+     Table access: Supabase backend
+     ------------------------------------------------------------------ */
+  function supabaseTable(name, def) {
+    return {
+      async list() {
+        const { data, error } = await needClient()
+          .from(def.table)
+          .select("*")
+          .order(def.order.col, { ascending: def.order.asc });
+        if (error) throw error;
+        return data.map(def.fromRow);
+      },
+      async save(obj) {
+        touch();
+        const row = def.toRow(obj);
+        const q = needClient().from(def.table);
+        const req = row.id === undefined ? q.insert(row) : q.upsert(row, { onConflict: "id" });
+        const { data, error } = await req.select().single();
+        if (error) throw error;
+        touch();
+        return def.fromRow(data);
+      },
+      async remove(id) {
+        touch();
+        const { error } = await needClient().from(def.table).delete().eq("id", id);
+        if (error) throw error;
+        touch();
+      },
+      subscribe(cb) {
+        if (!sb) return () => {};
+        let timer = null;
+        const channel = sb
+          .channel("rt-" + name + "-" + Math.random().toString(36).slice(2, 8))
+          .on("postgres_changes", { event: "*", schema: "public", table: def.table }, () => {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+              if (Date.now() - lastWrite > 1500) cb();
+            }, 300);
+          })
+          .subscribe();
+        return () => sb.removeChannel(channel);
+      },
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     Table access: offline demo backend (localStorage)
+     ------------------------------------------------------------------ */
+  function localTable(name, def) {
+    const key = def.local.key;
+
+    function read() {
+      try {
+        const data = JSON.parse(window.localStorage.getItem(key));
+        if (Array.isArray(data)) return data;
+      } catch (err) {
+        /* fall through to seed */
+      }
+      const seeded = SEEDS[name]();
+      write(seeded);
+      return seeded;
+    }
+
+    function write(arr) {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(arr));
+      } catch (err) {
+        /* storage unavailable: changes just won't survive a reload */
+      }
+    }
+
+    function newId(arr) {
+      if (name === "trips") {
+        const nums = arr
+          .map((t) => parseInt(String(t.id).replace(/\D/g, ""), 10))
+          .filter(Number.isFinite);
+        return "#TRP-" + ((nums.length ? Math.max.apply(null, nums) : 200) + 1);
+      }
+      return "id" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    }
+
+    return {
+      async list() {
+        return read();
+      },
+      async save(obj) {
+        const arr = read();
+        const item = Object.assign({}, obj);
+        if (name === "tanks") item.updated = Date.now();
+        if (item.id == null) item.id = newId(arr);
+        const i = arr.findIndex((x) => x.id === item.id);
+        if (i >= 0) arr[i] = item;
+        else if (def.local.insertAtEnd) arr.push(item);
+        else arr.unshift(item);
+        write(arr);
+        return item;
+      },
+      async remove(id) {
+        write(read().filter((x) => x.id !== id));
+      },
+      subscribe(cb) {
+        const handler = (e) => {
+          if (e.key === key) cb();
+        };
+        window.addEventListener("storage", handler);
+        return () => window.removeEventListener("storage", handler);
+      },
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     Access control + audit trail
+     ------------------------------------------------------------------ */
+  const ROLES = ["owner", "branch_manager", "inventory_checker"];
+  const FEATURES = [
+    "kpi_dashboard",
+    "demand_forecast",
+    "kmeans_clustering",
+    "decision_recs",
+    "tank_tracking",
+    "trip_accountability",
+    "ims_sync",
+    "user_management",
+    "reports",
+  ];
+
+  function defaultPermission(role, feature) {
+  if (role === "owner") {
+    return true;
+  }
+
+  if (role === "branch_manager") {
+    return feature !== "user_management";
+  }
+
+  if (role === "inventory_checker") {
+    return [
+      "kpi_dashboard",
+      "ims_sync",
+      "tank_tracking",
+      "trip_accountability"
+    ].includes(feature);
+  }
+
+  return false;
+}
+
+  function lsRead(key, seedFn) {
+    try {
+      const v = JSON.parse(window.localStorage.getItem(key));
+      if (Array.isArray(v)) return v;
+    } catch (err) {
+      /* seed below */
+    }
+    const seeded = seedFn();
+    lsWrite(key, seeded);
+    return seeded;
+  }
+
+  function lsWrite(key, v) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(v));
+    } catch (err) {
+      /* storage unavailable */
+    }
+  }
+
+  function sbSubscribe(tableName, cb) {
+    if (!sb) return () => {};
+    let timer = null;
+    const channel = sb
+      .channel("rt-" + tableName + "-" + Math.random().toString(36).slice(2, 8))
+      .on("postgres_changes", { event: "*", schema: "public", table: tableName }, () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          if (Date.now() - lastWrite > 1500) cb();
+        }, 300);
+      })
+      .subscribe();
+    return () => sb.removeChannel(channel);
+  }
+
+  function lsSubscribe(key, cb) {
+    const handler = (e) => {
+      if (e.key === key) cb();
+    };
+    window.addEventListener("storage", handler);
+    return () => window.removeEventListener("storage", handler);
+  }
+
+  // ----- permissions: [{ role, feature, allowed }] -----
+  const PERM_KEY = "apuya.dss.permissions.v1";
+
+  const permissions = {
+    async list() {
+      if (mode === "supabase") {
+        const { data, error } = await needClient()
+          .from("role_permissions")
+          .select("role, feature, allowed");
+        if (error) throw error;
+        return data;
+      }
+
+      return lsRead(PERM_KEY, () => {
+        const out = [];
+        ROLES.forEach((r) =>
+          FEATURES.forEach((f) =>
+            out.push({ role: r, feature: f, allowed: defaultPermission(r, f) })
+          )
+        );
+        return out;
+      });
+    },
+
+    async set(role, feature, allowed) {
+      if (mode === "supabase") {
+        touch();
+        const { error } = await needClient()
+          .from("role_permissions")
+          .upsert(
+            {
+              role: role,
+              feature: feature,
+              allowed: allowed,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "role,feature" }
+          );
+        if (error) throw error;
+        touch();
+        return;
+      }
+
+      const all = await permissions.list();
+      const row = all.find((p) => p.role === role && p.feature === feature);
+      if (row) row.allowed = allowed;
+      else all.push({ role: role, feature: feature, allowed: allowed });
+      lsWrite(PERM_KEY, all);
+    },
+
+    subscribe(cb) {
+      return mode === "supabase"
+        ? sbSubscribe("role_permissions", cb)
+        : lsSubscribe(PERM_KEY, cb);
+    },
+  };
+
+  // ----- activity log: [{ id, at, user, action, result, ip }] -----
+  const ACT_KEY = "apuya.dss.activity.v1";
+
+  const activity = {
+    async list(limit) {
+      const n = limit || 100;
+
+      if (mode === "supabase") {
+        const { data, error } = await needClient()
+          .from("activity_log")
+          .select("id, created_at, user_name, action, result, ip")
+          .order("created_at", { ascending: false })
+          .limit(n);
+
+        if (error) throw error;
+
+        return data.map((r) => ({
+          id: r.id,
+          at: Date.parse(r.created_at),
+          user: r.user_name || "System",
+          action: r.action,
+          result: r.result,
+          ip: r.ip || "",
+        }));
+      }
+
+      return lsRead(ACT_KEY, () => {
+        const now = Date.now();
+        const min = 60 * 1000;
+
+        return [
+          { id: 5, at: now - 12 * min, user: "R. Cruz", action: "Executed IMS Sync — Inventory Module", result: "ok", ip: "192.168.1.42" },
+          { id: 4, at: now - 40 * min, user: "A. Lim", action: "Approved Reorder Suggestion — Novaliches 11kg +350 units", result: "approved", ip: "192.168.1.10" },
+          { id: 3, at: now - 70 * min, user: "J. Santos", action: "Validated Transaction #T-8820 — Quezon City 11kg", result: "ok", ip: "192.168.1.55" },
+          { id: 2, at: now - 85 * min, user: "System", action: "Failed IMS Sales Sync — Connection timeout (Retry scheduled)", result: "failed", ip: "" },
+          { id: 1, at: now - 100 * min, user: "A. Lim", action: "Added new user: M. Dela Cruz (Branch Manager — Caloocan)", result: "ok", ip: "192.168.1.10" },
+        ].slice(0, n);
+      }).slice(0, n);
+    },
+
+    // Fire-and-forget: a failed log entry must never block what the person was doing.
+    async log(action, result) {
+      const res = result || "ok";
+
+      try {
+        if (mode === "supabase") {
+          if (!sb) return;
+          touch();
+          await sb.from("activity_log").insert({ action: action, result: res });
+          touch();
+          return;
+        }
+
+        const all = lsRead(ACT_KEY, () => []);
+        all.unshift({
+          id: Date.now(),
+          at: Date.now(),
+          user: currentUser ? currentUser.name : "Juan Dela Cruz",
+          action: action,
+          result: res,
+          ip: "",
+        });
+        lsWrite(ACT_KEY, all.slice(0, 200));
+      } catch (err) {
+        console.warn("[APUYA] activity log failed:", err);
+      }
+    },
+
+    subscribe(cb) {
+      return mode === "supabase"
+        ? sbSubscribe("activity_log", cb)
+        : lsSubscribe(ACT_KEY, cb);
+    },
+  };
+
+  // ----- staff accounts: [{ id, name, email, role, branch }] -----
+  const USERS_KEY = "apuya.dss.users.v1";
+
+  async function adminApi(method, path, body) {
+    const token = await auth.token();
+    let res;
+
+    try {
+      res = await fetch(path, {
+        method: method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (err) {
+      throw new Error("Can't reach the server. Start it with npm start and open http://localhost:3000.");
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      throw new Error((data && data.message) || "Request failed (" + res.status + ").");
+    }
+    return data;
+  }
+
+  const users = {
+    async list() {
+      if (mode === "supabase") {
+        const { data, error } = await needClient()
+          .from("profiles")
+          .select("id, full_name, email, role, branch, created_at")
+          .order("created_at", { ascending: true });
+
+        if (error) throw error;
+
+        return data.map((r) => ({
+          id: r.id,
+          name: r.full_name,
+          email: r.email || "",
+          role: r.role,
+          branch: r.branch || "",
+        }));
+      }
+
+      return lsRead(USERS_KEY, () => [
+        { id: "u-owner", name: "Juan Dela Cruz", email: "businessowneracc1@gmail.com", role: "owner", branch: "" },
+        { id: "u-2", name: "A. Lim", email: "a.lim@example.com", role: "branch_manager", branch: "Daet" },
+        { id: "u-3", name: "R. Cruz", email: "r.cruz@example.com", role: "inventory_checker", branch: "Basud" },
+        { id: "u-4", name: "J. Santos", email: "j.santos@example.com", role: "inventory_checker", branch: "Magang" },
+      ]);
+    },
+
+    async setRole(id, role) {
+      if (mode === "supabase") {
+        touch();
+        const { error } = await needClient()
+          .from("profiles")
+          .update({ role: role })
+          .eq("id", id);
+
+        if (error) throw error;
+        touch();
+        return;
+      }
+
+      const all = await users.list();
+      const u = all.find((x) => x.id === id);
+      if (u) u.role = role;
+      lsWrite(USERS_KEY, all);
+    },
+
+    async create(p) {
+      if (mode === "supabase") {
+        touch();
+        await adminApi("POST", "/api/admin/users", p);
+        touch();
+        return;
+      }
+
+      const all = await users.list();
+      all.push({
+        id: "u" + Date.now().toString(36),
+        name: p.name,
+        email: p.email,
+        role: p.role,
+        branch: p.branch || "",
+      });
+      lsWrite(USERS_KEY, all);
+    },
+
+    async remove(id) {
+      if (mode === "supabase") {
+        touch();
+        await adminApi("DELETE", "/api/admin/users/" + encodeURIComponent(id));
+        touch();
+        return;
+      }
+
+      lsWrite(USERS_KEY, (await users.list()).filter((u) => u.id !== id));
+    },
+
+    subscribe(cb) {
+      return mode === "supabase"
+        ? sbSubscribe("profiles", cb)
+        : lsSubscribe(USERS_KEY, cb);
+    },
+  };
+
+  const make = (name) =>
+    mode === "supabase"
+      ? supabaseTable(name, DEFS[name])
+      : localTable(name, DEFS[name]);
+
+  /* ------------------------------------------------------------------
+     Auth
+     ------------------------------------------------------------------ */
+  const auth = {
+    async session() {
+      if (!sb) return null;
+      const { data } = await sb.auth.getSession();
+      return data.session || null;
+    },
+
+    async signIn(email, password) {
+      const { error } = await needClient().auth.signInWithPassword({
+        email: email,
+        password: password,
+      });
+      if (error) throw error;
+    },
+
+    async signOut() {
+      if (sb) await sb.auth.signOut();
+    },
+async verifyCurrentPassword(password) {
+  const client = needClient();
+  const session = await auth.session();
+
+  if (!session || !session.user || !session.user.email) {
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
+  const { error } = await client.auth.signInWithPassword({
+    email: session.user.email,
+    password: password
+  });
+
+  if (error) {
+    throw new Error("Your current password is incorrect.");
+  }
+
+  return true;
+},
+    // Update the password of the currently signed-in Supabase user.
+    async updatePassword(newPassword) {
+      if (!sb) {
+        throw new Error(
+          "Password changes require a connected Supabase account. Configure js/config.js first."
+        );
+      }
+
+      if (typeof newPassword !== "string" || newPassword.length < 6) {
+        throw new Error("Password must be at least 6 characters long.");
+      }
+
+      const s = await auth.session();
+
+      if (!s) {
+        throw new Error("Your session has expired. Please sign in again.");
+      }
+
+      const { error } = await sb.auth.updateUser({
+        password: newPassword,
+      });
+
+      if (error) throw error;
+    },
+async uploadAvatar(file) {
+  const client = needClient();
+  const session = await auth.session();
+
+  if (!session || !session.user) {
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+
+  if (!file || !file.type.startsWith("image/")) {
+    throw new Error("Please select a valid image.");
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error("The image must be 5 MB or smaller.");
+  }
+
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ];
+
+  if (!allowedTypes.includes(file.type)) {
+    throw new Error("Use a JPG, PNG, or WebP image.");
+  }
+
+  const extensionByType = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp"
+  };
+
+  const userId = session.user.id;
+  const path = userId + "/avatar." + extensionByType[file.type];
+
+  const { error: uploadError } = await client.storage
+    .from("profile-photos")
+    .upload(path, file, {
+      upsert: true,
+      contentType: file.type,
+      cacheControl: "3600"
+    });
+
+  if (uploadError) throw uploadError;
+
+  const { data } = client.storage
+    .from("profile-photos")
+    .getPublicUrl(path);
+
+  const avatarUrl = data.publicUrl + "?t=" + Date.now();
+
+  const { error: profileError } = await client
+    .from("profiles")
+    .update({ avatar_url: avatarUrl })
+    .eq("id", userId);
+
+  if (profileError) throw profileError;
+
+  return avatarUrl;
+},
+    async token() {
+      const s = await auth.session();
+      return s ? s.access_token : null;
+    },
+
+    async profile() {
+      const s = await auth.session();
+      if (!s) return null;
+
+      const { data, error } = await sb
+        .from("profiles")
+.select("full_name, role, branch, avatar_url")
+        .eq("id", s.user.id)
+        .maybeSingle();
+
+      if (error || !data) return null;
+
+      return {
+  id: s.user.id,
+  email: s.user.email,
+  name: data.full_name,
+  role: data.role,
+  branch: data.branch || "",
+  avatarUrl: data.avatar_url || ""
+};
+    },
+  };
+
+  /* ------------------------------------------------------------------
+     Page guard: app pages (<html data-protected>) need a signed-in staff user.
+     ------------------------------------------------------------------ */
+  const ROLE_LABEL = {
+    owner: "Business Owner",
+    branch_manager: "Branch Manager",
+    inventory_checker: "Inventory Checker",
+  };
+
+  let currentUser = null;
+  let ready = Promise.resolve();
+
+  const root = document.documentElement;
+
+  if (mode === "supabase" && root.hasAttribute("data-protected")) {
+    root.style.visibility = "hidden";
+
+    const show = () => (root.style.visibility = "");
+    const never = new Promise(() => {});
+
+    const check = (async () => {
+      if (!sb) return;
+
+      const s = await auth.session();
+
+      if (!s) {
+        window.location.replace("index.html");
+        return never;
+      }
+
+      const p = await auth.profile();
+
+      if (!p) {
+        await auth.signOut();
+        window.location.replace("index.html?denied=1");
+        return never;
+      }
+
+      currentUser = p;
+    })().catch((err) => console.error("[APUYA] auth check failed:", err));
+
+    // Never leave the screen blank if the network hangs.
+    ready = Promise.race([
+      check,
+      new Promise((r) => window.setTimeout(r, 9000)),
+    ])
+      .then(async () => {
+        // Role permissions (js/access.js): hides what this role may not use, or sends them elsewhere.
+        if (currentUser && window.Access) {
+          await window.Access.init(currentUser);
+        }
+      })
+      .catch((err) => console.error("[APUYA] access check failed:", err))
+      .then(show);
+  }
+
+  function initials(name) {
+    const parts = String(name || "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    if (!parts.length) return "--";
+
+    return (
+      parts[0][0] +
+      (parts.length > 1 ? parts[1][0] : "")
+    ).toUpperCase();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    // Signed-in user shown in the sidebar.
+    ready.then(() => {
+      if (!currentUser) return;
+
+      const nameEl = document.querySelector(".user-name");
+      const roleEl = document.querySelector(".user-role");
+      const avatar = document.querySelector(".sidebar-user .avatar");
+
+      if (nameEl) nameEl.textContent = currentUser.name;
+
+      if (roleEl) {
+        roleEl.textContent =
+          ROLE_LABEL[currentUser.role] || currentUser.role;
+      }
+
+      if (avatar) avatar.textContent = initials(currentUser.name);
+    });
+
+    // Offline demo notice on app pages.
+    const toolbar = document.querySelector(".content .toolbar");
+
+    if (mode === "local" && toolbar) {
+      const note = document.createElement("div");
+      note.className = "mode-note";
+      note.textContent =
+        "Offline demo mode: Supabase is not connected yet, so data is saved in this browser only. See SETUP-SUPABASE.md.";
+
+      toolbar.parentNode.insertBefore(note, toolbar);
+    }
+  });
+
+  return {
+    mode: mode,
+    inventory: make("inventory"),
+    tanks: make("tanks"),
+    trips: make("trips"),
+    permissions: permissions,
+    activity: activity,
+    users: users,
+    ROLES: ROLES,
+    FEATURES: FEATURES,
+    log: activity.log,
+    auth: auth,
+
+    get ready() {
+      return ready;
+    },
+
+    get user() {
+      return currentUser;
+    },
+  };
+})();

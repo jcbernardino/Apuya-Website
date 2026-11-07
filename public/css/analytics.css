@@ -1,0 +1,676 @@
+/* ==========================================================================
+   APUYA: DSS - Strategic Analytics & DSS page
+   Shared shell, tables, badges, buttons, dialogs come from portal.css.
+   ========================================================================== */
+
+/* ---------------- Demand forecasting table ---------------- */
+.forecast-scroll {
+  padding-right: 6px;
+}
+
+.tone-red {
+  color: var(--red-ink);
+  font-weight: 600;
+}
+
+.tone-orange {
+  color: var(--orange-ink);
+  font-weight: 600;
+}
+
+/* ---------------- Historical vs forecasted demand chart ---------------- */
+.select-sm {
+  height: 34px;
+  min-width: 170px;
+  font-size: 12px;
+  padding-left: 12px;
+}
+
+.chart-scroll {
+  overflow-x: auto;
+  padding: 4px 0 2px;
+}
+
+.chart-panel {
+  min-width: 520px;
+  max-width: 700px;
+  margin: 0 auto;
+  background: #cffaf6;
+  border: 1px solid #9fdcd5;
+  border-radius: 4px;
+}
+
+.chart-panel svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ch-grid {
+  stroke: #83cfc8;
+  stroke-width: 1;
+}
+
+.ch-axis-text {
+  font-size: 11px;
+  fill: #2f5f5b;
+}
+
+.ch-zone-text {
+  font-size: 13px;
+  fill: #2a514d;
+  letter-spacing: 0.2px;
+}
+
+.ch-today {
+  stroke: #0a5a54;
+  stroke-width: 1.5;
+}
+
+.ch-actual {
+  fill: none;
+  stroke: #0a5a54;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: draw 0.9s ease-out;
+}
+
+.ch-forecast {
+  fill: none;
+  stroke: #1f9d92;
+  stroke-width: 2.5;
+  stroke-dasharray: 6 5;
+  stroke-linecap: round;
+  animation: fade 0.9s ease-out;
+}
+
+.ch-dot-actual {
+  fill: #0a5a54;
+}
+
+.ch-dot-forecast {
+  fill: #1f9d92;
+}
+
+.ch-dots {
+  animation: fade 0.9s ease-out;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------------- Delivery clustering ---------------- */
+.cluster-grid {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.cluster-scroll {
+  padding-right: 6px;
+}
+
+.data-table tbody tr[data-cluster] {
+  cursor: pointer;
+}
+
+.data-table tbody tr[data-cluster].is-selected td {
+  background: var(--soft);
+}
+
+.data-table tbody tr[data-cluster].is-selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--teal);
+}
+
+.map-panel {
+  background: var(--soft);
+  border: 1px solid var(--soft-line);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.map-panel svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.osm-map {
+  height: 340px;
+  border-radius: 6px;
+  z-index: 0;
+}
+
+.map-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.map-action {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--teal-line);
+  background: #fff;
+  color: var(--teal-ink);
+}
+
+.map-action:hover {
+  background: #c3f6f2;
+}
+
+.map-caption {
+  min-height: 2.6em;
+  margin-top: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.map-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.cl-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.cl-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 68px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--teal-line);
+  background: var(--soft);
+  color: var(--teal-ink);
+}
+
+.cl-btn:hover {
+  background: #c3f6f2;
+}
+
+.cl-btn[aria-pressed="true"] {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #fff;
+}
+
+/* SVG map */
+.cl-bubble {
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+
+.cl-bubble circle.cl-area {
+  stroke-width: 1.5;
+  transition: stroke-width 0.2s ease;
+}
+
+.cl-bubble.is-dim {
+  opacity: 0.35;
+}
+
+.cl-bubble.is-selected circle.cl-area {
+  stroke-width: 3.5;
+}
+
+.cl-bubble:focus-visible {
+  outline: none;
+}
+
+.cl-bubble:focus-visible circle.cl-area {
+  stroke: #0a5a54;
+  stroke-width: 3.5;
+}
+
+.cl-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  fill: #0a5a54;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.map-grid-dot {
+  fill: #7fd1ca;
+}
+
+.map-compass {
+  fill: #2f5f5b;
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+/* ---------------- AI recommendations ---------------- */
+.recs-panel {
+  padding: 10px 12px 10px 10px;
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rec-card {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #fff;
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 12px 16px;
+}
+
+.rec-card.is-flash {
+  animation: rec-flash 2s ease;
+}
+
+@keyframes rec-flash {
+  0%,
+  65% {
+    box-shadow: 0 0 0 3px rgba(0, 133, 126, 0.4);
+    background: var(--soft);
+  }
+  100% {
+    box-shadow: 0 0 0 3px rgba(0, 133, 126, 0);
+    background: #fff;
+  }
+}
+
+.rec-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.rec-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--teal-ink);
+}
+
+.rec-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  margin: 3px 0 3px;
+}
+
+.rec-action {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--green-ink);
+}
+
+.rec-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.rec-card.is-done .rec-btn {
+  background: var(--green-soft);
+  border-color: #7fdca8;
+  color: var(--green-ink);
+}
+
+/* ---------------- Responsive ---------------- */
+@media (max-width: 1000px) {
+  .cluster-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .section-head {
+    flex-wrap: wrap;
+  }
+
+  .card-head {
+    flex-wrap: wrap;
+  }
+
+  .rec-card {
+    flex-wrap: wrap;
+  }
+
+  .rec-btn {
+    width: 100%;
+  }
+}
+
+/* ---------------- Delivery rider tracking ---------------- */
+.delivery-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(280px, 1.2fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.dl-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+}
+
+.dl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--teal-ink);
+  min-width: 0;
+}
+
+.dl-field input,
+.dl-field .select {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  border-radius: 6px;
+  border: 1.5px solid var(--teal-line);
+  background-color: #fff;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.dl-field .select {
+  padding-right: 38px;
+}
+
+.dl-field input:focus {
+  outline: none;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(0, 133, 126, 0.16);
+}
+
+.dl-error {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+  color: var(--red-ink);
+  background: var(--red-soft);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+
+.dl-actions {
+  grid-column: 1 / -1;
+}
+
+.dl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dl-item {
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--row);
+}
+
+.dl-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.dl-route {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dl-line {
+  font-size: 12.5px;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.dl-line strong {
+  color: var(--ink);
+}
+
+.dl-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+.dl-controls .select {
+  height: 34px;
+  min-width: 130px;
+  font-size: 12px;
+}
+
+.dl-progress {
+  flex: 1 1 140px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dl-progress input[type="range"] {
+  flex: 1;
+  accent-color: var(--teal);
+}
+
+.dl-mini-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--teal-line);
+  background: #fff;
+  color: var(--teal-ink);
+}
+
+.dl-mini-btn:hover {
+  background: #c3f6f2;
+}
+
+.dl-mini-btn.danger {
+  border-color: #f0a4a7;
+  color: var(--red-ink);
+}
+
+.dl-mini-btn.danger:hover {
+  background: var(--red-soft);
+}
+
+.badge-gray {
+  background: #e7ecec;
+  color: #4a5a58;
+}
+
+/* Rider pointer on the map */
+.rider-pin {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--teal);
+  border: 3px solid #fff;
+  box-shadow: 0 3px 10px rgba(0, 40, 36, 0.45);
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.rider-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  transform: translateX(-50%);
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 10px solid var(--teal);
+}
+
+.rider-pin.is-loading {
+  background: var(--orange);
+}
+
+.rider-pin.is-loading::after {
+  border-top-color: var(--orange);
+}
+
+.rider-pin.is-done {
+  background: #6b7f7d;
+}
+
+.rider-pin.is-done::after {
+  border-top-color: #6b7f7d;
+}
+
+.rider-pin svg {
+  width: 22px;
+  height: 22px;
+}
+
+.leaflet-tooltip.rider-tip {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--teal-ink);
+  border: 1px solid var(--teal-line);
+}
+
+.rider-popup {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #1c3b38;
+}
+
+.rider-popup strong {
+  color: #0a6b65;
+}
+
+@media (max-width: 900px) {
+  .delivery-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .dl-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Empty-tank pickup + legend on the map */
+.pickup-pin {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--orange);
+  border: 3px solid #fff;
+  box-shadow: 0 3px 10px rgba(0, 40, 36, 0.45);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  position: relative;
+}
+
+.pickup-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  transform: translateX(-50%);
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 9px solid var(--orange);
+}
+
+.pickup-pin svg {
+  width: 20px;
+  height: 20px;
+}
+
+.leaflet-tooltip.pickup-tip {
+  color: var(--orange-ink);
+  border-color: var(--orange);
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.map-legend .lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lg-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.lg-dot.lg-tank {
+  border-radius: 3px;
+  background: var(--orange);
+}
+
+.dl-pick {
+  margin-top: 2px;
+}
+
+.dl-pick .badge {
+  min-width: 0;
+  padding: 3px 8px;
+  margin-left: 2px;
+}
+
+.dl-link {
+  text-decoration: none;
+  display: inline-block;
+}

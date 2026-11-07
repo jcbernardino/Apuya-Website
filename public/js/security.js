@@ -1,0 +1,329 @@
+// APUYA: DSS - User Access & Security.
+// Role permission switches (RBAC), staff accounts, and the system activity log (audit trail).
+// Data comes from Supabase, or from this browser in offline demo mode.
+
+(function () {
+  "use strict";
+
+  const BRANCHES = ["Daet", "Basud", "San Lorenzo Ruiz", "San Roque", "Magang", "Pambuhan", "Alawihao"];
+  const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  const ICONS = {
+    crown:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8z"/></svg>',
+    user:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>',
+    clipboard:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4"/><path d="M9 14h6M9 17h4"/></svg>',
+  };
+
+  const ROLE_META = {
+    owner: { name: "Business Owner", sub: "Full strategic access \u2014 all branches", icon: "crown" },
+    branch_manager: { name: "Branch Manager", sub: "Tactical access \u2014 own branch only", icon: "user" },
+    inventory_checker: { name: "Inventory Checker", sub: "Operational access \u2014 data entry", icon: "clipboard" },
+  };
+
+  const FEATURE_LABEL = {
+    kpi_dashboard: "KPI Dashboard",
+    demand_forecast: "Demand Forecast",
+    kmeans_clustering: "K-Means Clustering",
+    decision_recs: "Decision Recommendations",
+    tank_tracking: "Tank Asset Tracking",
+    trip_accountability: "Trip Accountability",
+    ims_sync: "IMS Sync Control",
+    user_management: "User Management",
+    reports: "Reports Generation",
+  };
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function fail(err, what) {
+    console.error("[APUYA] " + what + ":", err);
+    Portal.toast("Couldn't " + what + ": " + (err && err.message ? err.message : "please try again"), 5200);
+  }
+
+  let perms = {}; // perms[role][feature] = true/false
+  let users = [];
+  let log = [];
+
+  function selfId() {
+    return window.Data && Data.user ? Data.user.id : "u-owner";
+  }
+
+  /* ---------------- role cards ---------------- */
+  function renderRoles() {
+    const grid = document.getElementById("roleGrid");
+    grid.replaceChildren();
+
+    Data.ROLES.forEach((role) => {
+      const meta = ROLE_META[role];
+      const card = el("section", "role-card");
+      card.setAttribute("aria-label", meta.name + " permissions");
+
+      const head = el("div", "role-head");
+      const icon = el("span", "role-icon");
+      icon.innerHTML = ICONS[meta.icon];
+      const titles = el("div");
+      titles.append(el("div", "role-name", meta.name), el("div", "role-sub", meta.sub));
+      head.append(icon, titles);
+      card.appendChild(head);
+
+      Data.FEATURES.forEach((feature) => {
+        // The owner always keeps everything; User Management is owner-only.
+        const locked = role === "owner" || feature === "user_management";
+        const on = role === "owner" ? true : feature === "user_management" ? false : Boolean(perms[role] && perms[role][feature]);
+
+        const row = el("div", "perm-row" + (locked ? " is-locked" : ""));
+        const label = el("span", "perm-label", FEATURE_LABEL[feature]);
+        label.id = "pl-" + role + "-" + feature;
+
+        const sw = el("button", "switch");
+        sw.type = "button";
+        sw.setAttribute("role", "switch");
+        sw.setAttribute("aria-checked", on ? "true" : "false");
+        sw.setAttribute("aria-labelledby", label.id);
+        if (locked) {
+          sw.disabled = true;
+          sw.title = role === "owner" ? "The owner always has full access." : "User Management is owner-only.";
+        } else {
+          sw.addEventListener("click", () => toggle(role, feature, sw));
+        }
+        row.append(label, sw);
+        card.appendChild(row);
+      });
+
+      grid.appendChild(card);
+    });
+  }
+
+  async function toggle(role, feature, sw) {
+    const next = sw.getAttribute("aria-checked") !== "true";
+    sw.setAttribute("aria-checked", next ? "true" : "false");
+    sw.classList.add("is-busy");
+    try {
+      await Data.permissions.set(role, feature, next);
+      perms[role] = perms[role] || {};
+      perms[role][feature] = next;
+      Data.log("Changed permission \u2014 " + ROLE_META[role].name + ": " + FEATURE_LABEL[feature] + " " + (next ? "ON" : "OFF"));
+      Portal.toast(ROLE_META[role].name + ": " + FEATURE_LABEL[feature] + " is now " + (next ? "on" : "off") + ".");
+      refreshLog();
+    } catch (err) {
+      sw.setAttribute("aria-checked", next ? "false" : "true");
+      fail(err, "change the permission");
+    } finally {
+      sw.classList.remove("is-busy");
+    }
+  }
+
+  async function refreshPerms() {
+    try {
+      const rows = await Data.permissions.list();
+      perms = {};
+      rows.forEach((r) => {
+        perms[r.role] = perms[r.role] || {};
+        perms[r.role][r.feature] = r.allowed;
+      });
+      renderRoles();
+    } catch (err) {
+      fail(err, "load the permissions");
+    }
+  }
+
+  /* ---------------- accounts ---------------- */
+  function renderUsers() {
+    const body = document.getElementById("userBody");
+    body.replaceChildren();
+    const me = selfId();
+
+    users.forEach((u) => {
+      const tr = el("tr");
+      tr.setAttribute("data-filter-item", "");
+
+      const nameCell = el("td", "strong", u.name);
+      if (u.id === me) nameCell.appendChild(el("span", "you-tag", "You"));
+
+      const roleCell = el("td");
+      if (u.id === me || u.role === "owner") {
+        roleCell.appendChild(el("span", "badge badge-teal", ROLE_META[u.role] ? ROLE_META[u.role].name : u.role));
+      } else {
+        const sel = el("select", "role-select");
+        sel.setAttribute("aria-label", "Role for " + u.name);
+        Data.ROLES.filter((r) => r !== "owner").forEach((r) => sel.appendChild(new Option(ROLE_META[r].name, r)));
+        sel.value = u.role;
+        sel.addEventListener("change", () => changeRole(u, sel));
+        roleCell.appendChild(sel);
+      }
+
+      const actions = el("div", "row-btns");
+      if (u.id !== me && u.role !== "owner") {
+        const del = el("button", "icon-mini danger");
+        del.type = "button";
+        del.title = "Remove " + u.name;
+        del.setAttribute("aria-label", "Remove " + u.name);
+        del.innerHTML = '<svg class="icon" width="15" height="15" aria-hidden="true"><use href="#icon-trash"></use></svg>';
+        del.addEventListener("click", () => removeUser(u));
+        actions.appendChild(del);
+      } else {
+        actions.appendChild(el("span", "muted", "\u2014"));
+      }
+      const actionCell = el("td", "ta-center");
+      actionCell.appendChild(actions);
+
+      tr.append(nameCell, el("td", null, u.email || "--"), roleCell, el("td", null, u.branch || "All branches"), actionCell);
+      body.appendChild(tr);
+    });
+
+    if (users.length === 0) {
+      const tr = el("tr");
+      const c = el("td", "muted ta-center", "No accounts yet.");
+      c.colSpan = 5;
+      tr.appendChild(c);
+      body.appendChild(tr);
+    }
+  }
+
+  async function refreshUsers() {
+    try {
+      users = await Data.users.list();
+      renderUsers();
+    } catch (err) {
+      fail(err, "load the accounts");
+    }
+  }
+
+  async function changeRole(u, sel) {
+    const before = u.role;
+    const next = sel.value;
+    try {
+      await Data.users.setRole(u.id, next);
+      u.role = next;
+      Data.log("Changed role of " + u.name + " from " + ROLE_META[before].name + " to " + ROLE_META[next].name);
+      Portal.toast(u.name + " is now " + ROLE_META[next].name + ".");
+      refreshLog();
+    } catch (err) {
+      sel.value = before;
+      fail(err, "change the role");
+    }
+  }
+
+  async function removeUser(u) {
+    const yes = await Portal.confirm({
+      title: "Remove " + u.name + "?",
+      body: "They will no longer be able to sign in. This cannot be undone.",
+      detail: u.email + " \u00B7 " + (ROLE_META[u.role] ? ROLE_META[u.role].name : u.role),
+      confirmText: "Remove",
+    });
+    if (!yes) return;
+    try {
+      await Data.users.remove(u.id);
+      users = users.filter((x) => x.id !== u.id);
+      renderUsers();
+      Data.log("Removed user: " + u.name + " (" + (ROLE_META[u.role] ? ROLE_META[u.role].name : u.role) + ")");
+      Portal.toast(u.name + " removed.");
+      refreshLog();
+    } catch (err) {
+      fail(err, "remove the account");
+    }
+  }
+
+  function addUser() {
+    Forms.open({
+      title: "Add User",
+      note: "They can sign in right away with this email and password. Ask them to keep it private.",
+      fields: [
+        { key: "name", label: "Full name", type: "text", placeholder: "e.g. M. Dela Cruz", maxlength: 60 },
+        { key: "email", label: "Email", type: "email", placeholder: "name@example.com", maxlength: 120 },
+        { key: "role", label: "Role", type: "select", options: Data.ROLES.filter((r) => r !== "owner").map((r) => ({ value: r, label: ROLE_META[r].name })) },
+        { key: "branch", label: "Branch (optional)", type: "text", list: BRANCHES, placeholder: "e.g. Daet", maxlength: 40, required: false },
+        { key: "password", label: "Temporary password", type: "password", placeholder: "At least 8 characters", maxlength: 72 },
+      ],
+      values: { name: "", email: "", role: "inventory_checker", branch: "", password: "" },
+      confirmText: "Create Account",
+      validate: (v) => {
+        v.email = v.email.toLowerCase();
+        if (v.name.length < 2) return "Please enter the person's full name.";
+        if (!EMAIL_PATTERN.test(v.email)) return "Please enter a valid email address.";
+        if (v.password.length < 8) return "Password must be at least 8 characters.";
+        if (users.some((u) => (u.email || "").toLowerCase() === v.email)) return "An account with that email already exists.";
+        return "";
+      },
+      onSave: async (v) => {
+        try {
+          await Data.users.create({ name: v.name, email: v.email, role: v.role, branch: v.branch || "", password: v.password });
+          await refreshUsers();
+          Data.log("Added new user: " + v.name + " (" + ROLE_META[v.role].name + (v.branch ? " \u2014 " + v.branch : "") + ")");
+          Portal.toast(v.name + " can now sign in.");
+          refreshLog();
+        } catch (err) {
+          fail(err, "create the account");
+        }
+      },
+    });
+  }
+
+  /* ---------------- activity log ---------------- */
+  function fmtTime(ms) {
+    const d = new Date(ms);
+    const p = (n) => String(n).padStart(2, "0");
+    const hms = p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return hms;
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " " + hms;
+  }
+
+  function actionCell(entry) {
+    const c = el("td");
+    const m = /^(\S+)(\s[\s\S]*)?$/.exec(entry.action);
+    if (m && (entry.result === "approved" || entry.result === "failed")) {
+      c.appendChild(el("span", entry.result === "failed" ? "log-failed" : "log-ok", m[1]));
+      c.appendChild(document.createTextNode(m[2] || ""));
+    } else {
+      c.textContent = entry.action;
+    }
+    return c;
+  }
+
+  function renderLog() {
+    const body = document.getElementById("logBody");
+    body.replaceChildren();
+    log.forEach((e) => {
+      const tr = el("tr");
+      tr.setAttribute("data-filter-item", "");
+      tr.append(el("td", "log-time", fmtTime(e.at)), el("td", null, e.user), actionCell(e), el("td", null, e.ip || "--"));
+      body.appendChild(tr);
+    });
+    if (log.length === 0) {
+      const tr = el("tr");
+      const c = el("td", "muted ta-center", "No activity recorded yet.");
+      c.colSpan = 4;
+      tr.appendChild(c);
+      body.appendChild(tr);
+    }
+  }
+
+  async function refreshLog() {
+    try {
+      log = await Data.activity.list(100);
+      renderLog();
+    } catch (err) {
+      fail(err, "load the activity log");
+    }
+  }
+
+  /* ---------------- boot ---------------- */
+  document.addEventListener("DOMContentLoaded", async () => {
+    document.getElementById("addUserBtn").addEventListener("click", addUser);
+
+    await Data.ready; // signed-in + role check (redirects people without User Management)
+    await Promise.all([refreshPerms(), refreshUsers(), refreshLog()]);
+
+    Data.permissions.subscribe(refreshPerms);
+    Data.users.subscribe(refreshUsers);
+    Data.activity.subscribe(refreshLog);
+  });
+})();

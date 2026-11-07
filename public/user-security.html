@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en" data-protected>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>APUYA: DSS - User Access &amp; Security</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/portal.css" />
+  <link rel="stylesheet" href="css/security.css" />
+  <script src="js/config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/data.js"></script>
+  <script src="js/access.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="icon-panel" viewBox="0 0 24 24">
+    <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+    <line x1="9" y1="4" x2="9" y2="20" stroke="currentColor" stroke-width="2" />
+  </symbol>
+
+  <symbol id="icon-grid" viewBox="0 0 24 24">
+    <rect x="3" y="3" width="7" height="7" rx="1.5" fill="currentColor" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" fill="currentColor" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" fill="currentColor" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" fill="currentColor" />
+  </symbol>
+
+  <symbol id="icon-chart" viewBox="0 0 24 24">
+    <line x1="5" y1="20" x2="5" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <line x1="12" y1="20" x2="12" y2="5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <line x1="19" y1="20" x2="19" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-table" viewBox="0 0 24 24">
+    <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+    <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" stroke-width="2" />
+    <line x1="9" y1="9" x2="9" y2="20" stroke="currentColor" stroke-width="2" />
+  </symbol>
+
+  <symbol id="icon-box" viewBox="0 0 24 24">
+    <path d="M4 8l8-4 8 4v8l-8 4-8-4V8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <path d="M4 8l8 4 8-4M12 12v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+  </symbol>
+
+  <symbol id="icon-report" viewBox="0 0 24 24">
+    <path d="M6 3h8l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <path d="M14 3v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <path d="M8.5 17v-3M12 17v-5M15.5 17v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-users" viewBox="0 0 24 24">
+    <circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2" />
+    <path d="M3.5 19c0-3 2.6-5 5.5-5s5.5 2 5.5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="2" />
+    <path d="M16 14c2.4 0 4.5 1.6 4.5 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-calendar" viewBox="0 0 24 24">
+    <rect x="3" y="4" width="18" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+    <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" stroke-width="2" />
+    <line x1="8" y1="2" x2="8" y2="6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <line x1="16" y1="2" x2="16" y2="6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-bell" viewBox="0 0 24 24">
+    <path d="M18 16v-5a6 6 0 1 0-12 0v5l-2 2h16l-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <path d="M10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-refresh" viewBox="0 0 24 24">
+    <path d="M20 11a8 8 0 1 0-.5 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </symbol>
+
+  <symbol id="icon-link" viewBox="0 0 24 24">
+    <path d="M9 15l6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <path d="M11 6l1-1a4 4 0 0 1 6 6l-1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <path d="M13 18l-1 1a4 4 0 0 1-6-6l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-search" viewBox="0 0 24 24">
+    <circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2" />
+    <line x1="16" y1="16" x2="20" y2="20" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-filter" viewBox="0 0 24 24">
+    <line x1="4" y1="8" x2="20" y2="8" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <line x1="4" y1="16" x2="20" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <circle cx="9" cy="8" r="2.4" fill="currentColor" />
+    <circle cx="15" cy="16" r="2.4" fill="currentColor" />
+  </symbol>
+
+  <symbol id="icon-chevron-down" viewBox="0 0 24 24">
+    <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </symbol>
+
+  <symbol id="icon-warning" viewBox="0 0 24 24">
+    <path d="M12 4l9 16H3L12 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <line x1="12" y1="10" x2="12" y2="14" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <circle cx="12" cy="17" r="1" fill="currentColor" />
+  </symbol>
+
+  <symbol id="icon-eye" viewBox="0 0 24 24">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2" />
+  </symbol>
+
+  <symbol id="icon-check" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+    <path d="M8 12.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </symbol>
+
+  <symbol id="icon-eye-off" viewBox="0 0 24 24">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2" />
+    <line x1="4" y1="20" x2="20" y2="4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-tank" viewBox="0 0 24 24">
+    <path d="M9 3h6M10 3v2.2M14 3v2.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    <path d="M8 21h8a2 2 0 0 0 2-2v-7a5 5 0 0 0-3-4.6V5.2H9v2.2A5 5 0 0 0 6 12v7a2 2 0 0 0 2 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <line x1="6.5" y1="14" x2="17.5" y2="14" stroke="currentColor" stroke-width="2" />
+  </symbol>
+
+  <symbol id="icon-map" viewBox="0 0 24 24">
+    <path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <path d="M9 4v13.5M15 6.5V20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+  </symbol>
+
+  <symbol id="icon-menu" viewBox="0 0 24 24">
+    <path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-close" viewBox="0 0 24 24">
+    <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-edit" viewBox="0 0 24 24">
+    <path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+    <path d="M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" />
+  </symbol>
+
+  <symbol id="icon-plus" viewBox="0 0 24 24">
+    <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+  </symbol>
+
+  <symbol id="icon-trash" viewBox="0 0 24 24">
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </symbol>
+</svg>
+
+  <div class="app">
+    <div class="backdrop" id="backdrop"></div>
+
+    <aside class="sidebar" id="sidebar" aria-label="Main menu">
+      <div class="sidebar-top">
+        <img class="sidebar-logo" src="assets/images/apuya-logo.png" alt="APUYA: DSS" />
+        <button
+    class="sidebar-toggle"
+    id="sidebarToggle"
+    type="button"
+    aria-label="Expand sidebar"
+    aria-expanded="false"
+    title="Expand sidebar"
+>
+    <img
+        class="sidebar-toggle-image sidebar-expand-image"
+        src="assets/images/nav-icons/sidebar-expand.png"
+        alt=""
+    >
+
+    <img
+        class="sidebar-toggle-image sidebar-collapse-image"
+        src="assets/images/nav-icons/sidebar-collapse.png"
+        alt=""
+    >
+</button>
+      </div>
+
+      
+<nav class="sidebar-nav" aria-label="Modules">
+
+    <a class="nav-item" title="Dashboard" href="dashboard.html">
+        <span class="nav-icon">
+            <img src="assets/images/nav-icons/dashboard.png"
+                 class="nav-image-icon" alt="">
+        </span>
+        <span class="nav-label">Dashboard</span>
+    </a>
+
+    <a class="nav-item" title="Strategic Analytics & DSS"
+       href="strategic-analytics.html">
+        <span class="nav-icon">
+            <img src="assets/images/nav-icons/strategic-analytics.png"
+                 class="nav-image-icon" alt="">
+        </span>
+        <span class="nav-label">Strategic Analytics & DSS</span>
+    </a>
+
+    <a class="nav-item" title="IMS Integration & Validation"
+       href="#" data-soon="IMS Integration & Validation">
+        <span class="nav-icon">
+            <img src="assets/images/nav-icons/ims-integration.png"
+                 class="nav-image-icon" alt="">
+        </span>
+        <span class="nav-label">IMS Integration & Validation</span>
+    </a>
+
+    <a class="nav-item" title="Inventory & Tank Monitoring"
+       href="inventory-tanks.html">
+        <span class="nav-icon">
+            <img src="assets/images/nav-icons/inventory-tank.png"
+                 class="nav-image-icon" alt="">
+        </span>
+        <span class="nav-label">Inventory & Tank Monitoring</span>
+    </a>
+
+    <a class="nav-item" title="Reports & Management"
+       href="reports-management.html">
+        <span class="nav-icon">
+            <img src="assets/images/nav-icons/reports.png"
+                 class="nav-image-icon" alt="">
+        </span>
+        <span class="nav-label">Reports & Management</span>
+    </a>
+
+    <a class="nav-item" title="User Access & Security"
+       href="user-security.html">
+        <span class="nav-icon">
+            <img src="assets/images/nav-icons/user-security.png"
+                 class="nav-image-icon" alt="">
+        </span>
+        <span class="nav-label">User Access & Security</span>
+    </a>
+
+</nav>
+
+
+      <div class="sidebar-user">
+        <a href="/profile.html"
+   class="avatar profile-avatar-link"
+   aria-label="Open user profile"
+   title="Open user profile">JB</a>
+        <div class="user-meta">
+          <div class="user-name">Juan Dela Cruz</div>
+          <div class="user-role">Business Owner</div>
+        </div>
+        <button class="logout-btn" id="logoutBtn" type="button">Log Out</button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="false">
+          <svg class="icon" width="22" height="22" aria-hidden="true"><use href="#icon-menu" /></svg>
+        </button>
+
+        <div class="topbar-title">
+          <h1>User Access &amp; Security</h1>
+          <p>RBAC &mdash; Role permissions and restrictions</p>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="date-pill">
+            <span class="sr-only">Data as of</span>
+            <svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-calendar" /></svg>
+            <span class="date-seg" id="dateMonth">May</span>
+            <span class="date-seg" id="dateDay">14</span>
+            <span class="date-seg" id="dateYear">2026</span>
+            <span class="date-seg date-time" id="dateTime">--:--:--</span>
+          </div>
+
+          <button class="icon-square" id="bellBtn" type="button" aria-label="View alerts">
+            <svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-bell" /></svg>
+          </button>
+          <button class="icon-square" id="refreshBtn" type="button" aria-label="Refresh data">
+            <svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-refresh" /></svg>
+          </button>
+          <button class="icon-square" id="linkBtn" type="button" aria-label="Copy link to this page">
+            <svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-link" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="content">
+        <div class="toolbar">
+          <div class="search">
+            <input type="search" id="pageSearch" placeholder="Search" aria-label="Search this page" autocomplete="off" />
+            <button class="search-btn" type="button" aria-label="Search">
+              <svg class="icon" width="18" height="18" aria-hidden="true"><use href="#icon-search" /></svg>
+            </button>
+          </div>
+
+          <select class="select" id="dateRange" aria-label="Date range">
+            <option value="">Select Date Range</option>
+            <option value="today">Today</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+            <option value="month">This month</option>
+          </select>
+        </div>
+
+        <section class="section" aria-labelledby="accessTitle">
+          <h2 class="section-title" id="accessTitle">Access Control</h2>
+          <p class="section-sub" style="margin-bottom:12px">RBAC &mdash; Role permissions and restrictions. Changes save immediately and apply the next time that person opens a page.</p>
+          <div class="role-grid" id="roleGrid"></div>
+        </section>
+
+        <section class="section mt" aria-labelledby="usersTitle">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title" id="usersTitle">Staff Accounts</h2>
+              <p class="section-sub">Who can sign in and which role they have</p>
+            </div>
+            <button class="btn-add" type="button" id="addUserBtn">
+              <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add User
+            </button>
+          </div>
+          <section class="card">
+            <div class="table-wrap" data-filter-group>
+              <table class="data-table">
+                <caption class="sr-only">Staff accounts with email, role and branch</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Branch</th>
+                    <th scope="col" class="ta-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="userBody"></tbody>
+              </table>
+              <p class="empty-note" hidden>No accounts match your search.</p>
+            </div>
+          </section>
+        </section>
+
+        <section class="section mt" aria-labelledby="logTitle">
+          <h2 class="section-title" id="logTitle">System Activity Log</h2>
+          <p class="section-sub" style="margin-bottom:12px">Audit Trail &mdash; entries cannot be edited or deleted</p>
+          <section class="card">
+            <div class="table-wrap log-wrap" data-filter-group>
+              <table class="data-table">
+                <caption class="sr-only">Latest system activity with time, user, action and IP address</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Timestamp</th>
+                    <th scope="col">User Name</th>
+                    <th scope="col">Action Performed</th>
+                    <th scope="col">IP Address</th>
+                  </tr>
+                </thead>
+                <tbody id="logBody"></tbody>
+              </table>
+              <p class="empty-note" hidden>No log entries match your search.</p>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="js/portal.js"></script>
+  <script src="js/forms.js"></script>
+  <script src="js/security.js"></script>
+</body>
+</html>

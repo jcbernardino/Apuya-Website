@@ -1,0 +1,1101 @@
+
+
+<!DOCTYPE html>
+<html lang="en" data-protected>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>APUYA: DSS | Branch Manager</title>
+
+  <!-- Shared Admin font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  >
+
+  <!-- Shared Admin design system -->
+  <link rel="stylesheet" href="css/portal.css">
+  <link rel="stylesheet" href="css/filters.css">
+
+  <!-- Branch Manager page-specific styles -->
+  <link rel="stylesheet" href="css/branch-manager.css">
+
+  <script src="js/config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/data.js"></script>
+  <script src="js/access.js"></script>
+</head>
+
+
+<body>
+
+  <div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="branchSidebar">
+
+      <div class="sidebar-brand">
+        <div class="brand-logo">A</div>
+        <div>
+          <h2>APUYA: DSS</h2>
+          <small>Branch Management</small>
+        </div>
+      </div>
+
+      <div class="sidebar-heading">BRANCH WORKSPACE</div>
+
+      <nav class="sidebar-nav" aria-label="Branch Manager navigation">
+
+        <a href="#overview" class="nav-item active" data-section="overview">
+          <span class="nav-icon">▦</span>
+          <span>Dashboard</span>
+        </a>
+
+        <a href="#inventory" class="nav-item" data-section="inventory">
+          <span class="nav-icon">▤</span>
+          <span>Inventory Monitoring</span>
+        </a>
+
+        <a href="#tanks" class="nav-item" data-section="tanks">
+          <span class="nav-icon">♙</span>
+          <span>Tank Monitoring</span>
+        </a>
+
+        <a href="#transactions" class="nav-item" data-section="transactions">
+          <span class="nav-icon">⇄</span>
+          <span>Transactions</span>
+        </a>
+
+        <a href="#reports" class="nav-item" data-section="reports">
+          <span class="nav-icon">▥</span>
+          <span>Branch Reports</span>
+        </a>
+
+      </nav>
+
+      <div class="sidebar-note">
+        <span class="status-dot"></span>
+        <div>
+          <strong>Branch Workspace</strong>
+          <small>Branch-level operations</small>
+        </div>
+      </div>
+
+      <div class="sidebar-user">
+        <div class="avatar" id="sidebarAvatar">BM</div>
+
+        <div class="sidebar-user-info">
+          <strong id="sidebarUserName">Branch Manager</strong>
+          <small id="sidebarBranchName">Assigned Branch</small>
+        </div>
+
+        <button
+          id="logoutBtn"
+          class="logout-button"
+          type="button"
+          title="Log out"
+        >
+          ↪
+        </button>
+      </div>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+      <!-- TOP BAR -->
+      <header class="topbar">
+
+        <div class="topbar-left">
+          <button
+            id="sidebarToggle"
+            class="icon-button menu-toggle"
+            type="button"
+            aria-label="Toggle sidebar"
+            aria-expanded="false"
+          >
+            ☰
+          </button>
+
+          <div>
+            <h1 id="pageTitle">Branch Dashboard</h1>
+            <p id="pageSubtitle">Monitor your branch operations</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+
+          <div class="date-time">
+            <span id="currentDate">Loading date...</span>
+            <span id="currentTime">--:--:--</span>
+          </div>
+
+          <!-- NOTIFICATION BUTTON: Does not navigate to dashboard -->
+          <div class="notification-wrapper">
+
+            <button
+              id="notificationBtn"
+              class="icon-button notification-button"
+              type="button"
+              aria-label="Open notifications"
+              aria-controls="notificationPanel"
+              aria-expanded="false"
+            >
+              ♧
+              <span class="notification-badge" id="notificationCount">3</span>
+            </button>
+
+            <div
+              id="notificationPanel"
+              class="notification-panel"
+              hidden
+            >
+              <div class="notification-header">
+                <div>
+                  <h3>Notifications</h3>
+                  <small>Branch updates and reminders</small>
+                </div>
+
+                <button
+                  type="button"
+                  id="clearNotifications"
+                  class="text-button"
+                >
+                  Clear all
+                </button>
+              </div>
+
+              <div class="notification-list" id="notificationList">
+
+                <div data-notification-item class="notification-item">
+                  <span class="notification-indicator warning"></span>
+                  <div>
+                    <strong>Inventory review</strong>
+                    <p>Review stock levels for your assigned branch.</p>
+                    <small>Reminder</small>
+                  </div>
+                </div>
+
+                <div data-notification-item class="notification-item">
+                  <span class="notification-indicator info"></span>
+                  <div>
+                    <strong>Branch operations</strong>
+                    <p>Check pending transactions and delivery records.</p>
+                    <small>Reminder</small>
+                  </div>
+                </div>
+
+                <div data-notification-item class="notification-item">
+                  <span class="notification-indicator success"></span>
+                  <div>
+                    <strong>Daily report</strong>
+                    <p>Review the latest branch report before closing.</p>
+                    <small>Reminder</small>
+                  </div>
+                </div>
+
+              </div>
+
+              <p id="emptyNotifications" hidden>
+                No notifications to display.
+              </p>
+            </div>
+
+          </div>
+
+          <button
+            class="icon-button"
+            id="refreshPageBtn"
+            type="button"
+            aria-label="Refresh page"
+            title="Refresh page"
+          >
+            ↻
+          </button>
+
+        </div>
+
+      </header>
+
+      <!-- PAGE CONTENT -->
+      <div class="page-content">
+
+        <div
+          id="branchStatusMessage"
+          class="status-message"
+          role="status"
+          hidden
+        ></div>
+
+        <!-- ===============================================
+             DASHBOARD SECTION
+        ================================================ -->
+        <section id="overview" class="page-section">
+
+          <div class="welcome-row">
+            <div>
+              <h2>Welcome, <span id="welcomeName">Branch Manager</span></h2>
+              <p>
+                Here's an overview of your assigned branch operations.
+              </p>
+            </div>
+
+            <span class="role-badge">BRANCH MANAGER</span>
+          </div>
+
+          <div class="branch-information">
+            <div>
+              <span class="info-label">Assigned Branch</span>
+              <strong id="overviewBranchName">Assigned Branch</strong>
+            </div>
+
+            <div>
+              <span class="info-label">Access Level</span>
+              <strong>Branch Operations</strong>
+            </div>
+
+            <div>
+              <span class="info-label">Report Period</span>
+              <strong>Current Day</strong>
+            </div>
+          </div>
+
+          <!-- KPI CARDS -->
+          <div class="section-heading">
+            <div>
+              <h2>Branch Performance</h2>
+              <p>Key operational indicators</p>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span>Total Sales</span>
+                <span class="kpi-icon teal">₱</span>
+              </div>
+
+              <h3 id="totalSales">—</h3>
+              <p>Current reporting period</p>
+              <span class="kpi-footnote">Requires transaction data</span>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span>Inventory Items</span>
+                <span class="kpi-icon blue">▤</span>
+              </div>
+
+              <h3 id="inventoryCount">—</h3>
+              <p>Items recorded for the branch</p>
+              <span class="kpi-footnote">Requires inventory data</span>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span>Low Stock Items</span>
+                <span class="kpi-icon orange">!</span>
+              </div>
+
+              <h3 id="lowStockCount">—</h3>
+              <p>Items requiring review</p>
+              <span class="kpi-footnote">Requires stock thresholds</span>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span>Pending Transactions</span>
+                <span class="kpi-icon purple">⇄</span>
+              </div>
+
+              <h3 id="pendingTransactions">—</h3>
+              <p>Transactions awaiting review</p>
+              <span class="kpi-footnote">Requires transaction data</span>
+            </article>
+
+          </div>
+
+          <!-- OVERVIEW PANELS -->
+          <div class="dashboard-grid">
+
+            <article class="panel">
+              <div class="panel-heading">
+                <div>
+                  <h2>Inventory Overview</h2>
+                  <p>Stock status for your assigned branch</p>
+                </div>
+
+                <button
+                  type="button"
+                  class="secondary-button"
+                  data-section-link="inventory"
+                >
+                  View Inventory
+                </button>
+              </div>
+
+              <div class="stock-summary">
+
+                <div class="stock-summary-row">
+                  <span class="stock-dot good"></span>
+                  <span>Available stock</span>
+                  <strong id="availableStockSummary">—</strong>
+                </div>
+
+                <div class="stock-summary-row">
+                  <span class="stock-dot warning"></span>
+                  <span>Low stock</span>
+                  <strong id="lowStockSummary">—</strong>
+                </div>
+
+                <div class="stock-summary-row">
+                  <span class="stock-dot critical"></span>
+                  <span>Out of stock</span>
+                  <strong id="outOfStockSummary">—</strong>
+                </div>
+
+              </div>
+
+              <p class="muted-note">
+                Inventory indicators will be populated after connecting
+                the branch inventory data.
+              </p>
+            </article>
+
+            <article class="panel">
+              <div class="panel-heading">
+                <div>
+                  <h2>Tank Monitoring</h2>
+                  <p>Monitor recorded tank levels</p>
+                </div>
+
+                <button
+                  type="button"
+                  class="secondary-button"
+                  data-section-link="tanks"
+                >
+                  View Tanks
+                </button>
+              </div>
+
+              <div class="tank-summary">
+                <div class="tank-illustration">▥</div>
+
+                <div>
+                  <h3 id="tankCount">—</h3>
+                  <p>Registered branch tanks</p>
+                  <small>
+                    Tank levels require current readings from the system.
+                  </small>
+                </div>
+              </div>
+            </article>
+
+          </div>
+
+          <!-- RECENT ACTIVITY -->
+          <article class="panel recent-activity-panel">
+
+            <div class="panel-heading">
+              <div>
+                <h2>Recent Branch Activity</h2>
+                <p>Latest activity recorded for the branch</p>
+              </div>
+            </div>
+
+            <div class="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Activity</th>
+                    <th>Reference</th>
+                    <th>Date and Time</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody id="recentActivityBody">
+                  <tr>
+                    <td colspan="4" class="empty-table">
+                      No activity data connected yet.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- ===============================================
+             INVENTORY SECTION
+        ================================================ -->
+        <section id="inventory" class="page-section" hidden>
+
+          <div class="section-heading">
+            <div>
+              <h2>Inventory Monitoring</h2>
+              <p>Review inventory items for your assigned branch.</p>
+            </div>
+
+            <button
+              type="button"
+              class="primary-button"
+              data-modal-open="inventoryModal"
+            >
+              + Record Inventory
+            </button>
+          </div>
+
+          <article class="panel">
+
+            <div class="toolbar">
+              <div class="search-box">
+                <span>⌕</span>
+
+                <input
+                  type="search"
+                  id="branchSearch"
+                  placeholder="Search inventory..."
+                  aria-label="Search inventory"
+                >
+              </div>
+
+              <select id="inventoryStatusFilter" aria-label="Filter inventory">
+                <option value="">All stock statuses</option>
+                <option value="available">Available</option>
+                <option value="low stock">Low Stock</option>
+                <option value="out of stock">Out of Stock</option>
+              </select>
+            </div>
+
+            <div class="table-container">
+              <table id="branchTable">
+                <thead>
+                  <tr>
+                    <th>Item ID</th>
+                    <th>Item Name</th>
+                    <th>Category</th>
+                    <th>Quantity</th>
+                    <th>Unit</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody id="inventoryTableBody">
+                  <tr>
+                    <td colspan="6" class="empty-table">
+                      No inventory records loaded. Connect this table
+                      to the existing inventory data layer.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="table-footer">
+              <span id="inventoryResultCount">No records loaded</span>
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- ===============================================
+             TANK MONITORING SECTION
+        ================================================ -->
+        <section id="tanks" class="page-section" hidden>
+
+          <div class="section-heading">
+            <div>
+              <h2>Tank Monitoring</h2>
+              <p>Review tank capacity and recorded stock levels.</p>
+            </div>
+
+            <button
+              type="button"
+              class="primary-button"
+              data-modal-open="tankModal"
+            >
+              + Record Tank Reading
+            </button>
+          </div>
+
+          <article class="panel">
+
+            <div class="toolbar">
+              <div class="search-box">
+                <span>⌕</span>
+
+                <input
+                  type="search"
+                  id="tankSearch"
+                  placeholder="Search tanks..."
+                  aria-label="Search tanks"
+                >
+              </div>
+            </div>
+
+            <div class="table-container">
+              <table id="tankTable">
+                <thead>
+                  <tr>
+                    <th>Tank ID</th>
+                    <th>Tank Name</th>
+                    <th>Capacity</th>
+                    <th>Recorded Level</th>
+                    <th>Last Reading</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody id="tankTableBody">
+                  <tr>
+                    <td colspan="6" class="empty-table">
+                      No tank readings loaded. Connect this table
+                      to the existing tank monitoring data.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- ===============================================
+             TRANSACTIONS SECTION
+        ================================================ -->
+        <section id="transactions" class="page-section" hidden>
+
+          <div class="section-heading">
+            <div>
+              <h2>Branch Transactions</h2>
+              <p>Review transactions associated with your branch.</p>
+            </div>
+          </div>
+
+          <article class="panel">
+
+            <div class="toolbar">
+              <div class="search-box">
+                <span>⌕</span>
+
+                <input
+                  type="search"
+                  id="transactionSearch"
+                  placeholder="Search transactions..."
+                  aria-label="Search transactions"
+                >
+              </div>
+
+              <select id="transactionStatusFilter" aria-label="Filter transactions">
+                <option value="">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+
+            <div class="table-container">
+              <table id="transactionTable">
+                <thead>
+                  <tr>
+                    <th>Reference No.</th>
+                    <th>Date</th>
+                    <th>Transaction Type</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody id="transactionTableBody">
+                  <tr>
+                    <td colspan="5" class="empty-table">
+                      No transaction records loaded.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+          </article>
+
+        </section>
+
+        <!-- ===============================================
+             REPORTS SECTION
+        ================================================ -->
+        <section id="reports" class="page-section" hidden>
+
+          <div class="section-heading">
+            <div>
+              <h2>Branch Reports</h2>
+              <p>Review branch performance and reporting information.</p>
+            </div>
+          </div>
+
+          <div class="report-grid">
+
+            <article class="report-card">
+              <div class="report-icon">▤</div>
+              <h3>Inventory Report</h3>
+              <p>Review recorded stock levels and inventory movement.</p>
+
+              <button
+                type="button"
+                class="secondary-button"
+                data-status-message="Inventory report requires connected inventory data."
+              >
+                View Report
+              </button>
+            </article>
+
+            <article class="report-card">
+              <div class="report-icon">▥</div>
+              <h3>Sales Report</h3>
+              <p>Review sales totals for the authorized branch.</p>
+
+              <button
+                type="button"
+                class="secondary-button"
+                data-status-message="Sales report requires connected transaction data."
+              >
+                View Report
+              </button>
+            </article>
+
+            <article class="report-card">
+              <div class="report-icon">♙</div>
+              <h3>Tank Report</h3>
+              <p>Review registered tanks and their recorded readings.</p>
+
+              <button
+                type="button"
+                class="secondary-button"
+                data-status-message="Tank report requires connected tank data."
+              >
+                View Report
+              </button>
+            </article>
+
+          </div>
+
+          <article class="panel report-note">
+            <h3>Reporting Information</h3>
+            <p>
+              Report values and export functions must be connected to
+              the existing data layer before they can represent actual
+              branch performance.
+            </p>
+          </article>
+
+        </section>
+
+        <!-- INVENTORY MODAL -->
+        <div
+          class="modal"
+          id="inventoryModal"
+          data-modal
+          hidden
+          aria-hidden="true"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="inventoryModalTitle"
+        >
+          <div class="modal-content">
+
+            <div class="modal-heading">
+              <div>
+                <h2 id="inventoryModalTitle">Record Inventory</h2>
+                <p>Enter the details for an inventory record.</p>
+              </div>
+
+              <button
+                type="button"
+                class="icon-button"
+                data-modal-close
+                aria-label="Close inventory form"
+              >
+                ×
+              </button>
+            </div>
+
+            <form id="inventoryForm">
+
+              <label for="itemName">Item Name</label>
+              <input id="itemName" name="itemName" required maxlength="120">
+
+              <label for="itemCategory">Category</label>
+              <input id="itemCategory" name="itemCategory" required maxlength="80">
+
+              <label for="itemQuantity">Quantity</label>
+              <input
+                id="itemQuantity"
+                name="itemQuantity"
+                type="number"
+                min="0"
+                step="any"
+                required
+              >
+
+              <label for="itemUnit">Unit</label>
+              <input id="itemUnit" name="itemUnit" required maxlength="30">
+
+              <p class="form-note">
+                This form is a front-end interface. Connect its submit
+                handler to your authorized inventory data function
+                before using it to record real inventory.
+              </p>
+
+              <div class="modal-actions">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  data-modal-close
+                >
+                  Cancel
+                </button>
+
+                <button type="submit" class="primary-button">
+                  Submit
+                </button>
+              </div>
+
+            </form>
+
+          </div>
+        </div>
+
+        <!-- TANK MODAL -->
+        <div
+          class="modal"
+          id="tankModal"
+          data-modal
+          hidden
+          aria-hidden="true"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tankModalTitle"
+        >
+          <div class="modal-content">
+
+            <div class="modal-heading">
+              <div>
+                <h2 id="tankModalTitle">Record Tank Reading</h2>
+                <p>Enter a new tank reading.</p>
+              </div>
+
+              <button
+                type="button"
+                class="icon-button"
+                data-modal-close
+                aria-label="Close tank form"
+              >
+                ×
+              </button>
+            </div>
+
+            <form id="tankForm">
+
+              <label for="tankId">Tank ID</label>
+              <input id="tankId" name="tankId" required maxlength="50">
+
+              <label for="tankCapacity">Tank Capacity</label>
+              <input
+                id="tankCapacity"
+                name="tankCapacity"
+                type="number"
+                min="0"
+                step="any"
+                required
+              >
+
+              <label for="tankLevel">Recorded Level</label>
+              <input
+                id="tankLevel"
+                name="tankLevel"
+                type="number"
+                min="0"
+                step="any"
+                required
+              >
+
+              <p class="form-note">
+                Tank readings are not saved until this form is connected
+                to your existing tank monitoring data function.
+              </p>
+
+              <div class="modal-actions">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  data-modal-close
+                >
+                  Cancel
+                </button>
+
+                <button type="submit" class="primary-button">
+                  Submit
+                </button>
+              </div>
+
+            </form>
+
+          </div>
+        </div>
+
+        <footer class="page-footer">
+          <span>APUYA: DSS</span>
+          <span>Branch Operations Workspace</span>
+        </footer>
+
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Existing project data layer must load before branch-manager.js -->
+<script src="js/config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/data.js"></script>
+<script src="js/branch-manager.js"></script>
+
+  <!-- Branch-specific navigation and front-end form handling -->
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const sections = Array.from(
+        document.querySelectorAll(".page-section")
+      );
+
+      const navLinks = Array.from(
+        document.querySelectorAll(".nav-item[data-section]")
+      );
+
+      const title = document.getElementById("pageTitle");
+      const subtitle = document.getElementById("pageSubtitle");
+      const sidebar = document.getElementById("branchSidebar");
+      const sidebarToggle = document.getElementById("sidebarToggle");
+
+      const pageDetails = {
+        overview: {
+          title: "Branch Dashboard",
+          subtitle: "Monitor your branch operations"
+        },
+        inventory: {
+          title: "Inventory Monitoring",
+          subtitle: "Review inventory for your assigned branch"
+        },
+        tanks: {
+          title: "Tank Monitoring",
+          subtitle: "Review tank levels and readings"
+        },
+        transactions: {
+          title: "Branch Transactions",
+          subtitle: "Review branch transaction records"
+        },
+        reports: {
+          title: "Branch Reports",
+          subtitle: "Review branch-level reports"
+        }
+      };
+
+      function showSection(sectionId, updateHash = true) {
+        const target = sections.find(
+          section => section.id === sectionId
+        );
+
+        if (!target) return;
+
+        sections.forEach(section => {
+          section.hidden = section !== target;
+        });
+
+        navLinks.forEach(link => {
+          const active = link.dataset.section === sectionId;
+          link.classList.toggle("active", active);
+link.classList.toggle("is-active", active);
+
+          if (active) {
+            link.setAttribute("aria-current", "page");
+          } else {
+            link.removeAttribute("aria-current");
+          }
+        });
+
+        const details = pageDetails[sectionId];
+
+        if (details && title && subtitle) {
+          title.textContent = details.title;
+          subtitle.textContent = details.subtitle;
+        }
+
+        if (updateHash) {
+          history.replaceState(null, "", "#" + sectionId);
+        }
+
+        if (
+  sidebar &&
+  sidebarToggle &&
+  window.matchMedia("(max-width: 720px)").matches
+) {
+  sidebar.classList.remove("is-open");
+  sidebarToggle.setAttribute("aria-expanded", "false");
+}
+
+        window.scrollTo({ top: 0, behavior: "auto" });
+      }
+
+      navLinks.forEach(link => {
+        link.addEventListener("click", event => {
+          event.preventDefault();
+          showSection(link.dataset.section);
+        });
+      });
+
+      document.querySelectorAll("[data-section-link]").forEach(button => {
+        button.addEventListener("click", () => {
+          showSection(button.dataset.sectionLink);
+        });
+      });
+
+      const initialSection = window.location.hash.slice(1);
+
+      showSection(
+        pageDetails[initialSection] ? initialSection : "overview",
+        false
+      );
+
+      // Refresh the page when requested.
+      const refreshButton = document.getElementById("refreshPageBtn");
+
+      if (refreshButton) {
+        refreshButton.addEventListener("click", () => {
+          window.location.reload();
+        });
+      }
+
+      // Inventory search and status filtering.
+      const inventorySearch = document.getElementById("branchSearch");
+      const inventoryFilter = document.getElementById("inventoryStatusFilter");
+
+      function filterInventory() {
+        const query = inventorySearch
+          ? inventorySearch.value.trim().toLowerCase()
+          : "";
+
+        const status = inventoryFilter
+          ? inventoryFilter.value.trim().toLowerCase()
+          : "";
+
+        const rows = document.querySelectorAll(
+          "#inventoryTableBody tr[data-status]"
+        );
+
+        rows.forEach(row => {
+          const matchesText = row.textContent.toLowerCase().includes(query);
+          const matchesStatus =
+            !status || row.dataset.status.toLowerCase() === status;
+
+          row.hidden = !(matchesText && matchesStatus);
+        });
+      }
+
+      if (inventorySearch) {
+        inventorySearch.addEventListener("input", filterInventory);
+      }
+
+      if (inventoryFilter) {
+        inventoryFilter.addEventListener("change", filterInventory);
+      }
+
+      // Tank search.
+      const tankSearch = document.getElementById("tankSearch");
+
+      if (tankSearch) {
+        tankSearch.addEventListener("input", () => {
+          const query = tankSearch.value.trim().toLowerCase();
+
+          document.querySelectorAll("#tankTableBody tr").forEach(row => {
+            row.hidden = !row.textContent.toLowerCase().includes(query);
+          });
+        });
+      }
+
+      // Transaction search and status filtering.
+      const transactionSearch =
+        document.getElementById("transactionSearch");
+
+      const transactionFilter =
+        document.getElementById("transactionStatusFilter");
+
+      function filterTransactions() {
+        const query = transactionSearch
+          ? transactionSearch.value.trim().toLowerCase()
+          : "";
+
+        const status = transactionFilter
+          ? transactionFilter.value.trim().toLowerCase()
+          : "";
+
+        document.querySelectorAll(
+          "#transactionTableBody tr[data-status]"
+        ).forEach(row => {
+          const matchesText = row.textContent.toLowerCase().includes(query);
+          const matchesStatus =
+            !status || row.dataset.status.toLowerCase() === status;
+
+          row.hidden = !(matchesText && matchesStatus);
+        });
+      }
+
+      if (transactionSearch) {
+        transactionSearch.addEventListener("input", filterTransactions);
+      }
+
+      if (transactionFilter) {
+        transactionFilter.addEventListener("change", filterTransactions);
+      }
+
+      // Front-end-only form validation.
+      // Do not treat this as saving to the database.
+      const statusMessage = document.getElementById("branchStatusMessage");
+
+      function showMessage(message) {
+        if (!statusMessage) return;
+
+        statusMessage.textContent = message;
+        statusMessage.hidden = false;
+      }
+
+      ["inventoryForm", "tankForm"].forEach(formId => {
+        const form = document.getElementById(formId);
+
+        if (!form) return;
+
+        form.addEventListener("submit", event => {
+          event.preventDefault();
+
+          if (!form.reportValidity()) return;
+
+          showMessage(
+            "Form validated. Database saving is not connected yet. " +
+            "No record has been saved."
+          );
+        });
+      });
+
+      // Update the visible branch name only when a real profile
+      // loader is connected. Do not invent an assigned branch here.
+    });
+  </script>
+
+</body>
+</html>

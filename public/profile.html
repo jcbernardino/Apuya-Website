@@ -1,0 +1,188 @@
+
+<!DOCTYPE html>
+<html lang="en" data-protected>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>APUYA: DSS - User Profile</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  >
+
+  <link rel="stylesheet" href="css/profile.css">
+
+  <!-- Application configuration and authentication -->
+  <script src="js/config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/data.js"></script>
+  <script src="js/access.js"></script>
+</head>
+
+<body>
+  <header class="profile-topbar">
+    <a href="dashboard.html" class="back-link">
+      &larr; Back to Dashboard
+    </a>
+
+    <div class="brand-name">APUYA: DSS</div>
+  </header>
+
+  <main class="profile-container">
+    <section class="profile-heading">
+      <h1>My Profile</h1>
+      <p>Manage your account information and security.</p>
+    </section>
+
+    <section class="profile-card">
+      <!-- Profile banner -->
+      <div class="profile-banner">
+        <div
+          class="profile-avatar"
+          id="profileAvatar"
+          aria-label="Profile picture"
+        >
+          --
+        </div>
+
+        <div class="profile-identity">
+          <h2 id="profileNameHeading">Loading profile...</h2>
+          <p id="profileRoleHeading">Please wait</p>
+        </div>
+
+        <div class="avatar-actions">
+          <label
+            for="avatarUpload"
+            class="profile-action-button"
+            id="uploadPhotoButton"
+          >
+            <span aria-hidden="true">📷</span>
+            Upload Photo
+          </label>
+
+          <input
+            type="file"
+            id="avatarUpload"
+            accept="image/jpeg,image/png,image/webp"
+            hidden
+          >
+
+          <button
+            type="button"
+            class="profile-action-button secondary"
+            id="takePhotoButton"
+          >
+            <span aria-hidden="true">📸</span>
+            Take Photo
+          </button>
+        </div>
+      </div>
+
+      <!-- Account information -->
+      <section class="profile-section">
+        <h3>Account Information</h3>
+
+        <p class="section-description">
+          Your registered account details and system access.
+        </p>
+
+        <div class="profile-grid">
+          <div class="field">
+            <label for="fullName">Full Name</label>
+            <input id="fullName" type="text" readonly>
+          </div>
+
+          <div class="field">
+            <label for="email">Email Address</label>
+            <input id="email" type="email" readonly>
+          </div>
+
+          <div class="field">
+            <label for="role">Account Role</label>
+            <input id="role" type="text" readonly>
+          </div>
+
+          <div class="field">
+            <label for="branch">Assigned Branch</label>
+            <input id="branch" type="text" readonly>
+          </div>
+        </div>
+
+        <p class="info-note">
+          Your account information is read-only on this page.
+          Contact the Business Owner if your name, role, or branch
+          assignment needs to be corrected.
+        </p>
+      </section>
+
+      <!-- Change password -->
+      <section class="profile-section">
+        <h3>Change Password</h3>
+
+        <p class="section-description">
+          Verify your current password before setting a new one.
+        </p>
+
+        <form id="passwordForm">
+          <div class="field">
+            <label for="currentPassword">Current Password</label>
+            <input
+              id="currentPassword"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Enter your current password"
+              required
+            >
+          </div>
+
+          <div class="field">
+            <label for="newPassword">New Password</label>
+            <input
+              id="newPassword"
+              type="password"
+              minlength="8"
+              autocomplete="new-password"
+              placeholder="Enter a new password"
+              required
+            >
+          </div>
+
+          <div class="field">
+            <label for="confirmPassword">Confirm New Password</label>
+            <input
+              id="confirmPassword"
+              type="password"
+              minlength="8"
+              autocomplete="new-password"
+              placeholder="Re-enter your new password"
+              required
+            >
+          </div>
+
+          <button type="submit" id="changePasswordBtn">
+            Update Password
+          </button>
+
+          <p
+            id="passwordMessage"
+            role="status"
+            aria-live="polite"
+          ></p>
+        </form>
+      </section>
+    </section>
+
+    <p class="profile-footer">
+      APUYA: DSS &mdash; Distribution Analytics and
+      Predictive Operations Management System
+    </p>
+  </main>
+
+  <!-- Main profile logic and camera -->
+  <script src="js/profile.js"></script>
+</body>
+</html>
