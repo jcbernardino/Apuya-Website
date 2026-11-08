@@ -142,15 +142,390 @@ window.Portal = (function () {
    Page shell behavior
    ------------------------------------------------------------------ */
 document.addEventListener("DOMContentLoaded", () => {
+  // Warm a module page on intent, without intercepting its normal navigation.
+  const moduleNav = document.querySelector(".sidebar-nav");
+  const saveData = Boolean(navigator.connection && navigator.connection.saveData);
+  const prefetchedModules = new Set();
+  const initialModuleUrl = new URL(window.location.href);
+  const initialDocumentTitle = document.title;
+  let navigationPending = false;
+  let activeModuleFrame = null;
+
+  if (moduleNav) {
+    moduleNav.querySelectorAll(".nav-item[title]").forEach((link) => {
+      link.dataset.tooltip = link.getAttribute("title") || "";
+      link.removeAttribute("title");
+    });
+  }
+
+  function getModuleUrl(link) {
+    if (!link || link.hasAttribute("data-soon") || link.hasAttribute("download")) return null;
+
+    const url = new URL(link.href, window.location.href);
+    if (url.origin !== window.location.origin || !/\.html?$/i.test(url.pathname)) return null;
+    return url;
+  }
+
+  function prefetchModule(link) {
+    if (!moduleNav || saveData) return;
+
+    const url = getModuleUrl(link);
+    if (!url || url.pathname === window.location.pathname) return;
+
+    url.hash = "";
+    if (prefetchedModules.has(url.href)) return;
+    prefetchedModules.add(url.href);
+
+    const hint = document.createElement("link");
+    hint.rel = "prefetch";
+    hint.href = url.href;
+    document.head.appendChild(hint);
+  }
+
+  function showNavigationToast(message) {
+    const activePage = activeModuleFrame && activeModuleFrame.contentWindow;
+    if (activePage && activePage.Portal) {
+      activePage.Portal.toast(message, 4000);
+      return;
+    }
+    Portal.toast(message, 4000);
+  }
+
+  function waitForModuleReady(frame, targetUrl) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timeoutId;
+
+      function finish(error, finalUrl) {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        frame.removeEventListener("load", handleLoad);
+        frame.removeEventListener("error", handleError);
+        if (error) reject(error);
+        else resolve(finalUrl);
+      }
+
+      function handleError() {
+        finish(new Error("The destination page could not be loaded."));
+      }
+
+      function handleLoad() {
+        try {
+          const child = frame.contentWindow;
+          const childUrl = new URL(child.location.href);
+          if (childUrl.origin !== targetUrl.origin || !/\.html?$/i.test(childUrl.pathname)) {
+            finish(new Error("The destination left the APUYA app."));
+            return;
+          }
+
+          const ready = child.Data ? child.Data.ready : Promise.resolve(true);
+          Promise.resolve(ready).then(() => {
+            const finalUrl = new URL(child.location.href);
+            if (finalUrl.origin !== targetUrl.origin || !/\.html?$/i.test(finalUrl.pathname)) {
+              finish(new Error("The destination left the APUYA app."));
+              return;
+            }
+
+            if (child.document.documentElement.classList.contains("auth-pending")) {
+              finish(new Error("The destination is still checking access."));
+              return;
+            }
+
+            finish(null, finalUrl);
+          }).catch(finish);
+        } catch (err) {
+          finish(err);
+        }
+      }
+
+      timeoutId = window.setTimeout(
+        () => finish(new Error("The destination page took too long to load.")),
+        12000
+      );
+      frame.addEventListener("load", handleLoad);
+      frame.addEventListener("error", handleError);
+      frame.src = targetUrl.href;
+    });
+  }
+
+  function animateModuleSwap(frame, previousFrame) {
+    const reduceMotion = window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reduceMotion || typeof frame.animate !== "function") {
+      if (previousFrame) previousFrame.remove();
+      return Promise.resolve();
+    }
+
+    const animations = [
+      frame.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 180,
+        easing: "ease-out",
+      }),
+    ];
+
+    if (previousFrame) {
+      animations.push(
+        previousFrame.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 180,
+          easing: "ease-out",
+        })
+      );
+    }
+
+    return Promise.allSettled(animations.map((animation) => animation.finished))
+      .then(() => {
+        if (previousFrame) previousFrame.remove();
+      });
+  }
+
+  async function navigateModule(href, options) {
+    const settings = options || {};
+    const targetUrl = new URL(href, window.location.href);
+    if (targetUrl.origin !== window.location.origin || !/\.html?$/i.test(targetUrl.pathname)) {
+      window.location.assign(targetUrl.href);
+      return false;
+    }
+
+    const currentUrl = activeModuleFrame
+      ? new URL(activeModuleFrame.contentWindow.location.href)
+      : new URL(initialModuleUrl.href);
+    if (targetUrl.pathname === currentUrl.pathname && targetUrl.search === currentUrl.search) {
+      const activeUrl = activeModuleFrame
+        ? new URL(activeModuleFrame.contentWindow.location.href)
+        : currentUrl;
+
+      if (targetUrl.hash !== activeUrl.hash) {
+        if (settings.pushHistory !== false && targetUrl.href !== currentUrl.href) {
+          window.history.pushState({ apuyaModule: true }, "", targetUrl.href);
+        }
+
+        if (activeModuleFrame) {
+          activeModuleFrame.contentWindow.location.hash = targetUrl.hash;
+        } else if (targetUrl.hash) {
+          const anchor = document.getElementById(decodeURIComponent(targetUrl.hash.slice(1)));
+          if (anchor) anchor.scrollIntoView({ behavior: "smooth" });
+        } else {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      }
+      return true;
+    }
+
+    if (navigationPending) return false;
+    navigationPending = true;
+
+    let frame = null;
+    try {
+      const auth = window.Data && Data.auth;
+      if (auth && typeof auth.prepareNavigation === "function") {
+        try {
+          const prepared = await auth.prepareNavigation();
+          if (!prepared) {
+            console.warn("[APUYA] Navigation precheck did not finish; destination page will verify access.");
+          }
+        } catch (err) {
+          console.warn("[APUYA] Navigation precheck failed; destination page will verify access.", err);
+        }
+      }
+
+      frame = document.createElement("iframe");
+      frame.title = "APUYA module";
+      frame.className = "apuya-module-frame";
+      frame.tabIndex = 0;
+      frame.style.cssText =
+        "position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:2147483000;background:#f4fbfb;visibility:hidden;opacity:1";
+      document.body.appendChild(frame);
+
+      const finalUrl = await waitForModuleReady(frame, targetUrl);
+      if (
+        finalUrl.pathname === currentUrl.pathname &&
+        finalUrl.search === currentUrl.search &&
+        finalUrl.hash === currentUrl.hash
+      ) {
+        frame.remove();
+        return false;
+      }
+
+      const previousFrame = activeModuleFrame;
+      activeModuleFrame = frame;
+      frame.style.visibility = "visible";
+
+      if (settings.pushHistory !== false) {
+        window.history.pushState({ apuyaModule: true }, "", finalUrl.href);
+      } else if (finalUrl.href !== window.location.href) {
+        window.history.replaceState({ apuyaModule: true }, "", finalUrl.href);
+      }
+
+      document.title = frame.contentDocument.title || document.title;
+      frame.contentWindow.focus();
+      await animateModuleSwap(frame, previousFrame);
+      return true;
+    } catch (err) {
+      if (frame) frame.remove();
+      console.error("[APUYA] Module navigation failed:", err);
+      showNavigationToast("That page did not open. Your current page is still here; please try again.");
+
+      if (settings.fromPopState) {
+        const visibleUrl = activeModuleFrame
+          ? activeModuleFrame.contentWindow.location.href
+          : initialModuleUrl.href;
+        window.history.replaceState({ apuyaModule: Boolean(activeModuleFrame) }, "", visibleUrl);
+        document.title = activeModuleFrame
+          ? activeModuleFrame.contentDocument.title
+          : initialDocumentTitle;
+      }
+      return false;
+    } finally {
+      navigationPending = false;
+    }
+  }
+
+  function navigateInApp(href) {
+    const router = window !== window.top && window.top.ApuyaNavigator;
+    return router ? router.navigate(href) : navigateModule(href);
+  }
+  function handleModuleNavigation(event) {
+    const link = event.target instanceof Element
+      ? event.target.closest("a[href]")
+      : null;
+    if (
+      !link ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      (link.target && link.target !== "_self")
+    ) return;
+
+    const url = getModuleUrl(link);
+    if (!url) return;
+
+    event.preventDefault();
+    void navigateInApp(url.href);
+  }
+
+  if (moduleNav) {
+    moduleNav.addEventListener("pointerover", (event) => {
+      const link = event.target instanceof Element ? event.target.closest("a.nav-item[href]") : null;
+      if (link && !link.contains(event.relatedTarget)) prefetchModule(link);
+    });
+    moduleNav.addEventListener("focusin", (event) => {
+      const link = event.target instanceof Element ? event.target.closest("a.nav-item[href]") : null;
+      prefetchModule(link);
+    });
+  }
+
+  document.addEventListener("click", handleModuleNavigation);
+
+  if (window === window.top) {
+    window.ApuyaNavigator = {
+      navigate: (href) => navigateModule(href)
+    };
+
+    window.addEventListener("popstate", () => {
+      const targetUrl = new URL(window.location.href);
+      if (activeModuleFrame && targetUrl.href === initialModuleUrl.href) {
+        activeModuleFrame.remove();
+        activeModuleFrame = null;
+        document.title = initialDocumentTitle;
+        return;
+      }
+
+      if (!activeModuleFrame && targetUrl.href === initialModuleUrl.href) return;
+      void navigateModule(targetUrl.href, { pushHistory: false, fromPopState: true });
+    });
+  }
   const sidebar = document.getElementById("sidebar");
   const toggle = document.getElementById("sidebarToggle");
   const menuBtn = document.getElementById("menuBtn");
   const backdrop = document.getElementById("backdrop");
 
+  let activeSidebarTooltip = null;
+
+  function hideSidebarTooltip(link) {
+    if (!activeSidebarTooltip) return;
+    if (link && activeSidebarTooltip.link !== link) return;
+
+    const { element, link: activeLink, previousDescription } = activeSidebarTooltip;
+    if (previousDescription) activeLink.setAttribute("aria-describedby", previousDescription);
+    else activeLink.removeAttribute("aria-describedby");
+    element.remove();
+    activeSidebarTooltip = null;
+  }
+
+  function showSidebarTooltip(link) {
+    hideSidebarTooltip();
+    if (!sidebar || sidebar.classList.contains("is-open")) return;
+
+    const label = link && link.dataset.tooltip;
+    if (!label) return;
+
+    const tooltip = document.createElement("div");
+    tooltip.className = "sidebar-module-tooltip";
+    tooltip.id = "sidebarModuleTooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.textContent = label;
+    document.body.appendChild(tooltip);
+
+    const linkRect = link.getBoundingClientRect();
+    const tooltipRect = tooltip.getBoundingClientRect();
+    const left = Math.max(8, Math.min(linkRect.right + 10, window.innerWidth - tooltipRect.width - 8));
+    const top = Math.max(
+      8,
+      Math.min(linkRect.top + (linkRect.height - tooltipRect.height) / 2, window.innerHeight - tooltipRect.height - 8)
+    );
+    tooltip.style.left = left + "px";
+    tooltip.style.top = top + "px";
+
+    const previousDescription = link.getAttribute("aria-describedby") || "";
+    link.setAttribute(
+      "aria-describedby",
+      (previousDescription ? previousDescription + " " : "") + tooltip.id
+    );
+    activeSidebarTooltip = { element: tooltip, link: link, previousDescription: previousDescription };
+    window.requestAnimationFrame(() => {
+      if (activeSidebarTooltip && activeSidebarTooltip.element === tooltip) {
+        tooltip.classList.add("is-visible");
+      }
+    });
+  }
+
+  if (moduleNav) {
+    moduleNav.addEventListener("pointerover", (event) => {
+      const link = event.target instanceof Element ? event.target.closest("a.nav-item[href]") : null;
+      if (link && !link.contains(event.relatedTarget)) showSidebarTooltip(link);
+    });
+    moduleNav.addEventListener("pointerout", (event) => {
+      const link = event.target instanceof Element ? event.target.closest("a.nav-item[href]") : null;
+      if (link && !link.contains(event.relatedTarget)) hideSidebarTooltip(link);
+    });
+    moduleNav.addEventListener("focusin", (event) => {
+      const link = event.target instanceof Element ? event.target.closest("a.nav-item[href]") : null;
+      if (link) showSidebarTooltip(link);
+    });
+    moduleNav.addEventListener("focusout", (event) => {
+      const link = event.target instanceof Element ? event.target.closest("a.nav-item[href]") : null;
+      if (link && !link.contains(event.relatedTarget)) hideSidebarTooltip(link);
+    });
+  }
   function setSidebar(open) {
     if (!sidebar) return;
+    if (open) hideSidebarTooltip();
     sidebar.classList.toggle("is-open", open);
     if (backdrop) backdrop.classList.toggle("is-visible", open);
+
+    const filterToggle = document.getElementById("apuyaFilterToggle");
+    if (filterToggle) {
+      if (open && filterToggle.getAttribute("aria-expanded") === "true") {
+        filterToggle.click();
+      }
+      filterToggle.disabled = open;
+    }
+
     [toggle, menuBtn].forEach((btn) => btn && btn.setAttribute("aria-expanded", String(open)));
   }
 
@@ -227,7 +602,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch (err) {
           console.error("[APUYA] sign out failed:", err);
         }
-        window.location.href = "index.html";
+        void navigateInApp(new URL("index.html", window.location.href).href);
       });
 
       cancelBtn.focus();
@@ -280,7 +655,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (target) {
         target.scrollIntoView({ behavior: "smooth", block: "start" });
       } else {
-        window.location.href = "dashboard.html#alerts";
+        void navigateInApp(new URL("dashboard.html#alerts", window.location.href).href);
       }
     });
   }
@@ -681,7 +1056,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <strong>You're all caught up!</strong>
         <span>No notifications to display.</span>
         <button type="button" id="notificationRestore">
-          Restore Demo Notifications
+          Restore Notifications
         </button>
       </div>
     `;

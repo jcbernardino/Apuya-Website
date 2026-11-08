@@ -10,3 +10,20 @@ window.APUYA_CONFIG = {
   SUPABASE_URL: "https://afvqcecvjtctszihvbwe.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_UuH7tLEh_UKbxVruIYV7ew_SZY4C5pz",
 };
+
+// Warm the configured API origin before auth requests begin.
+(function preconnectSupabase() {
+  const url = window.APUYA_CONFIG && window.APUYA_CONFIG.SUPABASE_URL;
+  if (!url || !/^https:\/\//i.test(url) || /YOUR_/i.test(url)) return;
+
+  try {
+    const hint = document.createElement("link");
+    hint.rel = "preconnect";
+    hint.href = new URL(url).origin;
+    hint.crossOrigin = "anonymous";
+    document.head.appendChild(hint);
+  } catch (error) {
+    // An optional connection hint must not block app startup.
+  }
+})();
+

@@ -227,6 +227,18 @@
   height: 100%;
 }
 
+.donut-ring {
+  transition:
+    stroke-dasharray 480ms cubic-bezier(0.2, 0.75, 0.25, 1),
+    stroke-dashoffset 480ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .donut-ring {
+    transition: none;
+  }
+}
+
 .donut-total {
   font-size: 26px;
   font-weight: 800;

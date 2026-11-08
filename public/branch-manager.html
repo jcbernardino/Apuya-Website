@@ -51,27 +51,27 @@
 
         <a href="#overview" class="nav-item active" data-section="overview">
           <span class="nav-icon">▦</span>
-          <span>Dashboard</span>
+          <span class="nav-label">Dashboard</span>
         </a>
 
         <a href="#inventory" class="nav-item" data-section="inventory">
           <span class="nav-icon">▤</span>
-          <span>Inventory Monitoring</span>
+          <span class="nav-label">Inventory Monitoring</span>
         </a>
 
         <a href="#tanks" class="nav-item" data-section="tanks">
           <span class="nav-icon">♙</span>
-          <span>Tank Monitoring</span>
+          <span class="nav-label">Tank Monitoring</span>
         </a>
 
         <a href="#transactions" class="nav-item" data-section="transactions">
           <span class="nav-icon">⇄</span>
-          <span>Transactions</span>
+          <span class="nav-label">Transactions</span>
         </a>
 
         <a href="#reports" class="nav-item" data-section="reports">
           <span class="nav-icon">▥</span>
-          <span>Branch Reports</span>
+          <span class="nav-label">Branch Reports</span>
         </a>
 
       </nav>
@@ -103,6 +103,8 @@
       </div>
 
     </aside>
+
+    <div class="backdrop" id="backdrop" aria-hidden="true"></div>
 
     <!-- MAIN CONTENT -->
     <main class="main-content">
@@ -914,43 +916,55 @@
 
         if (!target) return;
 
-        sections.forEach(section => {
-          section.hidden = section !== target;
-        });
+        const updateSection = () => {
+          sections.forEach(section => {
+            section.hidden = section !== target;
+          });
 
-        navLinks.forEach(link => {
-          const active = link.dataset.section === sectionId;
-          link.classList.toggle("active", active);
-link.classList.toggle("is-active", active);
+          navLinks.forEach(link => {
+            const active = link.dataset.section === sectionId;
+            link.classList.toggle("active", active);
+            link.classList.toggle("is-active", active);
 
-          if (active) {
-            link.setAttribute("aria-current", "page");
-          } else {
-            link.removeAttribute("aria-current");
+            if (active) {
+              link.setAttribute("aria-current", "page");
+            } else {
+              link.removeAttribute("aria-current");
+            }
+          });
+
+          const details = pageDetails[sectionId];
+
+          if (details && title && subtitle) {
+            title.textContent = details.title;
+            subtitle.textContent = details.subtitle;
           }
-        });
 
-        const details = pageDetails[sectionId];
+          if (updateHash) {
+            history.replaceState(null, "", "#" + sectionId);
+          }
 
-        if (details && title && subtitle) {
-          title.textContent = details.title;
-          subtitle.textContent = details.subtitle;
+          if (
+            sidebar &&
+            sidebarToggle &&
+            sidebar.classList.contains("is-open") &&
+            typeof window.apuyaSetBranchSidebarOpen === "function"
+          ) {
+            window.apuyaSetBranchSidebarOpen(false);
+          }
+
+          window.scrollTo({ top: 0, behavior: "auto" });
+        };
+
+        const canAnimate =
+          typeof document.startViewTransition === "function" &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        if (canAnimate) {
+          document.startViewTransition(updateSection);
+        } else {
+          updateSection();
         }
-
-        if (updateHash) {
-          history.replaceState(null, "", "#" + sectionId);
-        }
-
-        if (
-  sidebar &&
-  sidebarToggle &&
-  window.matchMedia("(max-width: 720px)").matches
-) {
-  sidebar.classList.remove("is-open");
-  sidebarToggle.setAttribute("aria-expanded", "false");
-}
-
-        window.scrollTo({ top: 0, behavior: "auto" });
       }
 
       navLinks.forEach(link => {

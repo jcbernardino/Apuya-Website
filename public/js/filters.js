@@ -6,6 +6,8 @@
 (() => {
   "use strict";
 
+  const FILTER_PROVINCE = "Camarines Norte";
+
   const BRANCHES = [
     { name: "Daet", province: "Camarines Norte" },
     { name: "Basud", province: "Camarines Norte" },
@@ -16,10 +18,6 @@
     { name: "Alawihao", province: "Camarines Norte" }
   ];
 
-  const PROVINCES = [
-    "Camarines Norte",
-    "Camarines Sur"
-  ];
 
   const normalize = value =>
     String(value ?? "").trim().toLowerCase();
@@ -168,11 +166,8 @@
         <div class="apuya-filter-grid">
           <label>
             <span>Province</span>
-            <select id="apuyaProvince">
-              <option value="">All Provinces</option>
-              ${PROVINCES.map(item =>
-                `<option value="${escapeHTML(item)}">${escapeHTML(item)}</option>`
-              ).join("")}
+            <select id="apuyaProvince" disabled aria-label="Province fixed to Camarines Norte">
+              <option value="${escapeHTML(FILTER_PROVINCE)}" selected>${escapeHTML(FILTER_PROVINCE)}</option>
             </select>
           </label>
 
@@ -211,11 +206,20 @@
       </div>
     `;
 
-    // Put the filter button directly beside the search box.
-    const searchBox = searchInput?.closest(".search");
+    // Keep the filter beside the search control in every filter-enabled module.
+    const searchBox = searchInput?.closest(".search, .search-box");
 
     if (searchBox) {
-      searchBox.insertAdjacentElement("afterend", root);
+      let searchGroup = searchBox.closest(".toolbar-search-group");
+
+      if (!searchGroup) {
+        searchGroup = document.createElement("div");
+        searchGroup.className = "toolbar-search-group";
+        searchBox.parentElement.insertBefore(searchGroup, searchBox);
+        searchGroup.appendChild(searchBox);
+      }
+
+      searchGroup.appendChild(root);
     } else if (dateSelect) {
       dateSelect.insertAdjacentElement("beforebegin", root);
     } else {
@@ -226,7 +230,15 @@
 
     const toggle = $("apuyaFilterToggle");
     const panel = $("apuyaFilterPanel");
+    const sidebar =
+      document.getElementById("sidebar") ||
+      document.getElementById("branchSidebar");
+
+    toggle.disabled = Boolean(sidebar && sidebar.classList.contains("is-open"));
+
     const provinceSelect = $("apuyaProvince");
+    provinceSelect.value = FILTER_PROVINCE;
+    provinceSelect.disabled = true;
     const branchSelect = $("apuyaBranch");
     const dateFilter = $("apuyaDateRange");
     const message = $("apuyaFilterMessage");
@@ -249,15 +261,6 @@
 
       branchSelect.value = assignedBranch;
       branchSelect.disabled = true;
-
-      const branchInfo = BRANCHES.find(
-        item => normalize(item.name) === normalize(assignedBranch)
-      );
-
-      if (branchInfo) {
-        provinceSelect.value = branchInfo.province;
-        provinceSelect.disabled = true;
-      }
     } else if (!isOwner) {
       // Fail closed if role data is unavailable.
       provinceSelect.disabled = true;
@@ -292,19 +295,14 @@
       }
 
       if (selected.province) {
-        if (rowProvince) {
-          if (rowProvince !== normalize(selected.province)) return false;
-        } else {
-          const matchingBranches = BRANCHES
-            .filter(item =>
-              normalize(item.province) === normalize(selected.province)
-            )
-            .map(item => normalize(item.name));
+        if (rowProvince && rowProvince !== normalize(selected.province)) return false;
 
-          if (
-            !rowText.includes(normalize(selected.province)) &&
-            !matchingBranches.some(name => rowText.includes(name))
-          ) {
+        if (!rowProvince) {
+          const branch = BRANCHES.find(item =>
+            rowText.includes(normalize(item.name))
+          );
+
+          if (branch && normalize(branch.province) !== normalize(selected.province)) {
             return false;
           }
         }
@@ -396,7 +394,6 @@
 
     $("apuyaFilterReset").addEventListener("click", () => {
       if (isOwner) {
-        provinceSelect.value = "";
         branchSelect.value = "";
       }
 

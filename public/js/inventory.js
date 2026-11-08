@@ -370,61 +370,83 @@
     const legend = document.getElementById("fleetLegend");
     const total = tanks.length;
     const counts = { full: 0, empty: 0, defective: 0 };
-    tanks.forEach((t) => (counts[t.status] += 1));
+    tanks.forEach((tank) => (counts[tank.status] += 1));
 
     const NS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("viewBox", "0 0 200 200");
-    const R = 78;
-    const C = 2 * Math.PI * R;
+    const radius = 78;
+    const circumference = 2 * Math.PI * radius;
+    let svg = host.querySelector("svg");
 
-    const ring = (color, dash, offset) => {
-      const c = document.createElementNS(NS, "circle");
-      c.setAttribute("cx", "100");
-      c.setAttribute("cy", "100");
-      c.setAttribute("r", String(R));
-      c.setAttribute("fill", "none");
-      c.setAttribute("stroke", color);
-      c.setAttribute("stroke-width", "30");
-      c.setAttribute("stroke-dasharray", dash + " " + (C - dash));
-      c.setAttribute("stroke-dashoffset", String(-offset));
-      c.setAttribute("transform", "rotate(-90 100 100)");
-      svg.appendChild(c);
-    };
+    if (!svg) {
+      svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", "0 0 200 200");
 
-    ring("#e3e6e6", C, 0);
-    let offset = 0;
-    if (total > 0) {
-      ["full", "empty", "defective"].forEach((k) => {
-        const len = (counts[k] / total) * C;
-        if (len > 0) ring(TANK_STATUS[k].color, Math.max(0, len - 1.5), offset);
-        offset += len;
+      const track = document.createElementNS(NS, "circle");
+      track.setAttribute("class", "donut-track");
+      track.setAttribute("cx", "100");
+      track.setAttribute("cy", "100");
+      track.setAttribute("r", String(radius));
+      track.setAttribute("fill", "none");
+      track.setAttribute("stroke", "#e3e6e6");
+      track.setAttribute("stroke-width", "30");
+      track.setAttribute("stroke-dasharray", circumference + " 0");
+      track.setAttribute("transform", "rotate(-90 100 100)");
+      svg.appendChild(track);
+
+      ["full", "empty", "defective"].forEach((status) => {
+        const segment = document.createElementNS(NS, "circle");
+        segment.setAttribute("class", "donut-ring");
+        segment.setAttribute("data-status", status);
+        segment.setAttribute("cx", "100");
+        segment.setAttribute("cy", "100");
+        segment.setAttribute("r", String(radius));
+        segment.setAttribute("fill", "none");
+        segment.setAttribute("stroke", TANK_STATUS[status].color);
+        segment.setAttribute("stroke-width", "30");
+        segment.setAttribute("stroke-dasharray", "0 " + circumference);
+        segment.setAttribute("stroke-dashoffset", "0");
+        segment.setAttribute("transform", "rotate(-90 100 100)");
+        svg.appendChild(segment);
       });
+
+      const big = document.createElementNS(NS, "text");
+      big.setAttribute("class", "donut-total");
+      big.setAttribute("x", "100");
+      big.setAttribute("y", "102");
+
+      const sub = document.createElementNS(NS, "text");
+      sub.setAttribute("class", "donut-sub");
+      sub.setAttribute("x", "100");
+      sub.setAttribute("y", "120");
+      svg.append(big, sub);
+      host.replaceChildren(svg);
+      // Establish the zero-length segments before setting their first values.
+      void svg.getBoundingClientRect();
     }
 
-    const big = document.createElementNS(NS, "text");
-    big.setAttribute("class", "donut-total");
-    big.setAttribute("x", "100");
-    big.setAttribute("y", "102");
-    big.textContent = String(total);
-    const sub = document.createElementNS(NS, "text");
-    sub.setAttribute("class", "donut-sub");
-    sub.setAttribute("x", "100");
-    sub.setAttribute("y", "120");
-    sub.textContent = total === 1 ? "TANK" : "TANKS";
-    svg.append(big, sub);
-    host.replaceChildren(svg);
+    let offset = 0;
+    ["full", "empty", "defective"].forEach((status) => {
+      const length = total ? (counts[status] / total) * circumference : 0;
+      const dash = length ? Math.max(0, length - 1.5) : 0;
+      const segment = svg.querySelector('[data-status="' + status + '"]');
+      segment.style.strokeDasharray = dash + " " + (circumference - dash);
+      segment.style.strokeDashoffset = String(-offset);
+      offset += length;
+    });
+
+    svg.querySelector(".donut-total").textContent = String(total);
+    svg.querySelector(".donut-sub").textContent = total === 1 ? "TANK" : "TANKS";
 
     legend.replaceChildren();
     const summary = [];
-    ["full", "empty", "defective"].forEach((k) => {
-      const pct = total ? Math.round((counts[k] / total) * 100) : 0;
-      const li = el("li");
+    ["full", "empty", "defective"].forEach((status) => {
+      const pct = total ? Math.round((counts[status] / total) * 100) : 0;
+      const item = el("li");
       const dot = el("span", "dot");
-      dot.style.background = TANK_STATUS[k].color;
-      li.append(dot, document.createTextNode(TANK_STATUS[k].label + " \u2014 " + pct + "% (" + counts[k] + ")"));
-      legend.appendChild(li);
-      summary.push(TANK_STATUS[k].label + " " + pct + " percent");
+      dot.style.background = TANK_STATUS[status].color;
+      item.append(dot, document.createTextNode(TANK_STATUS[status].label + " \u2014 " + pct + "% (" + counts[status] + ")"));
+      legend.appendChild(item);
+      summary.push(TANK_STATUS[status].label + " " + pct + " percent");
     });
     host.setAttribute("aria-label", "Tank fleet status: " + summary.join(", "));
   }
@@ -442,19 +464,33 @@
       sel.setAttribute("aria-label", "Change status of " + t.id);
       Object.keys(TANK_STATUS).forEach((k) => sel.appendChild(new Option(TANK_STATUS[k].label, k)));
       sel.value = t.status;
+      const statusCell = td(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge), "ta-center");
+      const updatedCell = td(fmtUpdated(t.updated));
+
       sel.addEventListener("change", async () => {
-        const before = t.status;
+        const previousStatus = t.status;
+        const previousUpdated = t.updated;
         t.status = sel.value;
         t.updated = Date.now();
+        statusCell.replaceChildren(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge));
+        updatedCell.textContent = fmtUpdated(t.updated);
+        renderDonut();
+        sel.disabled = true;
+
         try {
           await Data.tanks.save(t);
           Data.log("Marked tank " + t.id + " as " + TANK_STATUS[t.status].label + " (" + t.location + ")");
-          renderTanks();
           Portal.toast(t.id + " marked " + TANK_STATUS[t.status].label + ".");
         } catch (err) {
-          t.status = before;
-          renderTanks();
+          t.status = previousStatus;
+          t.updated = previousUpdated;
+          sel.value = previousStatus;
+          statusCell.replaceChildren(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge));
+          updatedCell.textContent = fmtUpdated(t.updated);
+          renderDonut();
           fail(err, "update the tank");
+        } finally {
+          sel.disabled = false;
         }
       });
 
@@ -464,9 +500,9 @@
       tr.append(
         td(t.id, "strong"),
         td(t.size),
-        td(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge), "ta-center"),
+        statusCell,
         td(t.location),
-        td(fmtUpdated(t.updated)),
+        updatedCell,
         td(actions, "ta-center")
       );
       body.appendChild(tr);

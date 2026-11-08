@@ -89,17 +89,43 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const sidebar = document.getElementById("branchSidebar");
   const sidebarToggle = document.getElementById("sidebarToggle");
+  const backdrop = document.getElementById("backdrop");
 
   function setSidebarOpen(open) {
     if (!sidebar || !sidebarToggle) return;
 
     sidebar.classList.toggle("is-open", open);
     sidebarToggle.setAttribute("aria-expanded", String(open));
+
+    if (backdrop) {
+      backdrop.classList.toggle("is-visible", open);
+      backdrop.setAttribute("aria-hidden", String(!open));
+    }
+
+    const filterToggle = document.getElementById("apuyaFilterToggle");
+    if (filterToggle) {
+      if (open && filterToggle.getAttribute("aria-expanded") === "true") {
+        filterToggle.click();
+      }
+      filterToggle.disabled = open;
+    }
   }
+
+  window.apuyaSetBranchSidebarOpen = setSidebarOpen;
 
   if (sidebar && sidebarToggle) {
     sidebarToggle.addEventListener("click", () => {
       setSidebarOpen(!sidebar.classList.contains("is-open"));
+    });
+
+    if (backdrop) {
+      backdrop.addEventListener("click", () => setSidebarOpen(false));
+    }
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && sidebar.classList.contains("is-open")) {
+        setSidebarOpen(false);
+      }
     });
 
     // Close the off-canvas sidebar on mobile when clicking outside it.

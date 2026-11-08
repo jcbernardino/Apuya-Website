@@ -10,6 +10,10 @@ window.Data = (function () {
   "use strict";
 
   const cfg = window.APUYA_CONFIG || {};
+  const AUTH_CONTEXT_KEY = "apuya.auth.navigation.v1";
+  const AUTH_CONTEXT_MAX_AGE = 60000;
+  const AUTH_CONTEXT_HANDOFF_MAX_AGE = 10000;
+  const AUTH_SESSION_HANDOFF_MAX_AGE = 10000;
   const configured =
     /^https:\/\/.+/.test(cfg.SUPABASE_URL || "") &&
     (cfg.SUPABASE_ANON_KEY || "").length > 20 &&
@@ -635,11 +639,48 @@ window.Data = (function () {
   const auth = {
     async session() {
       if (!sb) return null;
-      const { data } = await sb.auth.getSession();
-      return data.session || null;
+      const { data, error } = await sb.auth.getSession();
+      if (error) throw error;
+      const session = data && data.session ? data.session : null;
+      authSessionVerifiedAt = session ? Date.now() : 0;
+      return session;
+    },
+
+    async prepareNavigation() {
+      if (mode !== "supabase") return true;
+      if (!currentUser || !window.Access || typeof window.Access.refresh !== "function") return false;
+
+      const session = await auth.session();
+      if (!session || !session.user || session.user.id !== currentUser.id) return false;
+
+      const contextAge = Date.now() - authContextVerifiedAt;
+      const contextIsFresh =
+        contextAge >= 0 && contextAge < AUTH_CONTEXT_MAX_AGE - AUTH_CONTEXT_HANDOFF_MAX_AGE;
+      let profile = currentUser;
+      let access = window.Access.snapshot();
+
+      if (!contextIsFresh) {
+        profile = await auth.profile(session);
+        if (!profile || profile.id !== session.user.id) return false;
+        access = await window.Access.refresh(profile);
+        authContextVerifiedAt = Date.now();
+      }
+
+      if (!access || access.role !== profile.role) return false;
+
+      currentUser = profile;
+      cachedPermissionSnapshot = access;
+      refreshAuthContextInBackground = false;
+      saveNavigationContext();
+      return true;
     },
 
     async signIn(email, password) {
+      clearNavigationContext();
+      currentUser = null;
+      authContextVerifiedAt = 0;
+      authSessionVerifiedAt = 0;
+      cachedPermissionSnapshot = null;
       const { error } = await needClient().auth.signInWithPassword({
         email: email,
         password: password,
@@ -648,6 +689,11 @@ window.Data = (function () {
     },
 
     async signOut() {
+      clearNavigationContext();
+      currentUser = null;
+      authContextVerifiedAt = 0;
+      authSessionVerifiedAt = 0;
+      cachedPermissionSnapshot = null;
       if (sb) await sb.auth.signOut();
     },
 async verifyCurrentPassword(password) {
@@ -758,26 +804,27 @@ async uploadAvatar(file) {
       return s ? s.access_token : null;
     },
 
-    async profile() {
-      const s = await auth.session();
+    async profile(session) {
+      const s = session || await auth.session();
       if (!s) return null;
 
       const { data, error } = await sb
         .from("profiles")
-.select("full_name, role, branch, avatar_url")
+        .select("full_name, role, branch, avatar_url")
         .eq("id", s.user.id)
         .maybeSingle();
 
-      if (error || !data) return null;
+      if (error) throw error;
+      if (!data) return null;
 
       return {
-  id: s.user.id,
-  email: s.user.email,
-  name: data.full_name,
-  role: data.role,
-  branch: data.branch || "",
-  avatarUrl: data.avatar_url || ""
-};
+        id: s.user.id,
+        email: s.user.email,
+        name: data.full_name,
+        role: data.role,
+        branch: data.branch || "",
+        avatarUrl: data.avatar_url || "",
+      };
     },
   };
 
@@ -794,47 +841,194 @@ async uploadAvatar(file) {
   let ready = Promise.resolve();
 
   const root = document.documentElement;
+  let cachedPermissionSnapshot = null;
+  let authContextVerifiedAt = 0;
+  let authSessionVerifiedAt = 0;
+  let refreshAuthContextInBackground = false;
+
+  function clearNavigationContext() {
+    try {
+      window.sessionStorage.removeItem(AUTH_CONTEXT_KEY);
+    } catch (err) {
+      // Storage may be unavailable in private browsing.
+    }
+  }
+
+  function readNavigationContext() {
+    let serialized;
+    try {
+      serialized = window.sessionStorage.getItem(AUTH_CONTEXT_KEY);
+      window.sessionStorage.removeItem(AUTH_CONTEXT_KEY);
+    } catch (err) {
+      return null;
+    }
+    if (!serialized) return null;
+
+    try {
+      const context = JSON.parse(serialized);
+      const now = Date.now();
+      const handoffAge = now - context.createdAt;
+      if (!context.user || typeof context.user.id !== "string" || !context.user.id) return null;
+      if (!ROLES.includes(context.user.role)) return null;
+      if (!Number.isFinite(context.createdAt) || handoffAge < 0 || handoffAge > AUTH_CONTEXT_HANDOFF_MAX_AGE) return null;
+      if (!Number.isFinite(context.verifiedAt) || context.verifiedAt > now) return null;
+      if (!Number.isFinite(context.sessionVerifiedAt) || context.sessionVerifiedAt > now) return null;
+      if (!context.access || context.access.role !== context.user.role) return null;
+      return context;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function saveNavigationContext() {
+    if (mode !== "supabase" || !currentUser || !window.Access || !authContextVerifiedAt) return;
+    const access = window.Access.snapshot();
+    if (!access) return;
+
+    try {
+      // UI bootstrap only; the session and database permissions are still checked by Supabase.
+      window.sessionStorage.setItem(AUTH_CONTEXT_KEY, JSON.stringify({
+        user: {
+          id: currentUser.id,
+          name: currentUser.name,
+          role: currentUser.role,
+          branch: currentUser.branch,
+          avatarUrl: currentUser.avatarUrl,
+        },
+        access: access,
+        verifiedAt: authContextVerifiedAt,
+        sessionVerifiedAt: authSessionVerifiedAt,
+        createdAt: Date.now(),
+      }));
+    } catch (err) {
+      // The next page can perform the regular profile and permission checks.
+    }
+  }
+
+  window.addEventListener("pagehide", saveNavigationContext);
+
+  function withTimeout(promise, ms) {
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = window.setTimeout(() => resolve({ timedOut: true }), ms);
+    });
+
+    return Promise.race([
+      Promise.resolve(promise).then((value) => ({ timedOut: false, value: value })),
+      timeout,
+    ]).finally(() => window.clearTimeout(timer));
+  }
 
   if (mode === "supabase" && root.hasAttribute("data-protected")) {
-    root.style.visibility = "hidden";
+    root.classList.add("auth-pending");
 
-    const show = () => (root.style.visibility = "");
+    const show = () => root.classList.remove("auth-pending");
     const never = new Promise(() => {});
 
-    const check = (async () => {
-      if (!sb) return;
-
-      const s = await auth.session();
-
-      if (!s) {
-        window.location.replace("index.html");
-        return never;
-      }
-
-      const p = await auth.profile();
-
-      if (!p) {
-        await auth.signOut();
-        window.location.replace("index.html?denied=1");
-        return never;
-      }
-
-      currentUser = p;
-    })().catch((err) => console.error("[APUYA] auth check failed:", err));
-
-    // Never leave the screen blank if the network hangs.
-    ready = Promise.race([
-      check,
-      new Promise((r) => window.setTimeout(r, 9000)),
-    ])
-      .then(async () => {
-        // Role permissions (js/access.js): hides what this role may not use, or sends them elsewhere.
-        if (currentUser && window.Access) {
-          await window.Access.init(currentUser);
+    async function refreshNavigationContext() {
+      try {
+        const session = await auth.session();
+        if (!session || !session.user || !currentUser || session.user.id !== currentUser.id) {
+          // Keep the last verified UI state; a background check must never sign the user out.
+          return;
         }
+
+        const profile = await auth.profile(session);
+        if (!profile || profile.id !== session.user.id) {
+          // A failed profile lookup can be temporary, so keep the current verified context.
+          return;
+        }
+
+        currentUser = profile;
+        if (window.Access) {
+          const accessAllowed = await window.Access.init(profile);
+          if (accessAllowed !== true) return;
+        }
+        authContextVerifiedAt = Date.now();
+      } catch (err) {
+        // Keep the last verified UI state; Supabase still checks every data request.
+        console.error("[APUYA] background access refresh failed:", err);
+      }
+    }
+
+    function retrySignIn() {
+      clearNavigationContext();
+      currentUser = null;
+      cachedPermissionSnapshot = null;
+      authContextVerifiedAt = 0;
+      window.location.replace("index.html?auth=retry");
+      return never;
+    }
+
+    async function loadAuthContext() {
+      if (!sb) return "retry";
+
+      const cached = readNavigationContext();
+      const sessionAge = cached ? Date.now() - cached.sessionVerifiedAt : Infinity;
+      if (cached && sessionAge >= 0 && sessionAge <= AUTH_SESSION_HANDOFF_MAX_AGE) {
+        currentUser = cached.user;
+        cachedPermissionSnapshot = cached.access;
+        authContextVerifiedAt = cached.verifiedAt;
+        authSessionVerifiedAt = cached.sessionVerifiedAt;
+        refreshAuthContextInBackground = Date.now() - cached.verifiedAt > AUTH_CONTEXT_MAX_AGE;
+        return { status: "ready" };
+      }
+
+      const session = await auth.session();
+      if (!session || !session.user) return "signed-out";
+
+      if (cached && cached.user.id === session.user.id) {
+        currentUser = cached.user;
+        cachedPermissionSnapshot = cached.access;
+        authContextVerifiedAt = cached.verifiedAt;
+        refreshAuthContextInBackground = Date.now() - cached.verifiedAt > AUTH_CONTEXT_MAX_AGE;
+        return { status: "ready" };
+      }
+
+      const profile = await auth.profile(session);
+      if (!profile) return "denied";
+
+      currentUser = profile;
+      cachedPermissionSnapshot = null;
+      authContextVerifiedAt = 0;
+      refreshAuthContextInBackground = false;
+      return { status: "ready" };
+    }
+
+    ready = withTimeout(loadAuthContext(), 9000)
+      .then(async (authResult) => {
+        if (authResult.timedOut || authResult.value === "retry") return retrySignIn();
+        if (authResult.value === "signed-out") {
+          clearNavigationContext();
+          window.location.replace("index.html");
+          return never;
+        }
+        if (authResult.value === "denied") {
+          window.location.replace("index.html?denied=1");
+          return never;
+        }
+        const authContext = authResult.value;
+        if (!authContext || authContext.status !== "ready" || !currentUser) return retrySignIn();
+
+        if (window.Access) {
+          const accessResult = await withTimeout(
+            window.Access.init(currentUser, cachedPermissionSnapshot),
+            9000
+          );
+          if (accessResult.timedOut) return retrySignIn();
+          if (accessResult.value === false) return never;
+          if (accessResult.value !== true) return retrySignIn();
+        }
+
+        if (!authContextVerifiedAt) authContextVerifiedAt = Date.now();
+        show();
+        if (refreshAuthContextInBackground) window.setTimeout(refreshNavigationContext, 0);
+        return true;
       })
-      .catch((err) => console.error("[APUYA] access check failed:", err))
-      .then(show);
+      .catch((err) => {
+        console.error("[APUYA] access check failed:", err);
+        return retrySignIn();
+      });
   }
 
   function initials(name) {

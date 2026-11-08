@@ -27,6 +27,15 @@ window.Access = (function () {
     return features.some(can);
   }
 
+  function hasCachedPermissions(snapshot, expectedRole) {
+    return Boolean(
+      snapshot &&
+      snapshot.role === expectedRole &&
+      snapshot.allowed &&
+      Data.FEATURES.every((feature) => typeof snapshot.allowed[feature] === "boolean")
+    );
+  }
+
   function currentPage() {
     const p = window.location.pathname.split("/").pop();
     return p || "index.html";
@@ -51,19 +60,33 @@ window.Access = (function () {
     });
   }
 
-  // Called by js/data.js once the person is signed in. Returns a promise that never settles
-  // when it redirects, so the page stays hidden while the browser navigates away.
-  async function init(user) {
-    role = user.role;
-    if (role === "owner") {
-      allowed = {};
-      Data.FEATURES.forEach((f) => (allowed[f] = true));
+  async function loadPermissions(user, cachedSnapshot) {
+    const nextRole = user.role;
+    let nextAllowed = {};
+
+    if (nextRole === "owner") {
+      Data.FEATURES.forEach((feature) => (nextAllowed[feature] = true));
+    } else if (hasCachedPermissions(cachedSnapshot, nextRole)) {
+      Data.FEATURES.forEach((feature) => (nextAllowed[feature] = cachedSnapshot.allowed[feature]));
     } else {
       const rows = await Data.permissions.list();
-      allowed = {};
-      Data.FEATURES.forEach((f) => (allowed[f] = false));
-      rows.filter((r) => r.role === role).forEach((r) => (allowed[r.feature] = r.allowed));
+      Data.FEATURES.forEach((feature) => (nextAllowed[feature] = false));
+      rows.filter((row) => row.role === nextRole).forEach((row) => (nextAllowed[row.feature] = row.allowed));
     }
+
+    role = nextRole;
+    allowed = nextAllowed;
+    return snapshot();
+  }
+
+  async function refresh(user) {
+    return loadPermissions(user, null);
+  }
+
+  // Called by js/data.js once the person is signed in. Returns a promise that never settles
+  // when it redirects, so the page stays hidden while the browser navigates away.
+  async function init(user, cachedSnapshot) {
+    await loadPermissions(user, cachedSnapshot);
 
     const page = currentPage();
     const needed = PAGES[page];
@@ -76,7 +99,7 @@ window.Access = (function () {
           /* ignore */
         }
         window.location.replace(target);
-        return new Promise(() => {});
+        return false;
       }
     }
 
@@ -91,7 +114,13 @@ window.Access = (function () {
         /* ignore */
       }
     });
+    return true;
   }
 
-  return { init: init, can: can, canAny: canAny, apply: apply, get role() { return role; } };
+  function snapshot() {
+    if (allowed === null || !role) return null;
+    return { role: role, allowed: Object.assign({}, allowed) };
+  }
+
+  return { init: init, refresh: refresh, can: can, canAny: canAny, apply: apply, snapshot: snapshot, get role() { return role; } };
 })();
