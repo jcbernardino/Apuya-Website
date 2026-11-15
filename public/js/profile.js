@@ -13,10 +13,17 @@ document.addEventListener("DOMContentLoaded", async function () {
   const form = $("passwordForm");
   const passwordButton = $("changePasswordBtn");
   const passwordMessage = $("passwordMessage");
+  const profileLogoutButton = $("profileLogoutButton");
+  const profileLogoutDialog = $("profileLogoutDialog");
+  const profileLogoutClose = $("profileLogoutClose");
+  const profileLogoutCancel = $("profileLogoutCancel");
+  const profileLogoutConfirm = $("profileLogoutConfirm");
+  const profileLogoutError = $("profileLogoutError");
   const avatar = $("profileAvatar");
   const avatarUpload = $("avatarUpload");
   const uploadPhotoButton = $("uploadPhotoButton");
   const takePhotoButton = $("takePhotoButton");
+  const profilePhotoMessage = $("profilePhotoMessage");
 
   let profileLoaded = false;
   let cameraStream = null;
@@ -24,10 +31,26 @@ document.addEventListener("DOMContentLoaded", async function () {
   let capturedBlob = null;
   let capturedPreviewUrl = null;
   let uploadInProgress = false;
+  let logoutInProgress = false;
+  let previousBodyOverflow = "";
 
   function showPasswordMessage(text, type = "") {
     passwordMessage.textContent = text;
     passwordMessage.className = type;
+  }
+
+  function showProfilePhotoMessage(text, type = "") {
+    profilePhotoMessage.textContent = text;
+    profilePhotoMessage.className = "profile-photo-message" +
+      (type ? " " + type : "");
+  }
+
+  function setPhotoControlsEnabled(enabled) {
+    const photosReady = window.Data.auth.profilePhotosReady !== false;
+    const canUsePhotos = enabled && photosReady;
+    avatarUpload.disabled = !canUsePhotos;
+    uploadPhotoButton.disabled = !canUsePhotos;
+    takePhotoButton.disabled = !canUsePhotos;
   }
 
   function getInitials(name) {
@@ -100,6 +123,112 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     showAvatar(profile.avatarUrl, name);
     profileLoaded = true;
+    setPhotoControlsEnabled(true);
+    if (window.Data.auth.profilePhotosReady === false) {
+      showProfilePhotoMessage(
+        "Photo uploads aren't set up yet. Ask the administrator to run supabase/profile-photos.sql."
+      );
+    }
+  }
+
+  function closeLogoutDialog() {
+    if (logoutInProgress) return;
+
+    profileLogoutDialog.hidden = true;
+    document.body.style.overflow = previousBodyOverflow;
+    document.removeEventListener("keydown", handleLogoutDialogKeydown);
+    profileLogoutButton.focus();
+  }
+
+  function handleLogoutDialogKeydown(event) {
+    if (event.key === "Escape") {
+      closeLogoutDialog();
+      return;
+    }
+
+    if (event.key !== "Tab") return;
+
+    const focusableButtons = [
+      profileLogoutClose,
+      profileLogoutCancel,
+      profileLogoutConfirm
+    ].filter((button) => !button.disabled);
+
+    if (!focusableButtons.length) {
+      event.preventDefault();
+      profileLogoutDialog.focus();
+      return;
+    }
+
+    const firstButton = focusableButtons[0];
+    const lastButton = focusableButtons[focusableButtons.length - 1];
+
+    if (
+      event.shiftKey &&
+      (document.activeElement === firstButton ||
+        document.activeElement === profileLogoutDialog)
+    ) {
+      event.preventDefault();
+      lastButton.focus();
+    } else if (
+      !event.shiftKey &&
+      (document.activeElement === lastButton ||
+        document.activeElement === profileLogoutDialog)
+    ) {
+      event.preventDefault();
+      firstButton.focus();
+    }
+  }
+
+  function openLogoutDialog() {
+    if (logoutInProgress) return;
+
+    profileLogoutError.hidden = true;
+    profileLogoutError.textContent = "";
+    previousBodyOverflow = document.body.style.overflow;
+    profileLogoutDialog.hidden = false;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", handleLogoutDialogKeydown);
+    profileLogoutCancel.focus();
+  }
+
+  async function logOutFromProfile() {
+    if (logoutInProgress) return;
+
+    logoutInProgress = true;
+    profileLogoutConfirm.disabled = true;
+    profileLogoutCancel.disabled = true;
+    profileLogoutClose.disabled = true;
+    profileLogoutConfirm.textContent = "Logging out...";
+    profileLogoutDialog.focus();
+
+    try {
+      await window.Data.ready;
+
+      if (typeof window.Data.log === "function") {
+        try {
+          await window.Data.log("Signed out");
+        } catch (error) {
+          console.warn("[APUYA Logout Audit]", error);
+        }
+      }
+
+      await window.Data.auth.signOut();
+
+      const signInUrl = new URL("index.html", window.location.href).href;
+      window.top.location.replace(signInUrl);
+    } catch (error) {
+      console.error("[APUYA Profile Logout]", error);
+      profileLogoutError.textContent =
+        error.message || "Could not log out. Please try again.";
+      profileLogoutError.hidden = false;
+      profileLogoutConfirm.disabled = false;
+      profileLogoutCancel.disabled = false;
+      profileLogoutClose.disabled = false;
+      profileLogoutConfirm.textContent = "Log Out";
+      logoutInProgress = false;
+      profileLogoutConfirm.focus();
+    }
   }
 
   async function changePassword(event) {
@@ -187,7 +316,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     ];
 
     if (!allowedTypes.includes(file.type)) {
-      showPasswordMessage(
+      showProfilePhotoMessage(
         "Choose a JPG, PNG, or WebP image.",
         "error"
       );
@@ -196,7 +325,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      showPasswordMessage(
+      showProfilePhotoMessage(
         "The image must be 5 MB or smaller.",
         "error"
       );
@@ -205,16 +334,10 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
 
     uploadInProgress = true;
-    avatarUpload.disabled = true;
-    uploadPhotoButton.style.pointerEvents = "none";
-    takePhotoButton.disabled = true;
+    setPhotoControlsEnabled(false);
 
     try {
-      if (!profileLoaded) {
-        throw new Error("Your profile has not loaded yet.");
-      }
-
-      showPasswordMessage("Uploading profile picture...", "");
+      showProfilePhotoMessage("Uploading profile picture...");
 
       // Keep using the existing Supabase avatar-upload method.
       const avatarUrl = await window.Data.auth.uploadAvatar(file);
@@ -225,14 +348,14 @@ document.addEventListener("DOMContentLoaded", async function () {
 
       showAvatar(avatarUrl, $("fullName").value);
 
-      showPasswordMessage(
+      showProfilePhotoMessage(
         "Profile picture updated successfully.",
         "success"
       );
     } catch (error) {
       console.error("[APUYA Profile Photo]", error);
 
-      showPasswordMessage(
+      showProfilePhotoMessage(
         error.message || "Could not upload the profile picture.",
         "error"
       );
@@ -244,9 +367,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       }
     } finally {
       uploadInProgress = false;
-      avatarUpload.disabled = false;
-      uploadPhotoButton.style.pointerEvents = "";
-      takePhotoButton.disabled = false;
+      setPhotoControlsEnabled(profileLoaded);
       avatarUpload.value = "";
     }
   }
@@ -506,7 +627,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   async function openCamera() {
-    if (cameraModal || uploadInProgress) return;
+    if (!profileLoaded || cameraModal || uploadInProgress) return;
 
     if (!navigator.mediaDevices ||
         typeof navigator.mediaDevices.getUserMedia !== "function") {
@@ -676,8 +797,16 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   // Password form
   form.addEventListener("submit", changePassword);
+  profileLogoutButton.addEventListener("click", openLogoutDialog);
+  profileLogoutClose.addEventListener("click", closeLogoutDialog);
+  profileLogoutCancel.addEventListener("click", closeLogoutDialog);
+  profileLogoutConfirm.addEventListener("click", logOutFromProfile);
+  profileLogoutDialog.addEventListener("click", (event) => {
+    if (event.target === profileLogoutDialog) closeLogoutDialog();
+  });
 
   // Existing upload input handles both selected and captured images.
+  uploadPhotoButton.addEventListener("click", () => avatarUpload.click());
   avatarUpload.addEventListener("change", function () {
     const file = avatarUpload.files && avatarUpload.files[0];
     uploadProfilePhoto(file);
@@ -702,8 +831,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     );
 
     passwordButton.disabled = true;
-    avatarUpload.disabled = true;
-    uploadPhotoButton.style.pointerEvents = "none";
-    takePhotoButton.disabled = true;
+    setPhotoControlsEnabled(false);
   }
 });

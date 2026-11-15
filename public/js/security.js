@@ -31,6 +31,7 @@
     tank_tracking: "Tank Asset Tracking",
     trip_accountability: "Trip Accountability",
     ims_sync: "IMS Sync Control",
+    
     user_management: "User Management",
     reports: "Reports Generation",
   };

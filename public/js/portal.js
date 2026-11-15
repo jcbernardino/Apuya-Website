@@ -152,6 +152,29 @@ document.addEventListener("DOMContentLoaded", () => {
   let activeModuleFrame = null;
 
   if (moduleNav) {
+    const currentPath = window.location.pathname.replace(/\/+$/, "").toLowerCase();
+    moduleNav.querySelectorAll("a.nav-item[href]").forEach((link) => {
+      const href = link.getAttribute("href");
+      let isCurrentPage = false;
+
+      if (href && !link.hasAttribute("data-soon")) {
+        try {
+          const target = new URL(href, window.location.href);
+          isCurrentPage =
+            target.origin === window.location.origin &&
+            target.pathname.replace(/\/+$/, "").toLowerCase() === currentPath;
+        } catch {
+          isCurrentPage = false;
+        }
+      }
+
+      link.classList.toggle("is-active", isCurrentPage);
+      if (isCurrentPage) {
+        link.setAttribute("aria-current", "page");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    });
     moduleNav.querySelectorAll(".nav-item[title]").forEach((link) => {
       link.dataset.tooltip = link.getAttribute("title") || "";
       link.removeAttribute("title");
@@ -351,6 +374,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const previousFrame = activeModuleFrame;
       activeModuleFrame = frame;
       frame.style.visibility = "visible";
+      frame.contentDocument.documentElement.classList.add("apuya-module-entering");
 
       if (settings.pushHistory !== false) {
         window.history.pushState({ apuyaModule: true }, "", finalUrl.href);
@@ -618,7 +642,11 @@ document.addEventListener("DOMContentLoaded", () => {
         icon.getBoundingClientRect(); // restart the animation on repeat clicks
         icon.classList.add("spin");
       }
-      Portal.toast("Data refreshed. Sample data is shown until IMS is connected.");
+      if (document.querySelector(".ims-page")) {
+        window.dispatchEvent(new CustomEvent("apuya:ims-refresh"));
+      } else {
+        Portal.toast("Data refreshed. Sample data is shown until IMS is connected.");
+      }
     });
   }
 

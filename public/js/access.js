@@ -11,11 +11,13 @@ window.Access = (function () {
     "dashboard.html": ["kpi_dashboard"],
     "strategic-analytics.html": ["demand_forecast", "kmeans_clustering", "decision_recs"],
     "inventory-tanks.html": ["tank_tracking", "trip_accountability"],
+    "ims-integration.html": ["ims_sync"],
+    
     "reports-management.html": ["reports"],
     "user-security.html": ["user_management"],
   };
   const NAV_FEATURES = Object.assign({}, PAGES, { "IMS Integration & Validation": ["ims_sync"] });
-  const LANDING_ORDER = ["dashboard.html", "strategic-analytics.html", "inventory-tanks.html", "reports-management.html", "user-security.html"];
+  const LANDING_ORDER = ["dashboard.html", "ims-integration.html", "strategic-analytics.html", "inventory-tanks.html", "reports-management.html", "user-security.html"];
 
   let allowed = null; // null = not loaded -> everything allowed (offline demo mode)
   let role = null;

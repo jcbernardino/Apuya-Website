@@ -411,6 +411,35 @@ input {
   outline-offset: 3px;
 }
 
+.profile-action-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.profile-photo-message {
+  margin: 0;
+  padding: 0 28px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.profile-photo-message:not(:empty) {
+  padding-top: 10px;
+}
+
+.profile-photo-message:empty {
+  display: none;
+}
+
+.profile-photo-message.success {
+  color: var(--green);
+}
+
+.profile-photo-message.error {
+  color: var(--red);
+}
+
 .profile-action-button:has(+ input:disabled) {
   opacity: 0.6;
   pointer-events: none;
@@ -525,6 +554,219 @@ input {
     flex: 1 1 100%;
     justify-content: flex-start;
     margin-left: 0;
+  }
+}
+
+#profileLogoutButton.profile-logout-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 11px 18px;
+  border: 1px solid var(--red);
+  border-radius: 7px;
+  background: var(--red);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s, opacity 0.2s;
+}
+
+#profileLogoutButton.profile-logout-trigger svg,
+.profile-logout-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+#profileLogoutButton.profile-logout-trigger:hover {
+  border-color: #a80f15;
+  background: #a80f15;
+  transform: translateY(-1px);
+}
+
+#profileLogoutButton.profile-logout-trigger:focus-visible,
+.profile-logout-actions .logout-confirm:focus-visible {
+  outline: 3px solid rgba(196, 22, 28, 0.2);
+  outline-offset: 3px;
+}
+
+.profile-logout-actions button:focus-visible {
+  outline: 3px solid rgba(0, 133, 126, 0.22);
+  outline-offset: 3px;
+}
+
+.profile-logout-overlay[hidden],
+.profile-logout-error[hidden] {
+  display: none;
+}
+
+.profile-logout-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 47, 45, 0.58);
+  backdrop-filter: blur(5px);
+  animation: profileLogoutFadeIn 180ms ease-out;
+}
+
+.profile-logout-dialog {
+  position: relative;
+  width: min(100%, 420px);
+  padding: 34px 30px 28px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 20px 60px rgba(0, 62, 58, 0.26);
+  text-align: center;
+  animation: profileLogoutPopIn 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.profile-logout-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.profile-logout-close:hover {
+  background: var(--teal-light);
+  color: var(--teal-dark);
+}
+
+.profile-logout-icon {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  margin: 0 auto 16px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--teal-light);
+  color: var(--teal);
+}
+
+.profile-logout-icon svg {
+  width: 25px;
+  height: 25px;
+}
+
+.profile-logout-dialog h2 {
+  margin: 0 0 9px;
+  color: var(--teal);
+  font-size: 22px;
+}
+
+.profile-logout-dialog > p:not(.profile-logout-error) {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.profile-logout-error {
+  margin: 14px 0 0;
+  color: var(--red);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.profile-logout-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 25px;
+}
+
+.profile-logout-actions button {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid var(--teal);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, color 0.2s, opacity 0.2s;
+}
+
+.profile-logout-actions .logout-cancel {
+  background: #fff;
+  color: var(--teal);
+}
+
+.profile-logout-actions .logout-cancel:hover {
+  background: var(--teal-light);
+}
+
+.profile-logout-actions .logout-confirm {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+}
+
+.profile-logout-actions .logout-confirm:hover {
+  border-color: #a80f15;
+  background: #a80f15;
+}
+
+.profile-logout-actions button:disabled,
+#profileLogoutButton.profile-logout-trigger:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+@keyframes profileLogoutFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes profileLogoutPopIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 480px) {
+  .profile-logout-dialog {
+    padding: 30px 22px 24px;
+  }
+
+  .profile-logout-actions {
+    flex-direction: column-reverse;
+  }
+
+  .profile-logout-actions button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-logout-overlay,
+  .profile-logout-dialog,
+  #profileLogoutButton.profile-logout-trigger,
+  .profile-logout-actions button {
+    animation: none;
+    transition: none;
   }
 }
 
@@ -658,5 +900,10 @@ input {
     width: 100%;
     justify-content: flex-start;
     margin-left: 0;
+  }
+
+  .profile-photo-message {
+    padding-right: 20px;
+    padding-left: 20px;
   }
 }

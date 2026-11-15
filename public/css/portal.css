@@ -284,12 +284,33 @@ svg.icon {
 }
 
 .nav-item.is-active {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.12));
-  border-color: rgba(255, 255, 255, 0.26);
-  color: #fff;
+  background: linear-gradient(90deg, rgba(69, 235, 180, 0.2), rgba(69, 235, 180, 0.07));
+  border-color: rgba(126, 255, 215, 0.28);
+  color: #effff9;
   font-weight: 700;
 }
 
+@keyframes apuya-nav-active-enter {
+  from {
+    opacity: 0.45;
+    transform: translateX(-8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.apuya-module-entering .sidebar-nav .nav-item.is-active {
+  animation: apuya-nav-active-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apuya-module-entering .sidebar-nav .nav-item.is-active {
+    animation: none;
+  }
+}
 .nav-icon {
   flex-shrink: 0;
   display: grid;
@@ -327,6 +348,8 @@ svg.icon {
   align-items: center;
   gap: 10px;
   padding: 16px 14px;
+  min-height: 80px;
+  box-sizing: border-box;
   background: rgba(0, 0, 0, 0.13);
 }
 
@@ -336,8 +359,9 @@ svg.icon {
 }
 
 .avatar {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
   border-radius: 50%;
   background: #fff;
   color: var(--teal);

@@ -30,6 +30,19 @@ window.Data = (function () {
     return sb;
   }
 
+  function isMissingAvatarPathColumn(error) {
+    const code = String(error && error.code || "");
+    const message = [error && error.message, error && error.details, error && error.hint]
+      .filter(Boolean)
+      .join(" ");
+
+    return /avatar_path/i.test(message) && (
+      code === "42703" ||
+      code === "PGRST204" ||
+      /does not exist|could not find|not found|schema cache/i.test(message)
+    );
+  }
+
   let lastWrite = 0; // ignore live-update echoes of our own writes
   const touch = () => (lastWrite = Date.now());
 
@@ -318,6 +331,7 @@ window.Data = (function () {
     "tank_tracking",
     "trip_accountability",
     "ims_sync",
+    
     "user_management",
     "reports",
   ];
@@ -335,6 +349,7 @@ window.Data = (function () {
     return [
       "kpi_dashboard",
       "ims_sync",
+      
       "tank_tracking",
       "trip_accountability"
     ].includes(feature);
@@ -636,6 +651,8 @@ window.Data = (function () {
   /* ------------------------------------------------------------------
      Auth
      ------------------------------------------------------------------ */
+  let profilePhotoColumnAvailable = null;
+
   const auth = {
     async session() {
       if (!sb) return null;
@@ -740,6 +757,12 @@ async verifyCurrentPassword(password) {
       if (error) throw error;
     },
 async uploadAvatar(file) {
+  if (profilePhotoColumnAvailable === false) {
+    throw new Error(
+      "Profile photos aren't set up in Supabase yet. Ask the administrator to run supabase/profile-photos.sql."
+    );
+  }
+
   const client = needClient();
   const session = await auth.session();
 
@@ -784,20 +807,19 @@ async uploadAvatar(file) {
 
   if (uploadError) throw uploadError;
 
-  const { data } = client.storage
-    .from("profile-photos")
-    .getPublicUrl(path);
-
-  const avatarUrl = data.publicUrl + "?t=" + Date.now();
-
-  const { error: profileError } = await client
-    .from("profiles")
-    .update({ avatar_url: avatarUrl })
-    .eq("id", userId);
+  const { error: profileError } = await client.rpc("set_my_avatar_path", {
+    p_avatar_path: path
+  });
 
   if (profileError) throw profileError;
 
-  return avatarUrl;
+  const { data: signedAvatar, error: signedUrlError } = await client.storage
+    .from("profile-photos")
+    .createSignedUrl(path, 3600);
+
+  if (signedUrlError) throw signedUrlError;
+
+  return signedAvatar.signedUrl;
 },
     async token() {
       const s = await auth.session();
@@ -808,14 +830,38 @@ async uploadAvatar(file) {
       const s = session || await auth.session();
       if (!s) return null;
 
-      const { data, error } = await sb
+      let { data, error } = await sb
         .from("profiles")
-        .select("full_name, role, branch, avatar_url")
+        .select("full_name, role, branch, avatar_path")
         .eq("id", s.user.id)
         .maybeSingle();
 
+      if (error && isMissingAvatarPathColumn(error)) {
+        profilePhotoColumnAvailable = false;
+        ({ data, error } = await sb
+          .from("profiles")
+          .select("full_name, role, branch")
+          .eq("id", s.user.id)
+          .maybeSingle());
+      } else if (!error) {
+        profilePhotoColumnAvailable = true;
+      }
+
       if (error) throw error;
       if (!data) return null;
+
+      let avatarUrl = "";
+      if (data.avatar_path && profilePhotoColumnAvailable) {
+        const { data: signedAvatar, error: signedUrlError } = await sb.storage
+          .from("profile-photos")
+          .createSignedUrl(data.avatar_path, 3600);
+
+        if (signedUrlError) {
+          console.warn("[APUYA] Could not load profile photo:", signedUrlError.message);
+        } else {
+          avatarUrl = signedAvatar.signedUrl;
+        }
+      }
 
       return {
         id: s.user.id,
@@ -823,8 +869,12 @@ async uploadAvatar(file) {
         name: data.full_name,
         role: data.role,
         branch: data.branch || "",
-        avatarUrl: data.avatar_url || "",
+        avatarUrl,
       };
+    },
+
+    get profilePhotosReady() {
+      return profilePhotoColumnAvailable !== false;
     },
   };
 
@@ -1079,6 +1129,7 @@ async uploadAvatar(file) {
 
   return {
     mode: mode,
+    client: sb,
     inventory: make("inventory"),
     tanks: make("tanks"),
     trips: make("trips"),
@@ -1097,5 +1148,6 @@ async uploadAvatar(file) {
     get user() {
       return currentUser;
     },
+
   };
 })();

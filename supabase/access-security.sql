@@ -36,7 +36,7 @@ select r.role, f.feature,
   case
     when r.role = 'owner' then true
     when r.role = 'branch_manager' then f.feature <> 'user_management'
-    else f.feature in ('tank_tracking', 'trip_accountability')
+    else f.feature in ('tank_tracking', 'trip_accountability', 'ims_sync')
   end
 from (values ('owner'), ('branch_manager'), ('inventory_checker')) as r(role)
 cross join (values ('kpi_dashboard'), ('demand_forecast'), ('kmeans_clustering'), ('decision_recs'),

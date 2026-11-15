@@ -170,6 +170,7 @@ alter table public.profiles
 
 alter table public.profiles add column if not exists email  text;
 alter table public.profiles add column if not exists branch text;
+alter table public.profiles add column if not exists avatar_path text;
 
 -- Fill in missing emails for accounts created earlier.
 update public.profiles p set email = u.email
@@ -192,7 +193,7 @@ select r.role, f.feature,
   case
     when r.role = 'owner' then true
     when r.role = 'branch_manager' then f.feature <> 'user_management'
-    else f.feature in ('tank_tracking', 'trip_accountability')
+    else f.feature in ('tank_tracking', 'trip_accountability', 'ims_sync')
   end
 from (values ('owner'), ('branch_manager'), ('inventory_checker')) as r(role)
 cross join (values ('kpi_dashboard'), ('demand_forecast'), ('kmeans_clustering'), ('decision_recs'),

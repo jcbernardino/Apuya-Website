@@ -55,19 +55,21 @@
         </div>
 
         <div class="avatar-actions">
-          <label
-            for="avatarUpload"
+          <button
+            type="button"
             class="profile-action-button"
             id="uploadPhotoButton"
+            disabled
           >
             <span aria-hidden="true">📷</span>
             Upload Photo
-          </label>
+          </button>
 
           <input
             type="file"
             id="avatarUpload"
             accept="image/jpeg,image/png,image/webp"
+            disabled
             hidden
           >
 
@@ -75,12 +77,20 @@
             type="button"
             class="profile-action-button secondary"
             id="takePhotoButton"
+            disabled
           >
             <span aria-hidden="true">📸</span>
             Take Photo
           </button>
         </div>
       </div>
+
+      <p
+        class="profile-photo-message"
+        id="profilePhotoMessage"
+        role="status"
+        aria-live="polite"
+      ></p>
 
       <!-- Account information -->
       <section class="profile-section">
@@ -174,6 +184,28 @@
           ></p>
         </form>
       </section>
+
+      <!-- Sign out -->
+      <section class="profile-section">
+        <h3>Sign Out</h3>
+        <p class="section-description">
+          Sign out of your APUYA account on this device.
+        </p>
+
+        <button
+          type="button"
+          id="profileLogoutButton"
+          class="profile-logout-trigger"
+          aria-haspopup="dialog"
+          aria-controls="profileLogoutDialog"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 17l5-5-5-5M15 12H3"></path>
+            <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"></path>
+          </svg>
+          Log Out
+        </button>
+      </section>
     </section>
 
     <p class="profile-footer">
@@ -181,6 +213,53 @@
       Predictive Operations Management System
     </p>
   </main>
+
+  <div class="profile-logout-overlay" id="profileLogoutDialog" hidden>
+    <section
+      class="profile-logout-dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="profileLogoutTitle"
+      aria-describedby="profileLogoutDescription"
+      tabindex="-1"
+    >
+      <button
+        type="button"
+        class="profile-logout-close"
+        id="profileLogoutClose"
+        aria-label="Close logout confirmation"
+      >&times;</button>
+
+      <div class="profile-logout-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M10 17l5-5-5-5M15 12H3"></path>
+          <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"></path>
+        </svg>
+      </div>
+
+      <h2 id="profileLogoutTitle">Log out?</h2>
+      <p id="profileLogoutDescription">
+        Are you sure you want to log out of your APUYA account?
+      </p>
+
+      <p
+        class="profile-logout-error"
+        id="profileLogoutError"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></p>
+
+      <div class="profile-logout-actions">
+        <button type="button" id="profileLogoutCancel" class="logout-cancel">
+          Stay signed in
+        </button>
+        <button type="button" id="profileLogoutConfirm" class="logout-confirm">
+          Log Out
+        </button>
+      </div>
+    </section>
+  </div>
 
   <!-- Main profile logic and camera -->
   <script src="js/profile.js"></script>
