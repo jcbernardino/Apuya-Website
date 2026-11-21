@@ -48,6 +48,8 @@
     const fTo = document.getElementById("dlTo");
     const map = window.apuyaMap || null;
     const host = document.getElementById("clusterMap");
+    const legendHost = document.getElementById("deliveryMapLegend");
+    const showVehiclesButton = document.querySelector('#clusterMapControls .map-actions [data-act="vehicles"]');
 
     Object.keys(Fleet.PLACES).forEach((name) => {
       fFrom.appendChild(new Option(name, name));
@@ -58,7 +60,9 @@
 
     let trips = [];
     const layers = {}; // trip id -> layerGroup + marker
+    const miniMaps = {}; // trip id -> compact live route preview
     const saveTimers = {};
+    let vehicleCount = null;
 
     function fail(err, what) {
       console.error("[APUYA] " + what + ":", err);
@@ -79,14 +83,109 @@
     }
 
     /* ---------------- map legend ---------------- */
-    if (map && host && !host.querySelector(".map-legend")) {
+    if (map && legendHost && !legendHost.querySelector(".map-legend")) {
       const legend = el("div", "map-legend");
       legend.innerHTML =
+        '<strong class="map-legend-title">Delivery map key</strong>' +
+        '<span class="lg rider-key"><i class="lg-rider-pin">' + ICONS.Truck + '</i>Vehicle marker</span>' +
+        '<span class="map-legend-hint">Pin color shows delivery status</span>' +
         '<span class="lg"><i class="lg-dot" style="background:#00857e"></i>Rider on the way</span>' +
         '<span class="lg"><i class="lg-dot" style="background:#e28003"></i>Loading</span>' +
         '<span class="lg"><i class="lg-dot" style="background:#6b7f7d"></i>Delivered</span>' +
         '<span class="lg"><i class="lg-dot lg-tank"></i>Empty tanks picked up (approved)</span>';
-      host.appendChild(legend);
+      vehicleCount = el("span", "map-vehicle-count");
+      vehicleCount.setAttribute("aria-live", "polite");
+      legend.appendChild(vehicleCount);
+      legendHost.appendChild(legend);
+    }
+
+    function showAllVehicles() {
+      if (!map || !window.L || !trips.length) return false;
+      const routePoints = trips.reduce((all, trip) => all.concat(Fleet.routeOf(trip)), []);
+      const bounds = L.latLngBounds(routePoints);
+      if (!bounds.isValid()) return false;
+      map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 13, duration: 0.65 });
+      return true;
+    }
+
+    if (showVehiclesButton) {
+      showVehiclesButton.addEventListener("click", () => {
+        if (!showAllVehicles()) Portal.toast("No delivery vehicles are saved on the map yet.");
+      });
+    }
+
+    function updateMiniMap(t) {
+      const preview = miniMaps[t.id];
+      if (!preview) return;
+      const route = Fleet.routeOf(t);
+      if (!route || route.length < 2) return;
+
+      const here = Fleet.pointAt(route, t.progress);
+      const traveled = route.slice(0, here.index + 1).concat([here.pos]);
+      preview.route.setLatLngs(route);
+      preview.traveled.setLatLngs(traveled);
+      preview.start.setLatLng(route[0]);
+      preview.end.setLatLng(route[route.length - 1]);
+      preview.vehicle.setLatLng(here.pos);
+      const routeKey = [route.length, route[0].join(","), route[route.length - 1].join(",")].join("|");
+      if (preview.routeKey !== routeKey) {
+        preview.map.fitBounds(L.latLngBounds(route), { padding: [12, 12], maxZoom: 11, animate: false });
+        preview.routeKey = routeKey;
+      }
+      if (preview.pinStatus !== t.status) {
+        preview.vehicle.setIcon(L.divIcon({
+          className: "dl-mini-vehicle-wrap",
+          html: '<span class="dl-mini-vehicle ' + MAP_STATUS[t.status].pin + '">' + (ICONS[t.type] || ICONS.Truck) + "</span>",
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        }));
+        preview.pinStatus = t.status;
+      }
+      preview.progress.textContent = MAP_STATUS[t.status].label + " · " + Math.round(t.progress) + "%";
+      preview.progress.className = "dl-map-progress " + MAP_STATUS[t.status].badge;
+    }
+
+    function initMiniMap(t, container, progressLabel) {
+      if (!window.L || !container) return;
+      const route = Fleet.routeOf(t);
+      if (!route || route.length < 2 || route.some((point) => !point || !Number.isFinite(point[0]) || !Number.isFinite(point[1]))) return;
+
+      const mini = L.map(container, {
+        zoomControl: false,
+        attributionControl: false,
+        dragging: false,
+        touchZoom: false,
+        scrollWheelZoom: false,
+        doubleClickZoom: false,
+        boxZoom: false,
+        keyboard: false,
+        tap: false,
+        zoomSnap: 0.25,
+      });
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        referrerPolicy: "strict-origin-when-cross-origin",
+      }).addTo(mini);
+
+      const routeLine = L.polyline(route, { color: "#4b9d98", weight: 4, opacity: 0.55, dashArray: "5 6", lineCap: "round" }).addTo(mini);
+      const traveledLine = L.polyline([], { color: "#00857e", weight: 4, opacity: 0.95, lineCap: "round" }).addTo(mini);
+      const endpointOptions = { radius: 4, color: "#0a6b65", weight: 1.5, fillColor: "#fff", fillOpacity: 1 };
+      const start = L.circleMarker(route[0], endpointOptions).bindTooltip("From: " + t.from, { direction: "top" }).addTo(mini);
+      const end = L.circleMarker(route[route.length - 1], endpointOptions).bindTooltip("To: " + t.to, { direction: "top" }).addTo(mini);
+      const vehicle = L.marker(Fleet.pointAt(route, t.progress).pos, { keyboard: false }).addTo(mini);
+      const bounds = L.latLngBounds(route);
+      mini.fitBounds(bounds, { padding: [12, 12], maxZoom: 11 });
+
+      miniMaps[t.id] = { map: mini, route: routeLine, traveled: traveledLine, start: start, end: end, vehicle: vehicle, progress: progressLabel, routeKey: null, pinStatus: null };
+      updateMiniMap(t);
+      window.setTimeout(() => mini.invalidateSize({ pan: false }), 80);
+    }
+
+    function clearMiniMaps() {
+      Object.keys(miniMaps).forEach((id) => {
+        miniMaps[id].map.remove();
+        delete miniMaps[id];
+      });
     }
 
     /* ---------------- map drawing ---------------- */
@@ -133,6 +232,7 @@
     }
 
     function drawTrip(t) {
+      updateMiniMap(t);
       if (!map || !window.L) return;
       removeLayers(t.id);
 
@@ -210,25 +310,47 @@
     }
 
     /* ---------------- list ---------------- */
+    function fitDeliveryList() {
+      const items = Array.from(list.querySelectorAll(".dl-item"));
+      list.classList.remove("has-overflow");
+      list.style.maxHeight = "";
+      list.removeAttribute("tabindex");
+      list.removeAttribute("aria-label");
+      if (items.length < 2) return;
+
+      const gap = parseFloat(window.getComputedStyle(list).rowGap) || 0;
+      const visibleHeight = items.slice(0, 2).reduce((height, item) => height + item.getBoundingClientRect().height, 0) + gap;
+      list.style.maxHeight = Math.ceil(visibleHeight) + "px";
+      if (items.length > 2) {
+        list.classList.add("has-overflow");
+        list.tabIndex = 0;
+        list.setAttribute("aria-label", "Deliveries on the Map; scroll to see more deliveries");
+      }
+    }
+
+    window.addEventListener("resize", () => window.requestAnimationFrame(fitDeliveryList), { passive: true });
+
     function render() {
+      clearMiniMaps();
       list.querySelectorAll(".dl-item").forEach((n) => n.remove());
       empty.hidden = trips.length > 0;
 
       trips.forEach((t) => {
         const item = el("article", "dl-item");
         item.dataset.id = t.id;
+        const content = el("div", "dl-item-content");
 
         const head = el("div", "dl-item-head");
         head.appendChild(el("div", "dl-route", t.from + " \u2192 " + t.to));
         const badge = el("span", "badge " + MAP_STATUS[t.status].badge, MAP_STATUS[t.status].label);
         head.appendChild(badge);
-        item.appendChild(head);
+        content.appendChild(head);
 
         const line = (label, value) => {
           const p = el("div", "dl-line");
           p.appendChild(el("strong", null, label + ": "));
           p.appendChild(document.createTextNode(value));
-          item.appendChild(p);
+          content.appendChild(p);
           return p;
         };
         line("Trip", t.id);
@@ -245,7 +367,7 @@
         } else {
           pick.appendChild(el("span", "badge badge-orange", "Not on map yet \u00B7 waiting for approval"));
         }
-        item.appendChild(pick);
+        content.appendChild(pick);
 
         const controls = el("div", "dl-controls");
 
@@ -265,6 +387,8 @@
         const pct = el("span", null, Math.round(t.progress) + "%");
         prog.append(range, pct);
 
+        let previewHideTimer;
+
         function apply() {
           t.status = Fleet.statusForProgress(t.progress);
           if (t.status === "closed" && !t.timeOut) t.timeOut = nowHM();
@@ -283,6 +407,7 @@
           apply();
         });
         range.addEventListener("input", () => {
+          showRoutePreview();
           t.progress = Number(range.value);
           apply();
         });
@@ -315,15 +440,88 @@
         });
 
         controls.append(sel, prog, locBtn, tripLink, delBtn);
-        item.appendChild(controls);
+        content.appendChild(controls);
+
+        const preview = el("aside", "dl-route-preview");
+        preview.setAttribute("aria-label", "Live route preview: " + t.from + " to " + t.to);
+        preview.setAttribute("aria-hidden", "true");
+        const previewHead = el("div", "dl-route-preview-head");
+        previewHead.appendChild(el("strong", null, "Live route"));
+        const previewProgress = el("span", "dl-map-progress");
+        previewHead.appendChild(previewProgress);
+        const miniMap = el("div", "dl-mini-map");
+        miniMap.setAttribute("aria-hidden", "true");
+        const attribution = el("span", "dl-map-attribution", "© OpenStreetMap");
+        preview.append(previewHead, miniMap, attribution);
+
+        function showRoutePreview() {
+          window.clearTimeout(previewHideTimer);
+          const cardRect = item.getBoundingClientRect();
+          const popupWidth = Math.min(300, Math.max(220, window.innerWidth - 24));
+          const popupHeight = preview.getBoundingClientRect().height;
+          let left;
+          let top;
+
+          if (window.innerWidth > 900) {
+            left = Math.max(8, cardRect.left - popupWidth - 12);
+            top = Math.min(Math.max(80, cardRect.top + (cardRect.height - popupHeight) / 2), window.innerHeight - popupHeight - 8);
+          } else {
+            left = Math.min(Math.max(8, cardRect.left), window.innerWidth - popupWidth - 8);
+            const below = cardRect.bottom + 8;
+            top = below + popupHeight <= window.innerHeight - 8 ? below : Math.max(80, cardRect.top - popupHeight - 8);
+          }
+
+          preview.classList.add("is-floating");
+          preview.style.position = "fixed";
+          preview.style.left = left + "px";
+          preview.style.right = "auto";
+          preview.style.top = top + "px";
+          preview.style.width = popupWidth + "px";
+          preview.classList.add("is-visible");
+          preview.setAttribute("aria-hidden", "false");
+          const mini = miniMaps[t.id] && miniMaps[t.id].map;
+          if (mini) window.requestAnimationFrame(() => mini.invalidateSize({ pan: false }));
+        }
+
+        function scheduleRoutePreviewHide() {
+          window.clearTimeout(previewHideTimer);
+          previewHideTimer = window.setTimeout(() => {
+            preview.classList.remove("is-visible", "is-floating");
+            preview.style.removeProperty("position");
+            preview.style.removeProperty("left");
+            preview.style.removeProperty("right");
+            preview.style.removeProperty("top");
+            preview.style.removeProperty("width");
+            preview.setAttribute("aria-hidden", "true");
+          }, 850);
+        }
+
+        range.addEventListener("pointerenter", showRoutePreview);
+        range.addEventListener("pointerleave", scheduleRoutePreviewHide);
+        range.addEventListener("pointerdown", showRoutePreview);
+        range.addEventListener("pointerup", scheduleRoutePreviewHide);
+        range.addEventListener("pointercancel", scheduleRoutePreviewHide);
+        range.addEventListener("focus", showRoutePreview);
+        range.addEventListener("blur", scheduleRoutePreviewHide);
+        range.addEventListener("change", scheduleRoutePreviewHide);
+
+        item.append(content, preview);
         list.appendChild(item);
+        initMiniMap(t, miniMap, previewProgress);
       });
+      fitDeliveryList();
       updateCount();
     }
 
     function updateCount() {
       const active = trips.filter((t) => t.status !== "closed").length;
       countChip.textContent = active + " Active " + (active === 1 ? "Delivery" : "Deliveries");
+      if (vehicleCount) {
+        vehicleCount.textContent = trips.length
+          ? trips.length + " vehicle " + (trips.length === 1 ? "marker" : "markers") + " on map · " + active + " active"
+          : "No vehicles on map yet · Add a delivery below to begin tracking.";
+      }
+      if (showVehiclesButton) showVehiclesButton.disabled = trips.length === 0;
     }
 
     /* ---------------- add delivery ---------------- */

@@ -45,12 +45,32 @@
 
   function fail(err, what) {
     console.error("[APUYA] " + what + ":", err);
+    const details = String((err && err.message) || "").toLowerCase();
+    const isPermissionRlsError =
+      what === "change the permission" &&
+      ((err && err.code === "42501") || details.includes("row-level security"));
+
+    if (isPermissionRlsError) {
+      Portal.toast(
+        "Supabase blocked this change. Check that your profile role is 'owner' and apply the role-permissions policy in Supabase.",
+        6500
+      );
+      return;
+    }
+
     Portal.toast("Couldn't " + what + ": " + (err && err.message ? err.message : "please try again"), 5200);
   }
 
   let perms = {}; // perms[role][feature] = true/false
   let users = [];
   let log = [];
+  let permissionSaveInFlight = false;
+
+  function setPermissionControlsPending(pending) {
+    document.querySelectorAll("#roleGrid .switch").forEach((sw) => {
+      sw.disabled = pending || sw.dataset.permissionMutable !== "true";
+    });
+  }
 
   function selfId() {
     return window.Data && Data.user ? Data.user.id : "u-owner";
@@ -77,7 +97,11 @@
       Data.FEATURES.forEach((feature) => {
         // The owner always keeps everything; User Management is owner-only.
         const locked = role === "owner" || feature === "user_management";
-        const on = role === "owner" ? true : feature === "user_management" ? false : Boolean(perms[role] && perms[role][feature]);
+        const on = role === "owner"
+          ? true
+          : feature === "user_management"
+            ? false
+            : Boolean(perms[role] && perms[role][feature]);
 
         const row = el("div", "perm-row" + (locked ? " is-locked" : ""));
         const label = el("span", "perm-label", FEATURE_LABEL[feature]);
@@ -88,9 +112,12 @@
         sw.setAttribute("role", "switch");
         sw.setAttribute("aria-checked", on ? "true" : "false");
         sw.setAttribute("aria-labelledby", label.id);
+        sw.dataset.permissionMutable = locked ? "false" : "true";
         if (locked) {
           sw.disabled = true;
-          sw.title = role === "owner" ? "The owner always has full access." : "User Management is owner-only.";
+          sw.title = role === "owner"
+            ? "The owner always has full access."
+            : "User Management is owner-only.";
         } else {
           sw.addEventListener("click", () => toggle(role, feature, sw));
         }
@@ -100,10 +127,15 @@
 
       grid.appendChild(card);
     });
+    setPermissionControlsPending(permissionSaveInFlight);
   }
 
   async function toggle(role, feature, sw) {
+    if (permissionSaveInFlight) return;
+
     const next = sw.getAttribute("aria-checked") !== "true";
+    permissionSaveInFlight = true;
+    setPermissionControlsPending(true);
     sw.setAttribute("aria-checked", next ? "true" : "false");
     sw.classList.add("is-busy");
     try {
@@ -118,6 +150,8 @@
       fail(err, "change the permission");
     } finally {
       sw.classList.remove("is-busy");
+      permissionSaveInFlight = false;
+      setPermissionControlsPending(false);
     }
   }
 
@@ -235,13 +269,13 @@
   function addUser() {
     Forms.open({
       title: "Add User",
-      note: "They can sign in right away with this email and password. Ask them to keep it private.",
+      note: "For a new account, set a temporary password. For an Auth account you added manually, leave it blank; this adds the missing app profile and keeps its current password.",
       fields: [
         { key: "name", label: "Full name", type: "text", placeholder: "e.g. M. Dela Cruz", maxlength: 60 },
         { key: "email", label: "Email", type: "email", placeholder: "name@example.com", maxlength: 120 },
         { key: "role", label: "Role", type: "select", options: Data.ROLES.filter((r) => r !== "owner").map((r) => ({ value: r, label: ROLE_META[r].name })) },
         { key: "branch", label: "Branch (optional)", type: "text", list: BRANCHES, placeholder: "e.g. Daet", maxlength: 40, required: false },
-        { key: "password", label: "Temporary password", type: "password", placeholder: "At least 8 characters", maxlength: 72 },
+        { key: "password", label: "Temporary password (new account only)", type: "password", placeholder: "Leave blank for an existing Auth account", maxlength: 72, required: false },
       ],
       values: { name: "", email: "", role: "inventory_checker", branch: "", password: "" },
       confirmText: "Create Account",
@@ -249,7 +283,7 @@
         v.email = v.email.toLowerCase();
         if (v.name.length < 2) return "Please enter the person's full name.";
         if (!EMAIL_PATTERN.test(v.email)) return "Please enter a valid email address.";
-        if (v.password.length < 8) return "Password must be at least 8 characters.";
+        if (v.password && v.password.length < 8) return "Password must be at least 8 characters.";
         if (users.some((u) => (u.email || "").toLowerCase() === v.email)) return "An account with that email already exists.";
         return "";
       },

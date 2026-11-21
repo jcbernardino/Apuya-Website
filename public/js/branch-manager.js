@@ -33,7 +33,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
-    // Allow only Branch Manager accounts on this page.
+    // Branch Managers use the shared portal; its role rules hide unavailable modules.
+    if (user.role === "branch_manager") {
+      window.location.replace("dashboard.html");
+      return;
+    }
+
     if (user.role !== "branch_manager") {
       const destinations = {
         owner: "dashboard.html",

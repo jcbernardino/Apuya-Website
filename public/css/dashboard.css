@@ -78,6 +78,11 @@
 
 .card-scroll {
   padding-right: 6px;
+  max-height: min(52vh, 460px);
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #07877f #e3f4f2;
 }
 
 .bar-row {
@@ -85,7 +90,13 @@
   grid-template-columns: 130px 1fr 40px;
   align-items: center;
   gap: 14px;
-  margin-bottom: 14px;
+  min-height: 28px;
+  margin-bottom: 6px;
+}
+
+.data-table.compact tbody td {
+  padding-top: 5px;
+  padding-bottom: 5px;
 }
 
 .bar-label {
@@ -129,7 +140,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 22px;
-  margin-top: 4px;
+  margin-top: 20px;
 }
 
 .legend-item {
@@ -162,6 +173,11 @@
 
 /* ---------------- Intelligent alerts ---------------- */
 .alerts-panel {
+  max-height: min(52vh, 460px);
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #07877f #e3f4f2;
   padding: 10px 12px 10px 10px;
   background: var(--card);
   border: 1px solid var(--card-line);
@@ -169,6 +185,43 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.summary-scroll {
+  max-height: min(52vh, 460px);
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #07877f #e3f4f2;
+}
+
+/* Keep dashboard scrollbars visible when a panel actually overflows. */
+.card-scroll::-webkit-scrollbar,
+.alerts-panel::-webkit-scrollbar,
+.summary-scroll::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+.card-scroll::-webkit-scrollbar-track,
+.alerts-panel::-webkit-scrollbar-track,
+.summary-scroll::-webkit-scrollbar-track {
+  background: #e3f4f2;
+  border-radius: 8px;
+}
+
+.card-scroll::-webkit-scrollbar-thumb,
+.alerts-panel::-webkit-scrollbar-thumb,
+.summary-scroll::-webkit-scrollbar-thumb {
+  background: #07877f;
+  border: 2px solid #e3f4f2;
+  border-radius: 8px;
+}
+
+.card-scroll::-webkit-scrollbar-thumb:hover,
+.alerts-panel::-webkit-scrollbar-thumb:hover,
+.summary-scroll::-webkit-scrollbar-thumb:hover {
+  background: #006e68;
 }
 
 .alerts-panel.is-flash {

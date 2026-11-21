@@ -11,12 +11,12 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-  <link rel="stylesheet" href="css/analytics.css" />
+  <link rel="stylesheet" href="css/analytics.css?v=20261121-delivery-form-spacing" />
   <link rel="stylesheet" href="css/filters.css">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js"></script>
-  <script src="js/access.js"></script>
+  <script src="js/data.js?v=20261120-role-access-sync"></script>
+  <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -392,7 +392,12 @@
             </select>
           </div>
           <div class="chart-scroll">
-            <div class="chart-panel" id="demandChart" role="img" aria-label="Loading historical versus forecasted demand chart"></div>
+            <div class="chart-panel" id="demandChart" role="region" aria-label="Interactive historical versus forecasted demand chart"></div>
+            <div class="chart-legend" aria-label="Chart legend">
+              <span class="chart-legend-item"><span class="chart-legend-line actual" aria-hidden="true"></span>Actual</span>
+              <span class="chart-legend-item"><span class="chart-legend-line forecast" aria-hidden="true"></span>Forecast</span>
+            </div>
+            <p class="chart-point-detail" id="chartPointDetail" aria-live="polite">Actual and forecast peaks are highlighted on the chart.</p>
           </div>
         </section>
 
@@ -451,19 +456,45 @@
               </div>
             </section>
 
-            <section class="card" aria-labelledby="mapTitle">
+            <section class="card cluster-map-card" id="clusterMapCard" aria-labelledby="mapTitle">
               <div class="card-head">
                 <h3 class="card-title" id="mapTitle">Geospatial Cluster Map</h3>
+                <button class="map-action map-fullscreen-toggle" id="clusterMapFullscreen" type="button" aria-label="Open map in full screen" title="Open map in full screen">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+                  <span>Full screen</span>
+                </button>
               </div>
-              <div class="map-panel" id="clusterMap" aria-hidden="false">
-                <p class="map-note">Rendering cluster map&hellip;</p>
-              </div>
-              <p class="map-caption" id="clusterCaption">Select a cluster to highlight it on the map.</p>
-              <div class="cl-btns" role="group" aria-label="Highlight a cluster">
-            <button class="cl-btn" type="button" data-cluster="CL-1" aria-pressed="false">CL-1</button>
-            <button class="cl-btn" type="button" data-cluster="CL-2" aria-pressed="false">CL-2</button>
-            <button class="cl-btn" type="button" data-cluster="CL-3" aria-pressed="false">CL-3</button>
-            <button class="cl-btn" type="button" data-cluster="CL-4" aria-pressed="false">CL-4</button>
+              <div class="cluster-map-layout">
+                <div class="map-panel" id="clusterMap" aria-hidden="false">
+                  <p class="map-note">Rendering cluster map&hellip;</p>
+                </div>
+                <aside class="cluster-map-sidebar" aria-label="Map details and controls">
+                  <div id="clusterMapControls"></div>
+                  <div id="deliveryMapLegend"></div>
+                  <p class="map-accuracy-note">Cluster markers show approximate locations until branch GPS coordinates are available.</p>
+                  <div class="cluster-detail-panel is-empty" id="clusterDetails" aria-live="polite">
+                    <div class="cluster-detail-summary">
+                      <span class="cluster-detail-code" id="clusterDetailCode">CL</span>
+                      <div class="cluster-detail-copy">
+                        <span class="cluster-detail-eyebrow">Selected cluster</span>
+                        <h4 id="clusterDetailName">Choose a cluster</h4>
+                        <p id="clusterDetailMessage">Select a map marker, table row, or CL button to see its details.</p>
+                      </div>
+                    </div>
+                    <div class="cluster-detail-metrics">
+                      <div class="cluster-detail-metric"><span>Branches</span><strong id="clusterDetailBranches">&mdash;</strong></div>
+                      <div class="cluster-detail-metric"><span>Route priority</span><strong id="clusterDetailPriority" class="cluster-detail-priority">&mdash;</strong></div>
+                      <div class="cluster-detail-metric"><span>Efficiency</span><strong id="clusterDetailEfficiency">&mdash;</strong></div>
+                    </div>
+                  </div>
+                  <p class="map-caption sr-only" id="clusterCaption">Select a cluster to highlight it on the map.</p>
+                  <div class="cl-btns" role="group" aria-label="Highlight a cluster">
+                    <button class="cl-btn" type="button" data-cluster="CL-1" aria-pressed="false">CL-1</button>
+                    <button class="cl-btn" type="button" data-cluster="CL-2" aria-pressed="false">CL-2</button>
+                    <button class="cl-btn" type="button" data-cluster="CL-3" aria-pressed="false">CL-3</button>
+                    <button class="cl-btn" type="button" data-cluster="CL-4" aria-pressed="false">CL-4</button>
+                  </div>
+                </aside>
               </div>
             </section>
           </div>
@@ -477,7 +508,7 @@
           <p class="section-sub" style="margin-bottom:12px">Enter the rider and vehicle details. Every delivery is shown on the Geospatial Cluster Map above and is also listed in the Trip table of Inventory &amp; Tank Monitoring. Once the owner approves a trip there, its empty-tank pickup appears on the map too.</p>
 
           <div class="delivery-grid">
-            <section class="card" aria-labelledby="deliveryFormTitle">
+            <section class="card delivery-form-card" aria-labelledby="deliveryFormTitle">
               <div class="card-head">
                 <h3 class="card-title" id="deliveryFormTitle">New Delivery</h3>
               </div>
@@ -502,11 +533,10 @@
                   <span>Plate number</span>
                   <input type="text" id="dlPlate" placeholder="e.g. NX3J79" maxlength="10" autocomplete="off" style="text-transform:uppercase" />
                 </label>
-                <label class="dl-field">
+                <label class="dl-field dl-field-full">
                   <span>Full goods loaded (optional)</span>
                   <input type="number" id="dlFull" placeholder="e.g. 120" min="0" step="1" inputmode="numeric" />
                 </label>
-                <span class="dl-field-spacer" aria-hidden="true"></span>
                 <label class="dl-field">
                   <span>From</span>
                   <select class="select" id="dlFrom"></select>
@@ -522,7 +552,7 @@
               </form>
             </section>
 
-            <section class="card" aria-labelledby="deliveryListTitle">
+            <section class="card delivery-list-card" aria-labelledby="deliveryListTitle">
               <div class="card-head">
                 <h3 class="card-title" id="deliveryListTitle">Deliveries on the Map</h3>
               </div>
@@ -540,43 +570,43 @@
           </div>
 
           <div class="scroll recs-panel" data-filter-group>
-            <article class="rec-card" id="rec-1" data-rec="1" data-kind="restock" data-label="Approve" data-done-label="Approved" data-filter-item>
-              <span class="tile red"><svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning" /></svg></span>
-              <div class="rec-body">
-                <h3 class="rec-title">Restock &mdash; Daet Branch (11kg)</h3>
-                <p class="rec-desc">Stock depletion predicted within 1.4 days. Current rate of sale exceeds replenishment cycle.</p>
-                <p class="rec-action">Recommended: +350 units from Bodega</p>
-              </div>
-              <button class="btn-outline rec-btn" type="button">Approve</button>
-            </article>
-            <article class="rec-card" id="rec-2" data-rec="2" data-kind="transfer" data-label="Approve" data-done-label="Approved" data-filter-item>
-              <span class="tile red"><svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning" /></svg></span>
-              <div class="rec-body">
-                <h3 class="rec-title">Transfer &mdash; Basud &rarr; Pambuhan (11kg)</h3>
-                <p class="rec-desc">Local fiesta demand surge predicted May 19&ndash;21. Transfer pre-positions stock before the event.</p>
-                <p class="rec-action">Recommended: Transfer 50 units of 11kg from Basud</p>
-              </div>
-              <button class="btn-outline rec-btn" type="button">Approve</button>
-            </article>
-            <article class="rec-card" id="rec-3" data-rec="3" data-kind="hold" data-label="On Hold" data-done-label="On Hold" data-filter-item>
-              <span class="tile orange"><svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning" /></svg></span>
-              <div class="rec-body">
-                <h3 class="rec-title">Hold &mdash; San Roque Branch (50kg)</h3>
-                <p class="rec-desc">Current stock is sufficient for a projected 22-day runway. No action needed this cycle.</p>
-                <p class="rec-action">Recommended: No restock required &mdash; monitor weekly</p>
-              </div>
-              <button class="btn-outline rec-btn" type="button">On Hold</button>
-            </article>
-            <article class="rec-card" id="rec-4" data-rec="4" data-kind="restock" data-label="Approve" data-done-label="Approved" data-filter-item>
-              <span class="tile orange"><svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning" /></svg></span>
-              <div class="rec-body">
-                <h3 class="rec-title">Restock &mdash; Alawihao Branch (5kg)</h3>
-                <p class="rec-desc">Demand trend shows accelerating depletion due to new commercial accounts added last month.</p>
-                <p class="rec-action">Recommended: +200 units of 5kg</p>
-              </div>
-              <button class="btn-outline rec-btn" type="button">Approve</button>
-            </article>
-            <p class="empty-note" hidden>No recommendations match your search.</p>
+                <article class="rec-card" id="rec-1" data-rec="1" data-kind="restock" data-label="Approve" data-done-label="Approved" data-filter-item>
+                  <span class="tile red"><svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning" /></svg></span>
+                  <div class="rec-body">
+                    <h3 class="rec-title">Restock &mdash; Daet Branch (11kg)</h3>
+                    <p class="rec-desc">Stock depletion predicted within 1.4 days. Current rate of sale exceeds replenishment cycle.</p>
+                    <p class="rec-action">Recommended: +350 units from Bodega</p>
+                  </div>
+                  <button class="btn-outline rec-btn" type="button">Approve</button>
+                </article>
+                <article class="rec-card" id="rec-2" data-rec="2" data-kind="transfer" data-label="Approve" data-done-label="Approved" data-filter-item>
+                  <span class="tile red"><svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning" /></svg></span>
+                  <div class="rec-body">
+                    <h3 class="rec-title">Transfer &mdash; Basud &rarr; Pambuhan (11kg)</h3>
+                    <p class="rec-desc">Local fiesta demand surge predicted May 19&ndash;21. Transfer pre-positions stock before the event.</p>
+                    <p class="rec-action">Recommended: Transfer 50 units of 11kg from Basud</p>
+                  </div>
+                  <button class="btn-outline rec-btn" type="button">Approve</button>
+                </article>
+                <article class="rec-card" id="rec-3" data-rec="3" data-kind="hold" data-label="On Hold" data-done-label="On Hold" data-filter-item>
+                  <span class="tile orange"><svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning" /></svg></span>
+                  <div class="rec-body">
+                    <h3 class="rec-title">Hold &mdash; San Roque Branch (50kg)</h3>
+                    <p class="rec-desc">Current stock is sufficient for a projected 22-day runway. No action needed this cycle.</p>
+                    <p class="rec-action">Recommended: No restock required &mdash; monitor weekly</p>
+                  </div>
+                  <button class="btn-outline rec-btn" type="button">On Hold</button>
+                </article>
+                <article class="rec-card" id="rec-4" data-rec="4" data-kind="restock" data-label="Approve" data-done-label="Approved" data-filter-item>
+                  <span class="tile orange"><svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning" /></svg></span>
+                  <div class="rec-body">
+                    <h3 class="rec-title">Restock &mdash; Alawihao Branch (5kg)</h3>
+                    <p class="rec-desc">Demand trend shows accelerating depletion due to new commercial accounts added last month.</p>
+                    <p class="rec-action">Recommended: +200 units of 5kg</p>
+                  </div>
+                  <button class="btn-outline rec-btn" type="button">Approve</button>
+                </article>
+                <p class="empty-note" hidden>No recommendations match your search.</p>
           </div>
         </section>
       </main>
@@ -585,9 +615,9 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="js/portal.js"></script>
-  <script src="js/analytics.js"></script>
+  <script src="js/analytics.js?v=20261120-gcm-map-sidebar-70-30"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/deliveries.js"></script>
+  <script src="js/deliveries.js?v=20261121-delivery-two-card-limit"></script>
   <script src="js/filters.js"></script>
 </body>
 </html>

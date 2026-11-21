@@ -253,7 +253,7 @@ if (window.Data && Data.mode === "supabase") {
   if (signedInProfile) {
     switch (signedInProfile.role) {
       case "branch_manager":
-        destination = "branch-manager.html";
+        destination = "dashboard.html";
         break;
 
       case "inventory_checker":
@@ -307,7 +307,7 @@ if (window.Data && Data.mode === "supabase") {
 
       // Returning to login clears any in-progress reset so it starts fresh.
       if (targetId === "loginView") {
-        resetState.email = "";
+        invalidateResetFlow();
         if (forgotRequestForm) forgotRequestForm.reset();
         if (forgotResetForm) forgotResetForm.reset();
         clearFieldError(forgotEmailEl, forgotEmailErrorEl);
@@ -318,6 +318,9 @@ if (window.Data && Data.mode === "supabase") {
           codePreviewEl.hidden = true;
           codePreviewEl.innerHTML = "";
         }
+        if (resetInstructionEl) {
+          resetInstructionEl.textContent = "Enter the 6-digit verification code and set your new password.";
+        }
       }
 
       showView(targetId);
@@ -327,6 +330,7 @@ if (window.Data && Data.mode === "supabase") {
   if (forgotLink) {
     forgotLink.addEventListener("click", (e) => {
       e.preventDefault();
+      invalidateResetFlow();
       showView("forgotRequestView");
     });
   }
@@ -348,6 +352,43 @@ if (window.Data && Data.mode === "supabase") {
 
   // The email being reset is kept client-side; the code is verified by the server.
   const resetState = { email: "" };
+  let resetFlowVersion = 0;
+  let resendRequestVersion = 0;
+  const resetStatusEl = document.getElementById("forgotResetStatus");
+
+  function normalizeResetEmail(email) {
+    return String(email || "").trim().toLowerCase();
+  }
+
+  function clearResetStatus() {
+    if (!resetStatusEl) return;
+    resetStatusEl.textContent = "";
+    resetStatusEl.style.color = "";
+  }
+
+  function invalidateResetFlow() {
+    resetFlowVersion += 1;
+    resendRequestVersion += 1;
+    resetState.email = "";
+    clearResetStatus();
+    const requestBtn = forgotRequestForm && forgotRequestForm.querySelector('button[type="submit"]');
+    if (requestBtn) setButtonLoading(requestBtn, false);
+  }
+
+  function setResetTarget(email) {
+    resetState.email = normalizeResetEmail(email);
+    if (resetInstructionEl) {
+      resetInstructionEl.textContent =
+        "Enter the 6-digit verification code sent to " +
+        resetState.email +
+        " and set your new password.";
+    }
+    if (codePreviewEl) {
+      codePreviewEl.hidden = false;
+      codePreviewEl.textContent =
+        "A 6-digit code was sent to " + resetState.email + ". It expires in 10 minutes.";
+    }
+  }
 
   // ---------- Reset API helper ----------
   // Talks to the Node server. If the page was opened without the server running
@@ -406,7 +447,7 @@ if (window.Data && Data.mode === "supabase") {
     forgotRequestForm.addEventListener("submit", async (e) => {
       e.preventDefault();
 
-      const value = (forgotEmailEl.value || "").trim();
+      const value = normalizeResetEmail(forgotEmailEl.value);
       if (!value) {
         setFieldError(forgotEmailEl, forgotEmailErrorEl, "Email address is required.");
         forgotEmailEl.focus();
@@ -418,32 +459,25 @@ if (window.Data && Data.mode === "supabase") {
         return;
       }
       clearFieldError(forgotEmailEl, forgotEmailErrorEl);
+      const requestVersion = ++resetFlowVersion;
+      resendRequestVersion += 1;
+      resetState.email = "";
+      clearResetStatus();
+      forgotEmailEl.value = value;
 
       setButtonLoading(requestBtn, true, "Sending...");
 
       try {
         const result = await callResetApi("request", { email: value });
+        if (requestVersion !== resetFlowVersion) return;
 
         if (!result.ok) {
           setFieldError(forgotEmailEl, forgotEmailErrorEl, result.message);
           return;
         }
 
-        resetState.email = value;
+        setResetTarget(value);
         startResendCountdown();
-
-        if (resetInstructionEl) {
-          resetInstructionEl.textContent =
-            "Enter the 6-digit verification code sent to " +
-            value +
-            " and set your new password.";
-        }
-
-        if (codePreviewEl) {
-          codePreviewEl.hidden = false;
-          codePreviewEl.textContent =
-            "A 6-digit code was sent to " + value + ". It expires in 10 minutes.";
-        }
 
         if (forgotResetForm) forgotResetForm.reset();
         clearFieldError(resetCodeEl, resetCodeErrorEl);
@@ -452,7 +486,7 @@ if (window.Data && Data.mode === "supabase") {
 
         showView("forgotResetView");
       } finally {
-        setButtonLoading(requestBtn, false);
+        if (requestVersion === resetFlowVersion) setButtonLoading(requestBtn, false);
       }
     });
   }
@@ -556,19 +590,28 @@ if (window.Data && Data.mode === "supabase") {
   if (resendLink) {
     resendLink.addEventListener("click", async (e) => {
       e.preventDefault();
-      if (resendLink.classList.contains("is-disabled") || !resetState.email) return;
+      const email = resetState.email;
+      if (resendLink.classList.contains("is-disabled") || !email) return;
 
-      const resetStatusEl = document.getElementById("forgotResetStatus");
       const say = (msg, bad) => {
         if (!resetStatusEl) return;
         resetStatusEl.textContent = msg;
         resetStatusEl.style.color = bad ? "#b23a3a" : "#1f7a56";
       };
 
+      const flowVersion = resetFlowVersion;
+      const requestVersion = ++resendRequestVersion;
+      setResetTarget(email);
+      clearResetStatus();
       say("Sending a new code...", false);
-      const result = await callResetApi("request", { email: resetState.email });
+      const result = await callResetApi("request", { email });
+      if (
+        flowVersion !== resetFlowVersion ||
+        requestVersion !== resendRequestVersion ||
+        email !== resetState.email
+      ) return;
       if (result.ok) {
-        say("A new code has been sent to " + resetState.email + ".", false);
+        say("A new code has been sent to " + email + ".", false);
         startResendCountdown();
       } else {
         say(result.message, true);

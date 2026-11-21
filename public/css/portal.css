@@ -254,6 +254,7 @@ svg.icon {
   flex-direction: column;
   gap: 6px;
   padding: 0 12px;
+  box-sizing: border-box;
   flex: 1;
   overflow-y: auto;
 }
@@ -262,6 +263,8 @@ svg.icon {
 .nav-item {
   display: flex;
   align-items: center;
+  box-sizing: border-box;
+  width: 100%;
   gap: 14px;
   height: 44px;
   padding: 0 12px;
@@ -284,7 +287,7 @@ svg.icon {
 }
 
 .nav-item.is-active {
-  background: linear-gradient(90deg, rgba(69, 235, 180, 0.2), rgba(69, 235, 180, 0.07));
+  background: rgba(69, 235, 180, 0.14);
   border-color: rgba(126, 255, 215, 0.28);
   color: #effff9;
   font-weight: 700;
@@ -1732,11 +1735,11 @@ svg.icon {
     transform: translateX(-6px);
 }
 
-/* Keep icons in the same horizontal position while labels expand. */
+/* Keep collapsed icons centered inside the same-width hover target. */
 .sidebar:not(.is-open) .nav-item {
-    justify-content: flex-start;
+    justify-content: center;
     gap: 0;
-    padding: 0 12px;
+    padding: 0;
 }
 
 .sidebar.is-open .nav-item {

@@ -362,6 +362,9 @@ document.addEventListener("DOMContentLoaded", () => {
       document.body.appendChild(frame);
 
       const finalUrl = await waitForModuleReady(frame, targetUrl);
+      if (window.Access && frame.contentDocument) {
+        window.Access.apply(frame.contentDocument);
+      }
       if (
         finalUrl.pathname === currentUrl.pathname &&
         finalUrl.search === currentUrl.search &&

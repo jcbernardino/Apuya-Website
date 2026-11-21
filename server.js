@@ -28,6 +28,34 @@ function supabaseHeaders() {
 }
 
 async function findSupabaseUser(email) {
+  // Prefer the profile index when it is available. This avoids scanning every
+  // Auth user and still verifies the email against the Auth record itself.
+  try {
+    const profileUrl = new URL(`${SUPABASE_URL}/rest/v1/profiles`);
+    profileUrl.searchParams.set("select", "id,email");
+    profileUrl.searchParams.set("email", `eq.${email}`);
+    const profileRes = await fetch(profileUrl, { headers: supabaseHeaders() });
+    if (profileRes.ok) {
+      const profiles = await profileRes.json();
+      const profile = profiles.find(
+        (row) => String(row.email || "").trim().toLowerCase() === email
+      );
+      if (profile && profile.id) {
+        const userRes = await fetch(
+          `${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(profile.id)}`,
+          { headers: supabaseHeaders() }
+        );
+        if (userRes.ok) {
+          const body = await userRes.json();
+          const user = body.user || body;
+          if (String(user.email || "").trim().toLowerCase() === email) return user;
+        }
+      }
+    }
+  } catch (err) {
+    // Fall back to the Auth user list if the profile email column is not set up.
+  }
+
   for (let page = 1; page <= 10; page += 1) {
     const res = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=1000`, {
       headers: supabaseHeaders(),
@@ -40,6 +68,16 @@ async function findSupabaseUser(email) {
     if (users.length < 1000) return null;
   }
   return null;
+}
+
+async function findSupabaseProfile(userId) {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=id`,
+    { headers: supabaseHeaders() }
+  );
+  if (!res.ok) throw new Error(`Supabase profile lookup failed (${res.status})`);
+  const profiles = await res.json();
+  return profiles[0] || null;
 }
 
 async function setSupabasePassword(userId, password) {
@@ -115,7 +153,13 @@ function limitByIp(max, windowMs) {
     }
     hit.count += 1;
     if (hit.count > max) {
-      return res.status(429).json({ ok: false, message: "Too many requests. Please try again in a few minutes." });
+      const retryAfterSeconds = Math.max(1, Math.ceil((hit.resetAt - now) / 1000));
+      res.set("Retry-After", String(retryAfterSeconds));
+      const retryAfterMinutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+      return res.status(429).json({
+        ok: false,
+        message: `For security, please wait about ${retryAfterMinutes} minute(s) before requesting another reset code.`,
+      });
     }
     return next();
   };
@@ -144,7 +188,7 @@ function buildEmail(toEmail, code) {
   return { subject, text, html };
 }
 
-app.post("/api/forgot-password/request", limitByIp(10, 15 * 60 * 1000), async (req, res) => {
+app.post("/api/forgot-password/request", limitByIp(30, 15 * 60 * 1000), async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
 
   if (!EMAIL_PATTERN.test(email)) {
@@ -165,6 +209,7 @@ app.post("/api/forgot-password/request", limitByIp(10, 15 * 60 * 1000), async (r
     try {
       const user = await findSupabaseUser(email);
       if (!user) {
+        console.info("[APUYA] Password reset skipped: no matching Supabase Auth account.");
         return res.json({ ok: true, message: "A 6-digit verification code has been sent to your email." });
       }
     } catch (err) {
@@ -306,19 +351,44 @@ app.post("/api/admin/users", requireOwner, async (req, res) => {
   if (name.length < 2 || name.length > 60) return res.status(400).json({ ok: false, message: "Please enter the person's full name." });
   if (!EMAIL_PATTERN.test(email)) return res.status(400).json({ ok: false, message: "Please enter a valid email address." });
   if (!STAFF_ROLES.includes(role) || role === "owner") return res.status(400).json({ ok: false, message: "Choose Branch Manager or Inventory Checker." });
-  if (password.length < 8) return res.status(400).json({ ok: false, message: "Password must be at least 8 characters." });
+  if (password && password.length < 8) return res.status(400).json({ ok: false, message: "Password must be at least 8 characters." });
 
   try {
-    const created = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
-      method: "POST",
-      headers: supabaseHeaders(),
-      body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { full_name: name } }),
-    });
-    const user = await created.json().catch(() => ({}));
-    if (!created.ok || !user.id) {
-      const msg = String(user.msg || user.message || "");
-      const dup = /already|registered|exists/i.test(msg);
-      return res.status(dup ? 409 : 400).json({ ok: false, message: dup ? "An account with that email already exists." : msg || "Could not create the account." });
+    let user = await findSupabaseUser(email);
+    let createdAuthUser = false;
+
+    if (user && await findSupabaseProfile(user.id)) {
+      return res.status(409).json({ ok: false, message: "An account with that email already exists." });
+    }
+
+    if (!user) {
+      if (password.length < 8) {
+        return res.status(400).json({ ok: false, message: "A temporary password of at least 8 characters is required for a new account." });
+      }
+
+      const created = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+        method: "POST",
+        headers: supabaseHeaders(),
+        body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { full_name: name } }),
+      });
+      user = await created.json().catch(() => ({}));
+
+      if (!created.ok || !user.id) {
+        const msg = String(user.msg || user.message || "");
+        const duplicate = /already|registered|exists/i.test(msg);
+        if (!duplicate) {
+          return res.status(400).json({ ok: false, message: msg || "Could not create the account." });
+        }
+
+        // The Auth account may have been created manually. Reuse it only when
+        // it has no app profile yet; never change its existing password.
+        user = await findSupabaseUser(email);
+        if (!user || await findSupabaseProfile(user.id)) {
+          return res.status(409).json({ ok: false, message: "An account with that email already exists." });
+        }
+      } else {
+        createdAuthUser = true;
+      }
     }
 
     const profile = await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
@@ -327,9 +397,14 @@ app.post("/api/admin/users", requireOwner, async (req, res) => {
       body: JSON.stringify({ id: user.id, full_name: name, email, role, branch: branch || null }),
     });
     if (!profile.ok) {
-      // Don't leave a login without a profile behind.
-      await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${user.id}`, { method: "DELETE", headers: supabaseHeaders() }).catch(() => {});
-      return res.status(502).json({ ok: false, message: "Could not save the staff profile. Nothing was created." });
+      // Roll back only accounts this request created; preserve manually added Auth users.
+      if (createdAuthUser) {
+        await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${user.id}`, { method: "DELETE", headers: supabaseHeaders() }).catch(() => {});
+      }
+      const message = createdAuthUser
+        ? "Could not save the staff profile. The new Auth account was removed."
+        : "Could not save the staff profile. The existing Auth account was preserved.";
+      return res.status(502).json({ ok: false, message });
     }
     return res.json({ ok: true, id: user.id });
   } catch (err) {

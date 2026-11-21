@@ -59,19 +59,19 @@ function renderChart(key) {
   const series = SERIES[key] || SERIES.all;
   if (!host) return;
 
-  const W = 620;
-  const H = 270;
-  const L = 48;
-  const R = 596;
-  const T = 64;
-  const B = 222;
-  const xPad = 26;
+  const W = 1000;
+  const H = 340;
+  const L = 56;
+  const R = 980;
+  const T = 58;
+  const B = 278;
+  const xPad = 28;
   const step = (R - L - 2 * xPad) / (X_LABELS.length - 1);
   const X = (i) => L + xPad + i * step;
   const Y = (v) => B - (v / 100) * (B - T);
   const pt = (p) => X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1);
 
-  const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img" });
+  const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "group" });
   const first = series.actual[0][1];
   const today = series.actual[series.actual.length - 1][1];
   const last = series.forecast[series.forecast.length - 1][1];
@@ -103,27 +103,162 @@ function renderChart(key) {
   svg.appendChild(svgEl("path", { class: "ch-forecast", d: "M" + series.forecast.map(pt).join(" L") }));
   svg.appendChild(svgEl("path", { class: "ch-actual", pathLength: 1, d: "M" + series.actual.map(pt).join(" L") }));
 
-  // Points (with native tooltips)
+  // Points are keyboard-focusable and report their value when selected.
   const dots = svgEl("g", { class: "ch-dots" });
-  series.actual.forEach((p) => {
-    const c = svgEl("circle", { class: "ch-dot-actual", cx: X(p[0]), cy: Y(p[1]), r: 3.6 });
-    c.appendChild(svgEl("title", {}, "Actual: " + p[1]));
-    dots.appendChild(c);
+  const detail = document.getElementById("chartPointDetail");
+  const peakActual = series.actual.reduce((peak, point) => point[1] > peak[1] ? point : peak);
+  const peakForecast = series.forecast.slice(1).reduce((peak, point) => point[1] > peak[1] ? point : peak);
+  const peaks = [
+    { point: peakActual, type: "actual" },
+    { point: peakForecast, type: "forecast" },
+  ];
+  const peakCallouts = peaks.map(({ point, type }) => {
+    const labelWidth = 164;
+    const labelHeight = 42;
+    const pointX = X(point[0]);
+    const pointY = Y(point[1]);
+    const labelX = type === "actual"
+      ? Math.max(8, pointX - labelWidth - 12)
+      : Math.min(W - labelWidth - 8, pointX + 14);
+    const labelY = pointY < 104
+      ? Math.min(H - labelHeight - 8, pointY + 16)
+      : Math.max(50, pointY - labelHeight - 16);
+    return { point, type, pointX, pointY, labelX, labelY, labelWidth, labelHeight };
   });
-  series.forecast.slice(1).forEach((p) => {
-    const c = svgEl("circle", { class: "ch-dot-forecast", cx: X(p[0]), cy: Y(p[1]), r: 3.6 });
-    c.appendChild(svgEl("title", {}, "Forecast: " + p[1]));
-    dots.appendChild(c);
+  const connectors = svgEl("g", { class: "ch-peak-connectors", "aria-hidden": "true" });
+  peakCallouts.forEach(({ type, pointX, pointY, labelX, labelY, labelWidth, labelHeight }) => {
+    const anchorX = type === "actual" ? labelX + labelWidth : labelX;
+    const anchorY = pointY < labelY ? labelY : pointY > labelY + labelHeight ? labelY + labelHeight : labelY + labelHeight / 2;
+    const dx = pointX - anchorX;
+    const dy = pointY - anchorY;
+    const length = Math.max(1, Math.hypot(dx, dy));
+    const unitX = dx / length;
+    const unitY = dy / length;
+    const endX = pointX - (dx / length) * 10;
+    const endY = pointY - (dy / length) * 10;
+    const wing = 4;
+    connectors.appendChild(svgEl("path", {
+      class: "ch-peak-connector ch-peak-connector-" + type,
+      d: "M" + anchorX + " " + anchorY + " L" + endX.toFixed(1) + " " + endY.toFixed(1),
+    }));
+    connectors.appendChild(svgEl("polygon", {
+      class: "ch-peak-arrow ch-peak-arrow-" + type,
+      points: [
+        pointX + "," + pointY,
+        (endX - unitY * wing).toFixed(1) + "," + (endY + unitX * wing).toFixed(1),
+        (endX + unitY * wing).toFixed(1) + "," + (endY - unitX * wing).toFixed(1),
+      ].join(" "),
+    }));
   });
+  svg.appendChild(connectors);
+
+  svg.setAttribute(
+    "aria-label",
+    svg.getAttribute("aria-label") + " Peak actual demand is " + peakActual[1] + " units on " +
+      X_LABELS[Math.round(peakActual[0])] + ". Peak forecast demand after today is " + peakForecast[1] +
+      " units on " + X_LABELS[Math.round(peakForecast[0])] + "."
+  );
+  if (detail) detail.textContent = "Actual and forecast peaks are highlighted on the chart.";
+
+  peaks.forEach(({ point, type }) => {
+    dots.appendChild(svgEl("circle", {
+      class: "ch-peak-halo ch-peak-halo-" + type,
+      cx: X(point[0]),
+      cy: Y(point[1]),
+      r: 10,
+      "aria-hidden": "true",
+    }));
+  });
+
+  const addPoint = (p, type, isPeak) => {
+    const name = type === "actual" ? "Actual" : "Forecast";
+    const c = svgEl("circle", {
+      class: "ch-point ch-dot-" + type + (isPeak ? " is-peak" : ""),
+      cx: X(p[0]),
+      cy: Y(p[1]),
+      r: isPeak ? 6.5 : 5,
+      tabindex: 0,
+      role: "button",
+      "aria-label": name + " demand: " + p[1] + " units on " + X_LABELS[Math.round(p[0])],
+      "aria-pressed": "false",
+    });
+    const showPointTooltip = () => {
+      svg.querySelectorAll(".ch-hover-tooltip").forEach((tooltip) => tooltip.remove());
+      const tooltipWidth = 172;
+      const tooltipHeight = 40;
+      const pointX = X(p[0]);
+      const pointY = Y(p[1]);
+      const tooltipX = Math.max(8, Math.min(W - tooltipWidth - 8, pointX - tooltipWidth / 2));
+      const tooltipY = pointY > tooltipHeight + 22 ? pointY - tooltipHeight - 18 : pointY + 18;
+      const tip = svgEl("g", { class: "ch-hover-tooltip ch-hover-tooltip-" + type, "aria-hidden": "true", "pointer-events": "none" });
+      const arrowTipY = tooltipY < pointY ? tooltipY + tooltipHeight + 1 : tooltipY - 1;
+      const arrowBaseY = tooltipY < pointY ? tooltipY + tooltipHeight + 7 : tooltipY - 7;
+      tip.appendChild(svgEl("path", {
+        class: "ch-hover-tooltip-arrow",
+        d: "M" + (pointX - 5) + " " + arrowBaseY + " L" + pointX + " " + arrowTipY + " L" + (pointX + 5) + " " + arrowBaseY,
+      }));
+      tip.appendChild(svgEl("rect", { class: "ch-hover-tooltip-card", x: tooltipX, y: tooltipY, width: tooltipWidth, height: tooltipHeight, rx: 8 }));
+      tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-title", x: tooltipX + 12, y: tooltipY + 16 }, name + " demand"));
+      tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-value", x: tooltipX + 12, y: tooltipY + 32 }, p[1] + " units  ·  " + X_LABELS[Math.round(p[0])]));
+      svg.appendChild(tip);
+    };
+    const hidePointTooltip = () => svg.querySelectorAll(".ch-hover-tooltip").forEach((tooltip) => tooltip.remove());
+    const showPointDetail = () => {
+      showPointTooltip();
+      if (detail) detail.textContent = name + " demand: " + p[1] + " units on " + X_LABELS[Math.round(p[0])] + ".";
+    };
+    const restorePointDetail = () => {
+      hidePointTooltip();
+      if (!detail) return;
+      const selected = svg.querySelector(".ch-point.is-selected");
+      detail.textContent = selected
+        ? selected.getAttribute("aria-label") + "."
+        : "Actual and forecast peaks are highlighted on the chart.";
+    };
+    if (!isPeak) {
+      c.addEventListener("pointerenter", showPointDetail);
+      c.addEventListener("pointerleave", restorePointDetail);
+      c.addEventListener("focus", showPointDetail);
+      c.addEventListener("blur", restorePointDetail);
+    }
+    const selectPoint = () => {
+      hidePointTooltip();
+      const wasSelected = c.classList.contains("is-selected");
+      svg.querySelectorAll(".ch-point.is-selected").forEach((point) => {
+        point.classList.remove("is-selected");
+        point.setAttribute("aria-pressed", "false");
+      });
+      if (!wasSelected) {
+        c.classList.add("is-selected");
+        c.setAttribute("aria-pressed", "true");
+        if (detail) detail.textContent = name + " demand: " + p[1] + " units on " + X_LABELS[Math.round(p[0])] + ".";
+      } else if (detail) {
+        detail.textContent = "Actual and forecast peaks are highlighted on the chart.";
+      }
+    };
+    c.addEventListener("click", () => {
+      selectPoint();
+      c.blur();
+    });
+    c.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectPoint();
+      }
+    });
+    dots.appendChild(c);
+  };
+  series.actual.forEach((p) => addPoint(p, "actual", p === peakActual));
+  series.forecast.slice(1).forEach((p) => addPoint(p, "forecast", p === peakForecast));
   svg.appendChild(dots);
 
-  // Legend (bottom right, inside the plot)
-  const lx = R - 96;
-  const ly = B - 34;
-  svg.appendChild(svgEl("line", { x1: lx, x2: lx + 26, y1: ly, y2: ly, stroke: "#0a5a54", "stroke-width": 2.5, "stroke-linecap": "round" }));
-  svg.appendChild(svgEl("text", { class: "ch-axis-text", x: lx + 34, y: ly + 4 }, "Actual"));
-  svg.appendChild(svgEl("line", { x1: lx, x2: lx + 26, y1: ly + 18, y2: ly + 18, stroke: "#1f9d92", "stroke-width": 2.5, "stroke-dasharray": "6 5", "stroke-linecap": "round" }));
-  svg.appendChild(svgEl("text", { class: "ch-axis-text", x: lx + 34, y: ly + 22 }, "Forecast"));
+  peakCallouts.forEach(({ point, type, labelX, labelY, labelWidth, labelHeight }) => {
+    const label = svgEl("g", { class: "ch-peak-callout ch-peak-callout-" + type, "aria-hidden": "true" });
+    label.appendChild(svgEl("rect", { x: labelX, y: labelY, width: labelWidth, height: labelHeight, rx: 8 }));
+    label.appendChild(svgEl("text", { class: "ch-peak-title", x: labelX + 11, y: labelY + 15 }, (type === "actual" ? "Actual" : "Forecast") + " peak"));
+    label.appendChild(svgEl("text", { class: "ch-peak-value", x: labelX + 11, y: labelY + 32 }, point[1] + " units · " + X_LABELS[Math.round(point[0])]));
+    svg.appendChild(label);
+  });
 
   host.replaceChildren(svg);
 }
@@ -182,13 +317,55 @@ function readClusters() {
 
 function initClusters() {
   const host = document.getElementById("clusterMap");
+  const controlsHost = document.getElementById("clusterMapControls");
   const caption = document.getElementById("clusterCaption");
+  const details = {
+    panel: document.getElementById("clusterDetails"),
+    code: document.getElementById("clusterDetailCode"),
+    name: document.getElementById("clusterDetailName"),
+    message: document.getElementById("clusterDetailMessage"),
+    branches: document.getElementById("clusterDetailBranches"),
+    priority: document.getElementById("clusterDetailPriority"),
+    efficiency: document.getElementById("clusterDetailEfficiency"),
+  };
   const buttons = Array.from(document.querySelectorAll(".cl-btn"));
   const clusters = readClusters();
   if (!host || clusters.length === 0) return;
 
+  const mapCard = document.getElementById("clusterMapCard");
+  const fullscreenButton = document.getElementById("clusterMapFullscreen");
+  if (mapCard && fullscreenButton) {
+    const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+    const exitIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+    const syncFullscreenButton = () => {
+      const isFullscreen = document.fullscreenElement === mapCard;
+      fullscreenButton.innerHTML = (isFullscreen ? exitIcon : expandIcon) +
+        "<span>" + (isFullscreen ? "Exit full screen" : "Full screen") + "</span>";
+      fullscreenButton.setAttribute("aria-label", isFullscreen ? "Exit full screen" : "Open map in full screen");
+      fullscreenButton.title = isFullscreen ? "Exit full screen" : "Open map in full screen";
+      window.setTimeout(() => {
+        if (bubbles.__map) bubbles.__map.invalidateSize({ pan: false });
+      }, 100);
+    };
+
+    fullscreenButton.addEventListener("click", async () => {
+      try {
+        if (document.fullscreenElement === mapCard) {
+          await document.exitFullscreen();
+        } else if (mapCard.requestFullscreen) {
+          await mapCard.requestFullscreen();
+        }
+      } catch (error) {
+        console.error("Could not toggle map full screen:", error);
+      }
+    });
+    document.addEventListener("fullscreenchange", syncFullscreenButton);
+  }
+
   let selected = null;
   const bubbles = {};
+  const points = [];
+  const clusterViewOptions = { padding: [40, 40], maxZoom: 11 };
 
   if (window.L) {
     /* ---------- Real map: OpenStreetMap tiles via Leaflet ---------- */
@@ -235,7 +412,6 @@ function initClusters() {
     map.on("click focus", () => map.scrollWheelZoom.enable());
     map.on("mouseout blur", () => map.scrollWheelZoom.disable());
 
-    const points = [];
     clusters.forEach((c) => {
       const geo = CLUSTER_GEO[c.id];
       if (!geo) return;
@@ -249,9 +425,12 @@ function initClusters() {
         fillColor: colors.dot,
         fillOpacity: 0.45,
       }).addTo(map);
-      marker.bindTooltip(c.id + " \u00B7 " + c.group + " (" + c.branches + " branches, " + c.priority + ")", {
+      marker.bindTooltip(c.id, {
+        permanent: true,
         direction: "top",
-        offset: [0, -6],
+        offset: [0, -9],
+        className: "cluster-id-tooltip",
+        opacity: 1,
       });
       marker.on("click", () => select(c.id));
 
@@ -259,27 +438,48 @@ function initClusters() {
         geo: geo,
         setState: (on, dim) => {
           marker.setStyle({ weight: on ? 4 : 2, fillOpacity: on ? 0.7 : dim ? 0.12 : 0.45, opacity: dim ? 0.4 : 1 });
+          const label = marker.getTooltip() && marker.getTooltip().getElement();
+          if (label) {
+            label.classList.toggle("is-selected", on);
+            label.classList.toggle("is-dimmed", dim);
+          }
           if (on) marker.bringToFront();
         },
       };
     });
 
+    if (points.length) map.fitBounds(points, clusterViewOptions);
+
     const bar = document.createElement("div");
     bar.className = "map-actions";
     bar.innerHTML =
       '<button type="button" class="map-action" data-act="all">Show all clusters</button>' +
+      '<button type="button" class="map-action" data-act="vehicles" disabled>Show vehicles</button>' +
       '<button type="button" class="map-action" data-act="home">Reset view</button>';
-    host.appendChild(bar);
+    if (controlsHost) controlsHost.appendChild(bar);
+    const priorityLegend = document.createElement("div");
+    priorityLegend.className = "cluster-priority-legend";
+    priorityLegend.setAttribute("aria-label", "Cluster priority legend");
+    priorityLegend.innerHTML =
+      '<strong class="map-legend-title">Cluster priority</strong>' +
+      '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-high"></i>High</span>' +
+      '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-medium"></i>Medium</span>' +
+      '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-low"></i>Low / Flex</span>';
+    if (controlsHost) controlsHost.appendChild(priorityLegend);
     bar.querySelector('[data-act="all"]').addEventListener("click", () => {
-      if (points.length) map.flyToBounds(points, { padding: [40, 40], maxZoom: 11 });
+      if (points.length) map.flyToBounds(points, clusterViewOptions);
     });
     bar.querySelector('[data-act="home"]').addEventListener("click", () => {
-      map.flyTo([OSM_HOME.lat, OSM_HOME.lng], OSM_HOME.zoom);
+      if (points.length) map.flyToBounds(points, clusterViewOptions);
+      else map.flyTo([OSM_HOME.lat, OSM_HOME.lng], OSM_HOME.zoom);
     });
 
     bubbles.__map = map;
     window.apuyaMap = map; // used by js/deliveries.js (rider pointers)
-    window.setTimeout(() => map.invalidateSize(), 200);
+    window.setTimeout(() => {
+      map.invalidateSize();
+      if (points.length) map.fitBounds(points, clusterViewOptions);
+    }, 200);
   } else {
     /* ---------- Offline fallback: schematic SVG ---------- */
     host.innerHTML = '<p class="map-note">Map could not load (no internet connection).</p>';
@@ -298,6 +498,7 @@ function initClusters() {
     if (map) {
       const target = selected && bubbles[selected];
       if (target) map.flyTo(target.geo, 11);
+      else if (points.length) map.flyToBounds(points, clusterViewOptions);
       else map.flyTo([OSM_HOME.lat, OSM_HOME.lng], OSM_HOME.zoom);
     }
     buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-cluster") === selected)));
@@ -306,6 +507,18 @@ function initClusters() {
     caption.textContent = sel
       ? sel.id + " (" + sel.group + "): " + sel.branches + " branches, " + sel.priority + " route priority, efficiency score " + sel.efficiency + "."
       : "Select a cluster to highlight it on the map.";
+    if (details.panel) {
+      details.panel.classList.toggle("is-empty", !sel);
+      details.code.textContent = sel ? sel.id : "CL";
+      details.name.textContent = sel ? sel.group : "Choose a cluster";
+      details.message.textContent = sel
+        ? sel.id + " cluster summary"
+        : "Select a map marker, table row, or CL button to see its details.";
+      details.branches.textContent = sel ? String(sel.branches) : "\u2014";
+      details.priority.textContent = sel ? sel.priority : "\u2014";
+      details.priority.dataset.tone = sel ? sel.tone : "";
+      details.efficiency.textContent = sel ? sel.efficiency : "\u2014";
+    }
   }
 
   buttons.forEach((b) => b.addEventListener("click", () => select(b.getAttribute("data-cluster"))));

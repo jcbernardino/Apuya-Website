@@ -337,26 +337,17 @@ window.Data = (function () {
   ];
 
   function defaultPermission(role, feature) {
-  if (role === "owner") {
-    return true;
+    if (role === "owner") return true;
+    if (role === "branch_manager") return feature !== "user_management";
+    if (role === "inventory_checker") {
+      return [
+        "ims_sync",
+        "tank_tracking",
+        "trip_accountability",
+      ].includes(feature);
+    }
+    return false;
   }
-
-  if (role === "branch_manager") {
-    return feature !== "user_management";
-  }
-
-  if (role === "inventory_checker") {
-    return [
-      "kpi_dashboard",
-      "ims_sync",
-      
-      "tank_tracking",
-      "trip_accountability"
-    ].includes(feature);
-  }
-
-  return false;
-}
 
   function lsRead(key, seedFn) {
     try {
@@ -1060,15 +1051,23 @@ async uploadAvatar(file) {
         const authContext = authResult.value;
         if (!authContext || authContext.status !== "ready" || !currentUser) return retrySignIn();
 
-        if (window.Access) {
-          const accessResult = await withTimeout(
-            window.Access.init(currentUser, cachedPermissionSnapshot),
-            9000
-          );
-          if (accessResult.timedOut) return retrySignIn();
-          if (accessResult.value === false) return never;
-          if (accessResult.value !== true) return retrySignIn();
+        if (!window.Access && document.readyState === "loading") {
+          await new Promise((resolve) => {
+            document.addEventListener("DOMContentLoaded", resolve, { once: true });
+          });
         }
+        if (!window.Access) {
+          console.error("[APUYA] Role access module did not load.");
+          return retrySignIn();
+        }
+
+        const accessResult = await withTimeout(
+          window.Access.init(currentUser, cachedPermissionSnapshot),
+          9000
+        );
+        if (accessResult.timedOut) return retrySignIn();
+        if (accessResult.value === false) return never;
+        if (accessResult.value !== true) return retrySignIn();
 
         if (!authContextVerifiedAt) authContextVerifiedAt = Date.now();
         show();

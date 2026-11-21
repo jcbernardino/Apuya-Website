@@ -25,8 +25,8 @@
 
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js"></script>
-  <script src="js/access.js"></script>
+  <script src="js/data.js?v=20261120-role-access-sync"></script>
+  <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 
 
@@ -866,10 +866,7 @@
 
   </div>
 
-  <!-- Existing project data layer must load before branch-manager.js -->
-<script src="js/config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/data.js"></script>
+  <!-- Shared data and access scripts are loaded in the head. -->
 <script src="js/branch-manager.js"></script>
 
   <!-- Branch-specific navigation and front-end form handling -->
