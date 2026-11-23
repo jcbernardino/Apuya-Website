@@ -8,12 +8,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css" />
-  <link rel="stylesheet" href="css/inventory.css" />
+  <link rel="stylesheet" href="css/inventory.css?v=20261123-stock-traceability" />
   <link rel="stylesheet" href="css/filters.css">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js?v=20261120-role-access-sync"></script>
+  <script src="js/data.js?v=20261123-stock-traceability"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 <body>
@@ -315,16 +315,36 @@
             </div>
           </div>
           <section class="card">
+            <div class="stock-trace-filters" aria-label="Stock variance and batch filters">
+              <label class="stock-trace-field" for="stockBatchFilter">
+                <span>Batch number</span>
+                <input id="stockBatchFilter" type="search" placeholder="Search batch #" autocomplete="off" />
+              </label>
+              <label class="stock-trace-field" for="stockVarianceFilter">
+                <span>Tank variance</span>
+                <select id="stockVarianceFilter">
+                  <option value="all">All variance records</option>
+                  <option value="shortage">Shortage</option>
+                  <option value="matched">Matched</option>
+                  <option value="overage">Overage</option>
+                  <option value="unrecorded">Not counted</option>
+                </select>
+              </label>
+              <p class="stock-trace-count" id="stockTraceCount" aria-live="polite"></p>
+            </div>
             <div class="table-wrap" data-filter-group>
               <table class="data-table">
-                <caption class="sr-only">Inventory by product and branch with beginning, additional and remaining stock against the safety level</caption>
+                <caption class="sr-only">Inventory batches by product and branch with IMS quantity, physical count, variance and safety level</caption>
                 <thead>
                   <tr>
                     <th scope="col">Product</th>
                     <th scope="col">Branch</th>
+                    <th scope="col">Batch #</th>
                     <th scope="col">Beginning</th>
                     <th scope="col">Additional</th>
-                    <th scope="col">Remaining</th>
+                    <th scope="col">Remaining (IMS)</th>
+                    <th scope="col">Physical Count</th>
+                    <th scope="col">Variance</th>
                     <th scope="col">Safety Level</th>
                     <th scope="col" class="ta-center">Status</th>
                     <th scope="col" class="ta-center">Actions</th>
@@ -359,7 +379,7 @@
             <button class="btn-add" type="button" id="addTankBtn"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Tank</button>
           </div>
           <div class="tank-grid">
-            <section class="card" aria-labelledby="fleetTitle">
+            <section class="card tank-fleet-card" aria-labelledby="fleetTitle">
               <h3 class="card-title" id="fleetTitle" style="margin-bottom:12px">Fleet Overview (Pie Chart)</h3>
               <div class="fleet">
                 <div class="donut" id="fleetDonut" role="img" aria-label="Tank fleet status breakdown"></div>
@@ -367,9 +387,14 @@
               </div>
             </section>
 
-            <section class="card" aria-labelledby="tankTableTitle">
-              <h3 class="card-title" id="tankTableTitle" style="margin-bottom:12px">Tank Asset Table</h3>
-              <div class="table-wrap" data-filter-group>
+            <section class="card tank-table-card" aria-labelledby="tankTableTitle">
+              <div class="tank-table-heading">
+                <h3 class="card-title" id="tankTableTitle">Tank Asset Table</h3>
+                <button class="tank-view-btn" type="button" id="tankTableViewBtn" aria-controls="tankTableWrap" aria-label="Open tank asset table in full screen" title="Open tank asset table in full screen">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+                </button>
+              </div>
+              <div class="table-wrap tank-table-wrap" id="tankTableWrap" data-filter-group>
                 <table class="data-table compact">
                   <caption class="sr-only">Tank assets with size, status, location and last update</caption>
                   <thead>
@@ -428,9 +453,9 @@
     </div>
   </div>
 
-  <script src="js/portal.js"></script>
+  <script src="js/portal.js?v=20261122-allow-fullscreen"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/inventory.js"></script>
+  <script src="js/inventory.js?v=20261123-stock-traceability"></script>
   <script src="js/filters.js"></script>
 </body>
 </html>

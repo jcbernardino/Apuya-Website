@@ -35,7 +35,7 @@ insert into public.role_permissions (role, feature, allowed)
 select r.role, f.feature,
   case
     when r.role = 'owner' then true
-    when r.role = 'branch_manager' then f.feature <> 'user_management'
+    when r.role = 'branch_manager' then f.feature not in ('user_management', 'tank_tracking')
     else f.feature in ('tank_tracking', 'trip_accountability', 'ims_sync')
   end
 from (values ('owner'), ('branch_manager'), ('inventory_checker')) as r(role)

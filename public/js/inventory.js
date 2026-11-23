@@ -56,6 +56,14 @@
     return { key: "good", label: "Good", badge: "badge-green", tone: "tone-green", bar: "green" };
   }
 
+  function stockVariance(r) {
+    if (r.physicalCount == null || r.physicalCount === "") return { key: "unrecorded", label: "Not counted" };
+    const amount = Number(r.physicalCount) - Number(r.remaining);
+    if (amount < 0) return { key: "shortage", label: "Shortage −" + num(Math.abs(amount)) };
+    if (amount > 0) return { key: "overage", label: "Overage +" + num(amount) };
+    return { key: "matched", label: "Matched 0" };
+  }
+
   function fmtUpdated(ts) {
     const d = new Date(ts);
     const now = new Date();
@@ -228,19 +236,26 @@
     body.replaceChildren();
     bullets.querySelectorAll(".bullet-row").forEach((n) => n.remove());
 
-    if (inventory.length === 0) body.appendChild(emptyRow(8, "No stock records yet. Use \u201CAdd Stock Record\u201D."));
+    if (inventory.length === 0) body.appendChild(emptyRow(11, "No stock records yet. Use \u201CAdd Stock Record\u201D."));
 
     inventory.forEach((r) => {
       const st = stockStatus(r);
+      const variance = stockVariance(r);
 
       const tr = el("tr");
       tr.setAttribute("data-filter-item", "");
+      tr.dataset.stockRecord = "true";
+      tr.dataset.batchNumber = r.batchNumber || "";
+      tr.dataset.variance = variance.key;
       tr.append(
         td(r.product, "strong"),
         td(r.branch),
+        td(r.batchNumber || "\u2014", r.batchNumber ? "" : "muted"),
         td(num(r.beginning)),
         td(num(r.additional)),
         td(num(r.remaining), st.tone),
+        td(r.physicalCount == null ? "\u2014" : num(r.physicalCount), r.physicalCount == null ? "muted" : ""),
+        td(variance.label, "stock-variance " + variance.key),
         td(num(r.safety)),
         td(badge(st.label, st.badge), "ta-center")
       );
@@ -252,23 +267,59 @@
       tr.appendChild(td(actions, "ta-center"));
       body.appendChild(tr);
 
-      const scale = Math.max(r.remaining, r.safety) * 1.25 || 1;
+    });
+
+    const groups = new Map();
+    inventory.forEach((r) => {
+      const key = r.branch.toLowerCase() + "\u0000" + r.product;
+      const group = groups.get(key) || { branch: r.branch, product: r.product, remaining: 0, safety: 0 };
+      group.remaining += Number(r.remaining) || 0;
+      group.safety = Math.max(group.safety, Number(r.safety) || 0);
+      groups.set(key, group);
+    });
+    groups.forEach((group) => {
+      const st = stockStatus(group);
+      const scale = Math.max(group.remaining, group.safety) * 1.25 || 1;
       const row = el("div", "bullet-row");
       row.setAttribute("data-filter-item", "");
       const head = el("div", "bullet-head");
-      head.append(el("span", null, r.branch + " \u00B7 " + r.product), el("span", null, num(r.remaining) + " / " + num(r.safety) + " safety"));
+      head.append(el("span", null, group.branch + " \u00B7 " + group.product), el("span", null, num(group.remaining) + " / " + num(group.safety) + " safety"));
       const track = el("div", "bullet-track");
       const fill = el("span", "bullet-fill " + st.bar);
-      fill.style.width = Math.min(100, (r.remaining / scale) * 100) + "%";
+      fill.style.width = Math.min(100, (group.remaining / scale) * 100) + "%";
       const tick = el("span", "bullet-tick");
-      tick.style.left = "calc(" + Math.min(100, (r.safety / scale) * 100) + "% - 1px)";
-      tick.title = "Safety level: " + num(r.safety);
+      tick.style.left = "calc(" + Math.min(100, (group.safety / scale) * 100) + "% - 1px)";
+      tick.title = "Safety level: " + num(group.safety);
       track.append(fill, tick);
       row.append(head, track);
       bullets.insertBefore(row, bullets.querySelector(".empty-note"));
     });
 
-    document.getElementById("invEmpty").hidden = true;
+    const empty = document.getElementById("invEmpty");
+    empty.textContent = inventory.length ? "No stock records match the selected filters." : "No stock records yet. Use \u201CAdd Stock Record\u201D.";
+    if (window.ApuyaFilters) window.ApuyaFilters.apply();
+    else applyStockTraceFilters();
+  }
+
+  function applyStockTraceFilters(globalFilterApplied) {
+    const batchQuery = (document.getElementById("stockBatchFilter")?.value || "").trim().toLowerCase();
+    const varianceFilter = document.getElementById("stockVarianceFilter")?.value || "all";
+    const rows = Array.from(document.querySelectorAll("#invBody tr[data-stock-record]"));
+    let visible = 0;
+
+    rows.forEach((row) => {
+      if (globalFilterApplied) row.dataset.globalMatch = String(!row.hidden);
+      const globalMatch = row.dataset.globalMatch == null ? !row.hidden : row.dataset.globalMatch === "true";
+      const batchMatch = !batchQuery || (row.dataset.batchNumber || "").toLowerCase().includes(batchQuery);
+      const varianceMatch = varianceFilter === "all" || row.dataset.variance === varianceFilter;
+      const matches = globalMatch && batchMatch && varianceMatch;
+      row.hidden = !matches;
+      if (matches) visible += 1;
+    });
+
+    document.getElementById("invEmpty").hidden = !inventory.length || visible > 0;
+    const count = document.getElementById("stockTraceCount");
+    if (count) count.textContent = "Showing " + visible + " of " + inventory.length + " records";
   }
 
   async function refreshInventory() {
@@ -284,35 +335,51 @@
     return [
       { key: "product", label: "Product", type: "select", options: PRODUCTS, readonly: lockKeys },
       { key: "branch", label: "Branch", type: "text", list: BRANCHES, placeholder: "e.g. Daet", maxlength: 40, readonly: lockKeys },
+      { key: "batchNumber", label: "Batch number", type: "text", placeholder: "e.g. BATCH-2026-001", maxlength: 40 },
       { key: "beginning", label: "Beginning stock", type: "number" },
       { key: "additional", label: "Additional stock", type: "number" },
-      { key: "remaining", label: "Remaining stock", type: "number" },
+      { key: "remaining", label: "Remaining quantity (IMS)", type: "number" },
+      { key: "physicalCount", label: "Physical tank count", type: "number" },
       { key: "safety", label: "Safety level", type: "number", min: 1 },
     ];
+  }
+
+  function validateBatchNumber(value, current, allowExistingBatch) {
+    value.batchNumber = value.batchNumber.trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9._/-]{0,39}$/.test(value.batchNumber)) {
+      return "Batch number must use letters, numbers, dots, slashes or dashes.";
+    }
+    const duplicate = allowExistingBatch ? null : inventory.find((r) => r !== current &&
+      r.product === value.product &&
+      r.branch.toLowerCase() === value.branch.toLowerCase() &&
+      (r.batchNumber || "").toLowerCase() === value.batchNumber.toLowerCase());
+    return duplicate ? "That batch number already has a record for this product and branch." : "";
   }
 
   function addStock() {
     openForm({
       title: "Add Stock Record",
-      note: "Enter the stock count for one product at one branch. If that product and branch already exist, its record is updated.",
+      note: "Save one record per product, branch and batch. Variance compares the physical tank count with the remaining quantity recorded by IMS; saving an existing batch updates its counts.",
       fields: stockFields(false),
-      values: { product: "11kg", branch: "", beginning: "", additional: "0", remaining: "", safety: "" },
+      values: { product: "11kg", branch: "", batchNumber: "", beginning: "", additional: "0", remaining: "", physicalCount: "", safety: "" },
       confirmText: "Save Record",
+      validate: (v) => validateBatchNumber(v, null, true),
       onSave: async (v) => {
         try {
           const existing = inventory.find(
-            (r) => r.product === v.product && r.branch.toLowerCase() === v.branch.toLowerCase()
+            (r) => r.product === v.product && r.branch.toLowerCase() === v.branch.toLowerCase() &&
+              (r.batchNumber || "").toLowerCase() === v.batchNumber.toLowerCase()
           );
           if (existing) {
             Object.assign(existing, v, { branch: existing.branch });
             await Data.inventory.save(existing);
-            Data.log("Updated stock \u2014 " + v.product + " at " + existing.branch + " (remaining " + v.remaining + ")");
-            Portal.toast("Updated " + v.product + " stock at " + existing.branch + ".");
+            Data.log("Updated stock batch " + v.batchNumber + " \u2014 " + v.product + " at " + existing.branch + " (IMS " + v.remaining + ", physical " + v.physicalCount + ")");
+            Portal.toast("Updated batch " + v.batchNumber + " for " + v.product + " at " + existing.branch + ".");
           } else {
             const saved = await Data.inventory.save(v);
             inventory.push(saved);
-            Data.log("Added stock record \u2014 " + v.product + " at " + v.branch + " (remaining " + v.remaining + ")");
-            Portal.toast("Added " + v.product + " stock at " + v.branch + ".");
+            Data.log("Added stock batch " + v.batchNumber + " \u2014 " + v.product + " at " + v.branch + " (IMS " + v.remaining + ", physical " + v.physicalCount + ")");
+            Portal.toast("Added batch " + v.batchNumber + " for " + v.product + " at " + v.branch + ".");
           }
           renderInventory();
         } catch (err) {
@@ -325,17 +392,20 @@
 
   function editStock(r) {
     openForm({
-      title: "Edit Stock \u2014 " + r.product + " \u00B7 " + r.branch,
+      title: "Edit Batch \u2014 " + (r.batchNumber || r.product + " \u00B7 " + r.branch),
       fields: stockFields(true),
       values: r,
+      validate: (v) => validateBatchNumber(v, r),
       onSave: async (v) => {
         try {
           r.beginning = v.beginning;
           r.additional = v.additional;
           r.remaining = v.remaining;
+          r.batchNumber = v.batchNumber;
+          r.physicalCount = v.physicalCount;
           r.safety = v.safety;
           await Data.inventory.save(r);
-          Data.log("Updated stock \u2014 " + r.product + " at " + r.branch + " (remaining " + r.remaining + ")");
+          Data.log("Updated stock batch " + r.batchNumber + " \u2014 " + r.product + " at " + r.branch + " (IMS " + r.remaining + ", physical " + r.physicalCount + ")");
           renderInventory();
           Portal.toast("Stock updated.");
         } catch (err) {
@@ -745,6 +815,38 @@
     document.getElementById("addStockBtn").addEventListener("click", addStock);
     document.getElementById("addTankBtn").addEventListener("click", addTank);
     document.getElementById("addTripBtn").addEventListener("click", addTrip);
+    document.getElementById("stockBatchFilter").addEventListener("input", () => {
+      if (window.ApuyaFilters) window.ApuyaFilters.apply();
+      else applyStockTraceFilters();
+    });
+    document.getElementById("stockVarianceFilter").addEventListener("change", () => {
+      if (window.ApuyaFilters) window.ApuyaFilters.apply();
+      else applyStockTraceFilters();
+    });
+    document.addEventListener("apuya:filters-applied", () => applyStockTraceFilters(true));
+
+    const tankTableCard = document.querySelector(".tank-table-card");
+    const tankViewButton = document.getElementById("tankTableViewBtn");
+    const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+    const exitIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+    const syncTankTableFullscreen = () => {
+      const isFullscreen = document.fullscreenElement === tankTableCard;
+      tankViewButton.innerHTML = isFullscreen ? exitIcon : expandIcon;
+      tankViewButton.setAttribute("aria-label", isFullscreen ? "Exit tank asset table full screen" : "Open tank asset table in full screen");
+      tankViewButton.title = isFullscreen ? "Exit full screen" : "Open tank asset table in full screen";
+    };
+    tankViewButton.addEventListener("click", async () => {
+      try {
+        if (document.fullscreenElement === tankTableCard) await document.exitFullscreen();
+        else if (tankTableCard.requestFullscreen) await tankTableCard.requestFullscreen();
+        else throw new Error("Full screen is not supported by this browser.");
+      } catch (error) {
+        console.error("Could not toggle tank table full screen:", error);
+        Portal.toast("Couldn't open the tank table in full screen. Try opening this page directly in the browser.", 5200);
+      }
+    });
+    document.addEventListener("fullscreenchange", syncTankTableFullscreen);
+    syncTankTableFullscreen();
 
     await Data.ready; // signed-in + role check (Supabase mode)
 

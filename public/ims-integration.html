@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css" />
   <link rel="stylesheet" href="css/inventory.css" />
-  <link rel="stylesheet" href="css/ims-integration.css" />
+  <link rel="stylesheet" href="css/ims-integration.css?v=20261122-ims-monitor-redesign-3" />
   <link rel="stylesheet" href="css/filters.css">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -312,25 +312,15 @@
           </select>
         </div>
 
-        <div class="ims-mode-note" id="imsModeNote" role="status">
+        <div class="ims-mode-note sr-only" id="imsModeNote" role="status">
           Loading IMS integration module…
         </div>
 
-        <section class="ims-connection-strip" aria-label="IMS connection status">
-          <div class="ims-connection-copy">
-            <span class="ims-connection-icon">
-              <svg class="icon" width="21" height="21" aria-hidden="true"><use href="#icon-link" /></svg>
-            </span>
-            <div>
-              <strong>Existing Inventory Management System</strong>
-              <p>External IMS exchange status</p>
-            </div>
-          </div>
-          <div class="ims-connection-actions">
-            <span class="ims-connection-pill is-pending" id="imsConnectionState">API not configured</span>
-            <button class="ims-outline-btn" id="imsConnectionInfoBtn" type="button">Connection details</button>
-          </div>
-        </section>
+        <div class="ims-connection-inline" aria-label="IMS connection status">
+          <span class="ims-connection-pill is-pending" id="imsConnectionState">API not configured</span>
+          <span>Showing recorded imports until the IMS API is connected.</span>
+          <button class="ims-text-btn" id="imsConnectionInfoBtn" type="button">Connection details</button>
+        </div>
 
         <section class="ims-kpi-grid" aria-label="IMS synchronization summary" data-feature="ims_sync">
           <article class="ims-kpi-card">
@@ -365,7 +355,7 @@
           <div class="section-head ims-section-head">
             <div>
               <h2 class="section-title" id="syncMonitorTitle">IMS Data Sync Monitor</h2>
-              <p class="section-sub">Review synchronization history and records received from the existing IMS.</p>
+              <p class="section-sub">Recent data imports received from the APUYA Inventory Management System.</p>
             </div>
             <div class="ims-head-actions">
               <span class="ims-refresh-stamp" id="imsRefreshStamp">No imported data</span>
@@ -373,7 +363,7 @@
                 <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-refresh"/></svg> Refresh
               </button>
               <button class="btn-add" id="imsSyncNowBtn" type="button">
-                <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-report"/></svg> Sync Now
+                <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-report"/></svg> Import IMS Data
               </button>
             </div>
           </div>
@@ -400,15 +390,14 @@
               </div>
             </section>
             <aside class="card ims-sync-side-card">
-              <h3 class="card-title">Overall Sync Success Rate</h3>
+              <h3 class="card-title">Today's Sync Success Rate</h3>
               <div class="ims-donut-large" id="imsRateDonutLarge" aria-hidden="true"><span id="imsRateLargeText">—</span></div>
               <div class="ims-sync-legend">
-                <span><i class="ims-legend-dot green"></i>Successful sync</span>
-                <span><i class="ims-legend-dot red"></i>Failed sync</span>
-                <span><i class="ims-legend-dot orange"></i>Completed with warning</span>
+                <span><i class="ims-legend-dot green"></i>Successful — <strong id="imsTodaySuccessCount">0 syncs</strong></span>
+                <span><i class="ims-legend-dot red"></i>Failed — <strong id="imsTodayFailedCount">0 syncs</strong></span>
               </div>
               <div class="ims-sync-side-foot">
-                <span>Latest status</span><strong id="imsLastSyncStatusSide">Awaiting data</strong>
+                <span>Latest synchronization</span><strong id="imsLastSyncStatusSide">Awaiting data</strong>
               </div>
             </aside>
           </div>
@@ -418,7 +407,7 @@
           <div class="section-head ims-section-head">
             <div>
               <h2 class="section-title" id="validationTitle">Transaction Validation</h2>
-              <p class="section-sub">Compare imported IMS transactions with DSS reference records and review discrepancies.</p>
+              <p class="section-sub">Compare IMS transactions with DSS records and review discrepancies.</p>
             </div>
             <div class="ims-head-actions">
               <span class="ims-discrepancy-badge" id="imsDiscrepancyBadge">0 Discrepancies</span>
@@ -445,7 +434,7 @@
                 </select>
               </label>
             </div>
-            <div class="table-wrap" data-filter-group>
+            <div class="table-wrap ims-validation-wrap" data-filter-group>
               <table class="data-table ims-table ims-validation-table">
                 <caption class="sr-only">IMS and DSS transaction validation results</caption>
                 <thead>
@@ -500,7 +489,7 @@
   </div>
 
   <script src="js/portal.js"></script>
-  <script src="js/ims-integration.js"></script>
+  <script src="js/ims-integration.js?v=20261122-ims-monitor-redesign-3"></script>
   <script src="js/filters.js"></script>
 <script>document.getElementById("imsImportDssHelpBtn")?.addEventListener("click", () => document.getElementById("dssCsvInput")?.click()); document.getElementById("imsModalCloseBottom")?.addEventListener("click", () => { document.getElementById("imsConnectionModal").hidden = true; });</script>
 </body>

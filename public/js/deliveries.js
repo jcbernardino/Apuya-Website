@@ -312,16 +312,12 @@
     /* ---------------- list ---------------- */
     function fitDeliveryList() {
       const items = Array.from(list.querySelectorAll(".dl-item"));
+      const panel = list.closest(".delivery-list-card");
+      if (panel) panel.classList.toggle("is-empty", items.length === 0);
       list.classList.remove("has-overflow");
-      list.style.maxHeight = "";
       list.removeAttribute("tabindex");
       list.removeAttribute("aria-label");
-      if (items.length < 2) return;
-
-      const gap = parseFloat(window.getComputedStyle(list).rowGap) || 0;
-      const visibleHeight = items.slice(0, 2).reduce((height, item) => height + item.getBoundingClientRect().height, 0) + gap;
-      list.style.maxHeight = Math.ceil(visibleHeight) + "px";
-      if (items.length > 2) {
+      if (items.length > 0 && list.scrollHeight > list.clientHeight + 1) {
         list.classList.add("has-overflow");
         list.tabIndex = 0;
         list.setAttribute("aria-label", "Deliveries on the Map; scroll to see more deliveries");

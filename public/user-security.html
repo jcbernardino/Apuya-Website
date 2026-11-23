@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css" />
-  <link rel="stylesheet" href="css/security.css" />
+  <link rel="stylesheet" href="css/security.css?v=20261123-isolated-activity-filters" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -308,6 +308,10 @@
         <section class="section" aria-labelledby="accessTitle">
           <h2 class="section-title" id="accessTitle">Access Control</h2>
           <p class="section-sub" style="margin-bottom:12px">RBAC &mdash; Role permissions and restrictions. Changes save immediately and apply the next time that person opens a page.</p>
+          <aside class="owner-access-note" role="note" aria-label="Business Owner access">
+            <strong>Business Owner access</strong>
+            <span>The Business Owner has full access to every module, branch, staff account, and system setting. Owner access is always enabled.</span>
+          </aside>
           <div class="role-grid" id="roleGrid"></div>
         </section>
 
@@ -345,7 +349,48 @@
           <h2 class="section-title" id="logTitle">System Activity Log</h2>
           <p class="section-sub" style="margin-bottom:12px">Audit Trail &mdash; entries cannot be edited or deleted</p>
           <section class="card">
-            <div class="table-wrap log-wrap" data-filter-group>
+            <div class="log-filter-panel" aria-label="System activity log filters">
+              <label class="log-filter-field" for="logSearch">
+                <span>Search logs</span>
+                <input id="logSearch" type="search" placeholder="User, action, or IP address" autocomplete="off" />
+              </label>
+              <label class="log-filter-field" for="logCategoryFilter">
+                <span>Activity type</span>
+                <select id="logCategoryFilter">
+                  <option value="all">All activity</option>
+                  <option value="auth">Sign-in &amp; security</option>
+                  <option value="access">Users &amp; permissions</option>
+                  <option value="inventory">Inventory &amp; tanks</option>
+                  <option value="delivery">Trips &amp; deliveries</option>
+                  <option value="ims">IMS &amp; validation</option>
+                  <option value="reports">Reports</option>
+                  <option value="other">Other activity</option>
+                </select>
+              </label>
+              <label class="log-filter-field" for="logResultFilter">
+                <span>Result</span>
+                <select id="logResultFilter">
+                  <option value="all">All results</option>
+                  <option value="ok">Successful</option>
+                  <option value="approved">Approved</option>
+                  <option value="failed">Failed</option>
+                </select>
+              </label>
+              <label class="log-filter-field" for="logDateFilter">
+                <span>Date range</span>
+                <select id="logDateFilter">
+                  <option value="all">All dates</option>
+                  <option value="today">Today</option>
+                  <option value="7d">Last 7 days</option>
+                  <option value="30d">Last 30 days</option>
+                </select>
+              </label>
+              <div class="log-filter-footer">
+                <span id="logFilterCount" aria-live="polite">Showing 0 of 0 loaded entries</span>
+                <button class="log-filter-reset" id="logFilterReset" type="button">Clear filters</button>
+              </div>
+            </div>
+            <div class="table-wrap log-wrap">
               <table class="data-table">
                 <caption class="sr-only">Latest system activity with time, user, action and IP address</caption>
                 <thead>
@@ -358,7 +403,7 @@
                 </thead>
                 <tbody id="logBody"></tbody>
               </table>
-              <p class="empty-note" hidden>No log entries match your search.</p>
+              <p class="empty-note" id="logEmpty" hidden>No activity logs match these filters.</p>
             </div>
           </section>
         </section>
@@ -368,6 +413,6 @@
 
   <script src="js/portal.js"></script>
   <script src="js/forms.js"></script>
-  <script src="js/security.js?v=20261120-permission-rls-feedback"></script>
+  <script src="js/security.js?v=20261123-isolated-activity-filters"></script>
 </body>
 </html>

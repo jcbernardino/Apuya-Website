@@ -240,6 +240,11 @@
     const totalReceived = runs.reduce((sum, run) => sum + Number(run.records_received || 0), 0);
     const successfulRuns = runs.filter((run) => run.status === "success" || run.status === "warning").length;
     const rate = runs.length ? Math.round((successfulRuns / runs.length) * 100) : 0;
+    const todayRuns = runs.filter((run) => String(run.started_at || "").slice(0, 10) === todayISO());
+    const todaySuccesses = todayRuns.filter((run) => run.status === "success" || run.status === "warning").length;
+    const todayFailures = todayRuns.filter((run) => run.status === "failed").length;
+    const todayTotal = todaySuccesses + todayFailures;
+    const todayRate = todayTotal ? Math.round((todaySuccesses / todayTotal) * 100) : 0;
     const mismatches = records.filter((r) => r.validation_status === "mismatched").length;
     const pending = records.filter((r) => r.validation_status === "pending").length;
     const latest = runs[0];
@@ -248,8 +253,12 @@
     $("imsRecordsReceived").textContent = totalReceived.toLocaleString("en-PH");
     $("imsSyncRate").textContent = `${rate}%`;
     $("imsRateDonut").style.setProperty("--rate", `${rate}%`);
-    $("imsRateDonutLarge").style.setProperty("--rate", `${rate}%`);
-    $("imsRateLargeText").textContent = `${rate}%`;
+    $("imsRateDonutLarge").classList.toggle("has-data", todayTotal > 0);
+    $("imsRateDonutLarge").style.setProperty("--success", `${todayTotal ? (todaySuccesses / todayTotal) * 100 : 0}%`);
+    $("imsRateDonutLarge").style.setProperty("--failed", `${todayTotal ? (todayFailures / todayTotal) * 100 : 0}%`);
+    $("imsRateLargeText").textContent = todayTotal ? `${todayRate}%` : "—";
+    $("imsTodaySuccessCount").textContent = `${todaySuccesses} ${todaySuccesses === 1 ? "sync" : "syncs"}`;
+    $("imsTodayFailedCount").textContent = `${todayFailures} ${todayFailures === 1 ? "sync" : "syncs"}`;
     $("imsLastSyncStatusSide").textContent = latest ? statusLabel(latest.status) : "Awaiting data";
     $("imsMismatchCount").textContent = mismatches.toLocaleString("en-PH");
     $("imsPendingCount").textContent = pending.toLocaleString("en-PH");
@@ -259,7 +268,7 @@
     const mode = $("imsModeNote");
     if (state.remote) {
       mode.className = "ims-mode-note is-connected";
-      mode.textContent = "APUYA database connected · IMS exchange is currently through CSV import.";
+      mode.textContent = "DSS storage is connected. The external IMS API is not configured; data exchange currently uses CSV import.";
     } else if (state.remoteUnavailable) {
       mode.className = "ims-mode-note is-demo";
       mode.textContent = "Module database tables are not installed yet. Demo data is stored in this browser until the SQL setup is completed.";

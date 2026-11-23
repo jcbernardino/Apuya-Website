@@ -200,13 +200,114 @@
   display: inline-block;
 }
 
+/* Batch traceability and physical-count reconciliation */
+.stock-trace-filters {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(190px, 0.8fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 0 0 14px;
+}
+
+.stock-trace-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--teal-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.stock-trace-field input,
+.stock-trace-field select {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--teal-line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.stock-trace-field input:focus,
+.stock-trace-field select:focus {
+  outline: 2px solid rgba(0, 133, 126, .18);
+  border-color: var(--teal);
+}
+
+.stock-trace-count {
+  margin: 0 0 9px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.stock-variance {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stock-variance.shortage { color: var(--red-ink); }
+.stock-variance.overage { color: var(--orange-ink); }
+.stock-variance.matched { color: var(--green-ink); }
+.stock-variance.unrecorded { color: var(--muted); font-weight: 500; }
+
+@media (max-width: 720px) {
+  .stock-trace-filters { grid-template-columns: 1fr 1fr; }
+  .stock-trace-count { grid-column: 1 / -1; margin: 0; }
+}
+
+@media (max-width: 460px) {
+  .stock-trace-filters { grid-template-columns: 1fr; }
+  .stock-trace-count { grid-column: auto; }
+}
+
 /* ---------------- Tank assets ---------------- */
 .tank-grid {
   display: grid;
   grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.4fr);
   gap: 14px;
-  align-items: start;
+  align-items: stretch;
 }
+
+.tank-fleet-card,.tank-table-card {
+  box-sizing:border-box;height:350px;min-width:0;min-height:0;
+}
+.tank-fleet-card { display:flex;flex-direction:column; }
+.tank-fleet-card .fleet { flex:1 1 auto;justify-content:center;min-height:0; }
+.tank-table-card { display:flex;flex-direction:column;overflow:hidden; }
+.tank-table-heading {
+  display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;
+}
+.tank-table-heading .card-title { margin:0; }
+.tank-view-btn {
+  display:inline-grid;place-items:center;flex:0 0 34px;width:34px;height:34px;padding:0;
+  border:1px solid var(--teal-line);border-radius:6px;background:var(--soft);color:var(--teal-ink);
+  cursor:pointer;
+  transition:background .16s ease,border-color .16s ease,transform .16s ease;
+}
+.tank-view-btn:hover { background:#dcf6f4;border-color:var(--teal);transform:translateY(-1px); }
+.tank-view-btn:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
+.tank-view-btn svg {
+  width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+.tank-table-wrap {
+  flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  scrollbar-color:var(--teal) #e5f1ef;
+}
+.tank-table-wrap::-webkit-scrollbar { width:9px;height:9px; }
+.tank-table-wrap::-webkit-scrollbar-track { background:#e5f1ef;border-radius:8px; }
+.tank-table-wrap::-webkit-scrollbar-thumb { background:var(--teal);border:2px solid #e5f1ef;border-radius:8px; }
+.tank-table-card:fullscreen {
+  box-sizing:border-box;display:flex;flex-direction:column;width:100%;height:100%;min-width:0;min-height:0;
+  padding:20px;overflow:hidden;border:0;border-radius:0;background:#f3fbfa;
+}
+.tank-table-card:fullscreen .tank-table-wrap { flex:1 1 auto;min-height:0;overflow:auto; }
+.tank-table-card:fullscreen .data-table { min-width:100%; }
 
 .fleet {
   display: flex;
@@ -327,12 +428,17 @@
   .tank-grid {
     grid-template-columns: 1fr;
   }
+  .tank-fleet-card { height:350px; }
+  .tank-table-card { height:350px; }
 }
 
 @media (max-width: 520px) {
   .fm-grid {
     grid-template-columns: 1fr;
   }
+  .tank-fleet-card { height:340px; }
+  .tank-table-card { height:340px;padding:14px; }
+  .tank-table-card:fullscreen { height:100%;padding:12px; }
 }
 
 .data-table .sub {

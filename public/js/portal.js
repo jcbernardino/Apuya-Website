@@ -357,6 +357,8 @@ document.addEventListener("DOMContentLoaded", () => {
       frame.title = "APUYA module";
       frame.className = "apuya-module-frame";
       frame.tabIndex = 0;
+      frame.allow = "fullscreen";
+      frame.allowFullscreen = true;
       frame.style.cssText =
         "position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:2147483000;background:#f4fbfb;visibility:hidden;opacity:1";
       document.body.appendChild(frame);

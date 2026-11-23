@@ -32,12 +32,22 @@ create table if not exists public.inventory_records (
   beginning    integer not null check (beginning >= 0),
   additional   integer not null default 0 check (additional >= 0),
   remaining    integer not null check (remaining >= 0),
+  batch_number text,
+  physical_count integer check (physical_count is null or physical_count >= 0),
   safety_level integer not null check (safety_level > 0),
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now()
 );
-create unique index if not exists inventory_product_branch_uq
-  on public.inventory_records (product, lower(branch));
+alter table public.inventory_records add column if not exists batch_number text;
+alter table public.inventory_records add column if not exists physical_count integer
+  check (physical_count is null or physical_count >= 0);
+drop index if exists public.inventory_product_branch_uq;
+create unique index if not exists inventory_product_branch_batch_uq
+  on public.inventory_records (product, lower(branch), lower(batch_number))
+  where batch_number is not null;
+create unique index if not exists inventory_product_branch_legacy_uq
+  on public.inventory_records (product, lower(branch))
+  where batch_number is null;
 
 -- ---------- 3. Tank assets ----------
 create table if not exists public.tanks (
@@ -192,7 +202,7 @@ insert into public.role_permissions (role, feature, allowed)
 select r.role, f.feature,
   case
     when r.role = 'owner' then true
-    when r.role = 'branch_manager' then f.feature <> 'user_management'
+    when r.role = 'branch_manager' then f.feature not in ('user_management', 'tank_tracking')
     else f.feature in ('tank_tracking', 'trip_accountability', 'ims_sync')
   end
 from (values ('owner'), ('branch_manager'), ('inventory_checker')) as r(role)

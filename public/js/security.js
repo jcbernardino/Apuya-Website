@@ -81,7 +81,7 @@
     const grid = document.getElementById("roleGrid");
     grid.replaceChildren();
 
-    Data.ROLES.forEach((role) => {
+    Data.ROLES.filter((role) => role !== "owner").forEach((role) => {
       const meta = ROLE_META[role];
       const card = el("section", "role-card");
       card.setAttribute("aria-label", meta.name + " permissions");
@@ -323,12 +323,62 @@
     return c;
   }
 
+  function logCategory(entry) {
+    const text = String(entry.action || "").toLowerCase();
+    if (/sign(?:ed)?\s*(?:in|out)|login|log out|password|suspend/.test(text)) return "auth";
+    if (/permission|role|user|account|access/.test(text)) return "access";
+    if (/inventory|stock|tank|batch/.test(text)) return "inventory";
+    if (/trip|deliver|rider|empt(?:y|ies)/.test(text)) return "delivery";
+    if (/ims|sync|validat|transaction|discrepanc/.test(text)) return "ims";
+    if (/report|export|generat/.test(text)) return "reports";
+    return "other";
+  }
+
+  function applyLogFilters() {
+    const query = (document.getElementById("logSearch").value || "").trim().toLowerCase();
+    const category = document.getElementById("logCategoryFilter").value;
+    const result = document.getElementById("logResultFilter").value;
+    const range = document.getElementById("logDateFilter").value;
+    const now = new Date();
+    let start = null;
+    if (range === "today") {
+      start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    } else if (range === "7d" || range === "30d") {
+      const days = range === "7d" ? 7 : 30;
+      const firstDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      firstDay.setDate(firstDay.getDate() - days + 1);
+      start = firstDay.getTime();
+    }
+
+    const rows = Array.from(document.querySelectorAll("#logBody tr[data-log-entry]"));
+    let visible = 0;
+    rows.forEach((row) => {
+      const matches =
+        (!query || row.dataset.searchText.includes(query)) &&
+        (category === "all" || row.dataset.category === category) &&
+        (result === "all" || row.dataset.result === result) &&
+        (start == null || Number(row.dataset.timestamp) >= start);
+      row.hidden = !matches;
+      if (matches) visible += 1;
+    });
+
+    const empty = document.getElementById("logEmpty");
+    empty.textContent = log.length ? "No activity logs match these filters." : "No activity recorded yet.";
+    empty.hidden = !log.length || visible > 0;
+    document.getElementById("logFilterCount").textContent =
+      "Showing " + visible + " of " + log.length + " loaded entries (latest 100)";
+  }
+
   function renderLog() {
     const body = document.getElementById("logBody");
     body.replaceChildren();
     log.forEach((e) => {
       const tr = el("tr");
-      tr.setAttribute("data-filter-item", "");
+      tr.dataset.logEntry = "true";
+      tr.dataset.category = logCategory(e);
+      tr.dataset.result = e.result || "ok";
+      tr.dataset.timestamp = String(e.at || 0);
+      tr.dataset.searchText = [e.user, e.action, e.ip, fmtTime(e.at)].join(" ").toLowerCase();
       tr.append(el("td", "log-time", fmtTime(e.at)), el("td", null, e.user), actionCell(e), el("td", null, e.ip || "--"));
       body.appendChild(tr);
     });
@@ -339,6 +389,7 @@
       tr.appendChild(c);
       body.appendChild(tr);
     }
+    applyLogFilters();
   }
 
   async function refreshLog() {
@@ -353,6 +404,17 @@
   /* ---------------- boot ---------------- */
   document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("addUserBtn").addEventListener("click", addUser);
+    ["logSearch", "logCategoryFilter", "logResultFilter", "logDateFilter"].forEach((id) => {
+      const control = document.getElementById(id);
+      control.addEventListener(control.tagName === "INPUT" ? "input" : "change", applyLogFilters);
+    });
+    document.getElementById("logFilterReset").addEventListener("click", () => {
+      document.getElementById("logSearch").value = "";
+      document.getElementById("logCategoryFilter").value = "all";
+      document.getElementById("logResultFilter").value = "all";
+      document.getElementById("logDateFilter").value = "all";
+      applyLogFilters();
+    });
 
     await Data.ready; // signed-in + role check (redirects people without User Management)
     await Promise.all([refreshPerms(), refreshUsers(), refreshLog()]);

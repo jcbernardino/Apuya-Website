@@ -60,6 +60,8 @@ window.Data = (function () {
         beginning: r.beginning,
         additional: r.additional,
         remaining: r.remaining,
+        batchNumber: r.batch_number || "",
+        physicalCount: r.physical_count == null ? null : r.physical_count,
         safety: r.safety_level,
       }),
       toRow: (o) => ({
@@ -69,6 +71,8 @@ window.Data = (function () {
         beginning: o.beginning,
         additional: o.additional,
         remaining: o.remaining,
+        batch_number: o.batchNumber || null,
+        physical_count: o.physicalCount == null ? null : o.physicalCount,
         safety_level: o.safety,
       }),
       local: { key: "apuya.dss.inventory.records.v2", insertAtEnd: true },
@@ -338,7 +342,7 @@ window.Data = (function () {
 
   function defaultPermission(role, feature) {
     if (role === "owner") return true;
-    if (role === "branch_manager") return feature !== "user_management";
+    if (role === "branch_manager") return !["user_management", "tank_tracking"].includes(feature);
     if (role === "inventory_checker") {
       return [
         "ims_sync",
