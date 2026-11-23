@@ -4,6 +4,12 @@
    ========================================================= */
 
 .ims-page { min-width: 0; }
+.ims-branch-filter { display:flex;align-items:center;gap:7px;color:#6e8985;font-size:10px; }
+.ims-branch-filter select {
+  min-width:150px;height:38px;padding:0 30px 0 11px;border:1px solid #b8dedb;border-radius:6px;
+  background:#fff;color:#276b66;font:inherit;font-weight:600;
+}
+.ims-branch-filter select:focus-visible { outline:2px solid #0caaa0;outline-offset:2px; }
 .ims-mode-note {
   margin: 0 0 8px;
   padding: 7px 10px;
@@ -181,6 +187,8 @@
   .ims-sync-layout { grid-template-columns:minmax(0,1.6fr) minmax(230px,.8fr); }
 }
 @media (max-width:760px) {
+  .ims-branch-filter { flex:1;min-width:min(100%,170px); }
+  .ims-branch-filter select { flex:1;min-width:0; }
   .ims-sync-table-card { height:auto; }
   .ims-sync-side-card { height:auto;min-height:280px; }
   .ims-sync-table-card .table-wrap { max-height:280px; }
@@ -196,6 +204,7 @@
   .ims-status-filter select { flex:1; }
 }
 @media (max-width:520px) {
+  .ims-branch-filter { width:100%;justify-content:space-between; }
   .ims-sync-side-card { min-height:270px; }
   .ims-connection-copy { align-items:flex-start; }
   .ims-connection-actions { align-items:flex-start;flex-direction:column; }
@@ -209,3 +218,20 @@
   box-shadow:0 8px 24px rgba(0,55,51,.2);font-size:11px;
 }
 .ims-local-toast[hidden] { display:none!important; }
+
+.ims-live-card { overflow:hidden; }
+.ims-live-card .table-wrap { max-height:440px;overflow:auto;scrollbar-width:thin;scrollbar-color:#148e87 #e9f5f3; }
+.ims-live-table { width:100%;min-width:620px;table-layout:fixed; }
+.ims-live-table th:nth-child(1) { width:19%; }
+.ims-live-table th:nth-child(2) { width:45%; }
+.ims-live-table th:nth-child(3) { width:18%; }
+.ims-live-table th:nth-child(4) { width:18%; }
+.ims-live-detail { display:block;margin-top:4px;color:#6c8985;font-size:10px;font-weight:400; }
+.ims-live-footnote { margin:0;padding:10px 14px;border-top:1px solid #eaf1f0;color:#708c88;font-size:10px;line-height:1.5; }
+.ims-connection-pill.is-connected { background:#e2f7ed;color:#17794e; }
+
+@media (max-width:760px) {
+  .ims-live-card .table-wrap { max-height:360px; }
+  .ims-live-table { min-width:560px; }
+  .ims-live-footnote { padding:9px 10px; }
+}

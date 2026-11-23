@@ -1,0 +1,2 @@
+[functions.ims-sync-ingest]
+verify_jwt = false

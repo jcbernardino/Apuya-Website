@@ -1,211 +1,74 @@
-# iMOBILE APUYA — Temporary IMS API Contract
+# iMobileApuya IMS ↔ DSS live bridge
 
-## Purpose
+## System boundary
 
-This contract describes the Supabase API surface used by the temporary web IMS. It can be used as the starting agreement when the other group begins connecting its mobile application.
+IMS and DSS have separate Supabase projects and separate Auth users. This bridge sends a read-only copy of IMS operational records to DSS; it does not merge user accounts or write DSS decisions back into IMS.
 
-## Base URL and authentication
+The bridge is branch-based. It does not add a province field or province selector.
 
-Base URL:
+## Records shared by the bridge
 
-```text
-https://YOUR_PROJECT_REF.supabase.co/rest/v1
-```
+The source tables that currently exist in iMobileApuya are:
 
-Requests must include:
+| IMS table | DSS mirror | Meaning |
+| --- | --- | --- |
+| `inventory_entries` | `ims_live_records` (`source_table = inventory_entries`) | Product stock counts and movements |
+| `tank_transactions` | `ims_live_records` (`source_table = tank_transactions`) | Aggregate tank releases and returns, including trip and rider fields |
+| `daily_reports` | `ims_live_records` (`source_table = daily_reports`) | Submitted branch inventory and tank summaries |
 
-```http
-apikey: YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY
-Authorization: Bearer USER_ACCESS_TOKEN
-Content-Type: application/json
-```
+The source database does not currently store sale-level transaction records or a product catalogue keyed to the DSS cylinder-size IDs. Therefore, the bridge does not fabricate sales, monetary totals, product IDs, or province data. The existing CSV import, DSS reference comparison, discrepancy review, and export remain the sale-level validation path.
 
-Use the signed-in user's Supabase access token. Never embed the service-role key in a mobile app, browser, repository, or shared file. Row Level Security (RLS) enforces the signed-in user's role and branch access.
+The mirror is keyed by `(source_table, source_record_id)`. Event timestamps prevent a delayed retry from replacing a newer row. Deletes are represented as soft-delete events in DSS. Existing IMS rows are queued once when the source migration is installed; later insert, update, and delete events enter the same outbox.
 
-## Read endpoints
+## Event flow
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/ims_branches?select=*` | Active branches and warehouse locations |
-| GET | `/ims_products?select=*` | LPG and accessory catalogue |
-| GET | `/ims_inventory_balances?select=*` | Full, empty, and defective balances |
-| GET | `/ims_stock_movements?select=*` | Append-only stock movement ledger |
-| GET | `/ims_sales?select=*` | Sales transactions |
-| GET | `/ims_stock_transfers?select=*` | Completed location transfers |
-| GET | `/ims_stock_requests?select=*` | Branch stock requests |
-| GET | `/ims_daily_reports?select=*` | Branch daily reports |
-| GET | `/ims_physical_counts?select=*` | Physical count snapshots and variances |
-| GET | `/tanks?select=*` | Individual tank assets shared with DSS |
-| GET | `/ims_tank_movements?select=*` | Individual tank movement history |
+1. IMS triggers write a minimized row snapshot to `public.ims_sync_outbox`.
+2. `pg_net` posts events to the DSS `ims-sync-ingest` Edge Function. A `pg_cron` job retries outstanding outbox rows.
+3. The DSS function validates the shared secret and source table, applies an idempotent update through `public.apply_ims_live_event`, and records the event in `ims_sync_runs`.
+4. The DSS function acknowledges the event through the IMS `ims-sync-ack` Edge Function. If acknowledgement fails, IMS safely retries and DSS de-duplicates the event.
+5. The DSS page reads `ims_live_records` through the signed-in user's session and subscribes to Supabase Realtime. Row-level security limits branch users to their assigned branch; the owner can see all permitted branches.
 
-Supabase PostgREST supports filters such as `branch_id=eq.<uuid>`, `created_at=gte.<timestamp>`, and ordering/limits. The caller should request only fields needed by the screen.
+The source auth IDs are removed from mirrored snapshots. Secrets and service keys never belong in browser JavaScript, CSV templates, or source control.
 
-## Transactional RPC endpoints
+## API endpoints
 
-Send a `POST` request to `/rpc/<function_name>` with a JSON body matching the parameters below.
+Both functions accept `POST` JSON and check `x-ims-bridge-secret`. Gateway JWT verification is disabled only because database-to-function calls do not have a user's JWT; the function itself rejects requests without the private shared secret.
 
-### Record a stock movement
+### IMS → DSS ingest
 
-`POST /rpc/ims_apply_stock_movement`
+`POST https://afvqcecvjtctszihvbwe.supabase.co/functions/v1/ims-sync-ingest`
 
 ```json
 {
-  "p_branch_id": "BRANCH_UUID",
-  "p_product_id": "PRODUCT_UUID",
-  "p_movement_type": "stock_in",
-  "p_quantity": 20,
-  "p_reference_no": "PO-001",
-  "p_notes": "Received at warehouse"
+  "event_id": "OUTBOX_EVENT_UUID",
+  "operation": "INSERT",
+  "table_name": "inventory_entries",
+  "source_record_id": "IMS_ROW_UUID",
+  "branch": "Daet",
+  "source_event_at": "2026-11-23T08:15:00Z",
+  "record": { "id": "IMS_ROW_UUID", "branch_name": "Daet", "product": "T-PHNX" }
 }
 ```
 
-Allowed movement types: `stock_in`, `stock_out`, `empty_in`, `empty_out`, `defective_in`, `defective_out`, `refill`.
+Allowed `table_name` values are `inventory_entries`, `tank_transactions`, and `daily_reports`; allowed operations are `INSERT`, `UPDATE`, and `DELETE`.
 
-### Record a sale
+### DSS → IMS acknowledgement
 
-`POST /rpc/ims_record_sale`
+`POST https://gpwawyibgewysztdrnst.supabase.co/functions/v1/ims-sync-ack`
 
 ```json
-{
-  "p_branch_id": "BRANCH_UUID",
-  "p_product_id": "PRODUCT_UUID",
-  "p_quantity": 2,
-  "p_unit_price": 1200.00,
-  "p_payment_status": "Paid",
-  "p_customer_name": "Walk-in Customer"
-}
+{ "event_id": "OUTBOX_EVENT_UUID" }
 ```
 
-A successful sale atomically checks and deducts full stock, creates the sale, writes the movement ledger, and creates a pending record in the DSS IMS Integration & Validation module.
+## Install and secure
 
-### Create a branch stock request
+Read `IMS-DSS-LIVE-INTEGRATION.md` for the ordered deployment checklist. Run the DSS mirror migration only after the DSS base schema and existing IMS CSV integration tables exist. Run the IMS outbox migration only after the iMobileApuya runtime migration.
 
-`POST /rpc/ims_create_stock_request`
+The IMS project stores the DSS ingest URL and shared bridge secret in Supabase Vault. The DSS project stores the same secret and the IMS acknowledgement URL in Edge Function secrets. Keep a long random secret, use the same value in both projects, and rotate both sides together.
 
-```json
-{
-  "p_branch_id": "BRANCH_UUID",
-  "p_product_id": "PRODUCT_UUID",
-  "p_quantity": 12,
-  "p_notes": "Replenishment request"
-}
-```
+## Access controls
 
-### Review a stock request and create its transfer draft
-
-`POST /rpc/ims_review_stock_request`
-
-```json
-{
-  "p_request_id": "REQUEST_UUID",
-  "p_status": "Approved",
-  "p_remarks": "Approved for dispatch"
-}
-```
-
-Allowed review statuses: `Approved`, `Rejected`.
-
-`POST /rpc/ims_fulfill_stock_request`
-
-```json
-{
-  "p_request_id": "REQUEST_UUID"
-}
-```
-
-Creating a transfer from an approved request creates a `DRAFT` transfer from the active `Warehouse` location. It does not change stock yet. The transfer must pass through `PREPARED`, `RELEASED`, `IN_TRANSIT`, and `RECEIVED`. Inventory changes only when receipt is confirmed.
-
-### Create a direct stock-transfer draft
-
-`POST /rpc/ims_transfer_full_stock`
-
-```json
-{
-  "p_from_branch_id": "WAREHOUSE_UUID",
-  "p_to_branch_id": "BRANCH_UUID",
-  "p_product_id": "PRODUCT_UUID",
-  "p_quantity": 12,
-  "p_notes": "Approved stock transfer"
-}
-```
-
-### Advance a stock transfer
-
-`POST /rpc/ims_advance_stock_transfer`
-
-```json
-{
-  "p_transfer_id": "TRANSFER_UUID",
-  "p_next_status": "PREPARED"
-}
-```
-
-Allowed transitions: `DRAFT` → `PREPARED` → `RELEASED` → `IN_TRANSIT` → `RECEIVED`. A transfer may be cancelled before receipt. Inventory balances are updated only at `RECEIVED`.
-
-### Record a physical count
-
-`POST /rpc/ims_record_physical_count`
-
-```json
-{
-  "p_branch_id": "BRANCH_UUID",
-  "p_product_id": "PRODUCT_UUID",
-  "p_actual_full": 48,
-  "p_actual_empty": 11,
-  "p_actual_defective": 1,
-  "p_notes": "Physical verification"
-}
-```
-
-This stores system-versus-actual values and variances. It does not automatically adjust inventory.
-
-### Record a tank movement
-
-`POST /rpc/ims_move_tank`
-
-```json
-{
-  "p_tank_id": "TK-0100",
-  "p_to_location": "Daet",
-  "p_to_status": "empty",
-  "p_movement_type": "Customer Delivery",
-  "p_reference_no": "TRIP-001",
-  "p_notes": "Returned empty"
-}
-```
-
-### Review a daily report
-
-`POST /rpc/ims_review_daily_report`
-
-```json
-{
-  "p_report_id": "REPORT_UUID",
-  "p_status": "Validated",
-  "p_remarks": "Figures checked"
-}
-```
-
-Allowed statuses: `Validated`, `Flagged`.
-
-## Role rules
-
-- Owner: all locations and management functions.
-- Branch Manager: assigned branch only; view stock, record sales, submit daily reports, and request stock.
-- Inventory Checker: all locations; record stock movements and physical counts, track tank movement, review reports/requests, and advance approved transfers through receipt.
-
-The database functions perform server-side role and branch checks. Hiding a button in the UI is not the security boundary.
-
-## Integration contract to confirm with the mobile group
-
-Before connecting their mobile application, both teams must agree on:
-
-1. The same Supabase project or a documented server-side adapter between their MySQL database and this Supabase project.
-2. Authentication method and how user access tokens are obtained and refreshed.
-3. Canonical branch IDs and exact branch names.
-4. Canonical product IDs/SKUs and unit conventions.
-5. Transaction IDs and idempotency behavior to prevent duplicate sales.
-6. Whether the mobile app writes directly to these RPC functions or sends data to a trusted server-side integration service.
-7. Retry rules and conflict handling when a device is offline.
-
-This temporary implementation is online-only. Offline queueing and automatic conflict-safe synchronization must be designed and tested separately before the mobile app uses it in production.
+- DSS clients receive `SELECT` access only; only the server-side function can write the mirror.
+- DSS row-level security requires the existing `ims_sync` permission and checks `profiles.branch` for non-owners.
+- IMS clients cannot read or update the outbox. The database trigger and acknowledgement function operate server-side.
+- The sync is one-way. DSS edits, validation state, users, and analytics do not update IMS source records.

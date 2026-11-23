@@ -1,18 +1,20 @@
 APUYA DSS — INTEGRATED WEBSITE + iMOBILE APUYA TEMPORARY WEB IMS
 ==================================================================
 
-This package includes the existing APUYA DSS website, the IMS Integration &
-Validation page, and a temporary Supabase-backed iMOBILE APUYA web IMS.
+This package includes the APUYA DSS website and its IMS Integration &
+Validation page. iMobileApuya IMS and DSS use separate Supabase projects.
 
-For the new IMS setup, SQL migration order, roles, demo workflow, API contract,
-security notes, and limitations, read:
+For the implemented live bridge, deployment order, role scoping, API contract,
+and limitations, read:
 
-  README-IMS-SETUP.md
+  docs/IMS-DSS-LIVE-INTEGRATION.md
   docs/IMS-API-CONTRACT.md
 
-The temporary IMS is integrated into the existing DSS navigation and uses the
-same Supabase project. It mirrors LPG size totals into the existing DSS inventory
-monitor and sends sales to the existing IMS Integration & Validation monitor.
+The bridge sends branch inventory entries, aggregate tank movements, and daily
+reports from IMS into a read-only DSS mirror and updates that view through
+Realtime. CSV transaction validation remains available for sale-level records;
+the current IMS schema does not contain an individual sales ledger. No province
+field or selector is added. User accounts remain separate between the projects.
 
 IMPORTANT SECURITY NOTE
 -----------------------

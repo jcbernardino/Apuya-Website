@@ -336,6 +336,11 @@ document.addEventListener("DOMContentLoaded", () => {
       return true;
     }
 
+    // Local file pages use normal navigation because Chromium blocks same-folder iframe inspection.
+    if (window.location.protocol === "file:") {
+      window.location.assign(targetUrl.href);
+      return true;
+    }
     if (navigationPending) return false;
     navigationPending = true;
 
@@ -650,33 +655,218 @@ document.addEventListener("DOMContentLoaded", () => {
       if (document.querySelector(".ims-page")) {
         window.dispatchEvent(new CustomEvent("apuya:ims-refresh"));
       } else {
-        Portal.toast("Data refreshed. Sample data is shown until IMS is connected.");
+        Portal.toast("Dashboard view refreshed. Check IMS Integration & Validation for incoming IMS records.");
       }
     });
   }
 
-  // Copy link to the current page.
+  // The header chain icon opens the live IMS connection panel.
   const linkBtn = document.getElementById("linkBtn");
   if (linkBtn) {
-    linkBtn.addEventListener("click", async () => {
-      const url = window.location.href.split("#")[0];
+    const modal = document.createElement("div");
+    modal.className = "ims-connect-overlay";
+    modal.id = "apuyaImsConnectModal";
+    modal.hidden = true;
+    modal.innerHTML = `
+      <section class="ims-connect-dialog" role="dialog" aria-modal="true" aria-labelledby="imsConnectTitle">
+        <header class="ims-connect-header">
+          <h2 id="imsConnectTitle">IMS Sync</h2>
+          <button type="button" class="ims-connect-collapse" aria-label="Collapse IMS Sync panel" aria-expanded="true"><svg class="icon"><use href="#icon-chevron-down"></use></svg></button>
+        </header>
+        <div class="ims-connect-body" id="imsConnectContent">
+          <p class="ims-connect-eyebrow">Available System</p>
+          <button type="button" class="ims-connect-system-row" id="imsConnectRefresh" aria-label="Connect to iMobile Apuya - IMS">
+            <span class="ims-connect-system-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><line x1="10" y1="5.5" x2="14" y2="5.5" stroke="currentColor" stroke-width="1.5"></line><circle cx="12" cy="18.5" r=".8" fill="currentColor"></circle></svg></span>
+            <span class="ims-connect-system-copy"><strong>iMobile Apuya - IMS</strong></span>
+            <span class="ims-connect-status is-waiting" id="imsConnectStatus" aria-live="polite">Tap to connect</span>
+          </button>
+          <p class="ims-connect-detail" id="imsConnectDetail" aria-live="polite">Select iMobile Apuya - IMS to verify the live connection.</p>
+        </div>
+      </section>`;
+    document.body.appendChild(modal);
+
+    function positionConnectionPanel() {
+      if (modal.hidden) return;
+      const dialog = modal.querySelector(".ims-connect-dialog");
+      const anchor = linkBtn.getBoundingClientRect();
+      const panelWidth = dialog.offsetWidth;
+      const panelHeight = dialog.offsetHeight;
+      const edge = 12;
+      const left = Math.max(edge, Math.min(window.innerWidth - panelWidth - edge, anchor.right - panelWidth));
+      const top = Math.max(edge, Math.min(window.innerHeight - panelHeight - edge, anchor.bottom + 12));
+      modal.style.setProperty("--ims-connect-left", `${left}px`);
+      modal.style.setProperty("--ims-connect-top", `${top}px`);
+    }
+
+    window.addEventListener("resize", positionConnectionPanel, { passive: true });
+    window.addEventListener("scroll", positionConnectionPanel, { capture: true, passive: true });
+
+    const status = modal.querySelector("#imsConnectStatus");
+    const detail = modal.querySelector("#imsConnectDetail");
+    const systemButton = modal.querySelector("#imsConnectRefresh");
+    const connectionKey = "apuya.ims-link-verified-at";
+    let realtimeChannel = null;
+    let statusKind = "waiting";
+    let connecting = false;
+    let toastTimer = null;
+    const successToast = document.createElement("div");
+    successToast.className = "ims-connect-success-toast";
+    successToast.hidden = true;
+    successToast.setAttribute("role", "status");
+    successToast.setAttribute("aria-live", "polite");
+    successToast.innerHTML = '<span aria-hidden="true">✓</span><span id="imsConnectToastMessage"></span>';
+    document.body.appendChild(successToast);
+    const toastMessage = successToast.querySelector("#imsConnectToastMessage");
+
+    function hasRecentVerification() {
       try {
-        await navigator.clipboard.writeText(url);
-        Portal.toast("Link copied to clipboard.");
-      } catch (err) {
-        // Clipboard API needs https/localhost; fall back to a temporary input.
-        const tmp = document.createElement("input");
-        tmp.value = url;
-        document.body.appendChild(tmp);
-        tmp.select();
-        try {
-          document.execCommand("copy");
-          Portal.toast("Link copied to clipboard.");
-        } catch (e2) {
-          Portal.toast("Couldn't copy the link. Copy it from the address bar instead.");
-        }
-        tmp.remove();
+        const timestamp = Number(window.sessionStorage.getItem(connectionKey));
+        return Number.isFinite(timestamp) && Date.now() - timestamp < 60 * 60 * 1000;
+      } catch (error) {
+        return false;
       }
+    }
+
+    function rememberVerification(verified) {
+      try {
+        if (verified) window.sessionStorage.setItem(connectionKey, String(Date.now()));
+        else window.sessionStorage.removeItem(connectionKey);
+      } catch (error) {
+        // The live connection check still works if storage is unavailable.
+      }
+    }
+
+    function showSuccessToast(message) {
+      toastMessage.textContent = message;
+      successToast.hidden = false;
+      successToast.classList.remove("is-visible");
+      successToast.getBoundingClientRect();
+      successToast.classList.add("is-visible");
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => {
+        successToast.classList.remove("is-visible");
+        window.setTimeout(() => { successToast.hidden = true; }, 220);
+      }, 3000);
+    }
+
+    function subscribeToImsUpdates() {
+      const client = window.Data?.client;
+      if (!client?.channel || realtimeChannel) return;
+      realtimeChannel = client.channel("ims-header-status")
+        .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records" }, () => {
+          if (!modal.hidden) void refreshConnection();
+        })
+        .subscribe();
+    }
+
+    const closeModal = () => {
+      modal.hidden = true;
+      if (realtimeChannel && window.Data?.client) {
+        window.Data.client.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+      }
+    };
+    const setConnection = (kind, label, message) => {
+      statusKind = kind;
+      status.className = `ims-connect-status is-${kind}`;
+      status.textContent = label;
+      detail.textContent = message;
+    };
+
+    async function refreshConnection() {
+      setConnection("checking", "Checking", "Checking for a recent IMS update…");
+      const dataApi = window.Data;
+      if (!dataApi || dataApi.mode !== "supabase" || !dataApi.client) {
+        setConnection("offline", "Unavailable", "The live IMS connection could not be reached. Check your internet and try again.");
+        return false;
+      }
+      try {
+        await (dataApi.ready || Promise.resolve());
+        const client = dataApi.client;
+        const [mirrorResult, runResult] = await Promise.allSettled([
+          client.from("ims_live_records").select("source_table,source_event_at,received_at")
+            .eq("is_deleted", false).order("source_event_at", { ascending: false }).limit(1),
+          client.from("ims_sync_runs").select("source_name,source_type,started_at")
+            .eq("source_type", "API").order("started_at", { ascending: false }).limit(1)
+        ]);
+        const fulfilled = [mirrorResult, runResult].filter((result) => result.status === "fulfilled");
+        const queryFailed = [mirrorResult, runResult].some(
+          (result) => result.status === "rejected" || result.value.error
+        );
+        const mirrorRows = mirrorResult.status === "fulfilled" && !mirrorResult.value.error ? mirrorResult.value.data || [] : [];
+        const runRows = runResult.status === "fulfilled" && !runResult.value.error ? runResult.value.data || [] : [];
+        const latestMirror = mirrorRows[0];
+        const latestRun = runRows[0];
+        if (latestMirror || latestRun) {
+          const stamp = latestMirror?.source_event_at || latestRun?.started_at;
+          const sourceTableNames = {
+            inventory_entries: "Inventory entry",
+            tank_transactions: "Tank movement",
+            daily_reports: "Daily report"
+          };
+          const source = sourceTableNames[latestMirror?.source_table] || "IMS update";
+          const when = stamp ? new Date(stamp).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" }) : "recently";
+          setConnection("connected", "Connected", `Last verified update: ${source} · ${when}.`);
+          return true;
+        } else if (!queryFailed && fulfilled.length === 2) {
+          setConnection("waiting", "Feed ready", "The secure connection is ready and waiting for the first IMS update.");
+        } else {
+          setConnection("offline", "Unavailable", "Could not reach IMS. Check your internet and try connecting again.");
+        }
+        return false;
+      } catch (error) {
+        console.warn("[APUYA] IMS connection status check failed:", error);
+        setConnection("offline", "Unavailable", "Could not verify the connection. Check your internet connection and try again.");
+        return false;
+      }
+    }
+
+    async function connectToIms() {
+      if (connecting) return;
+      connecting = true;
+      const alreadyVerified = statusKind === "connected";
+      systemButton.disabled = true;
+      systemButton.setAttribute("aria-label", "Connecting to iMobile Apuya - IMS");
+      setConnection("checking", "Connecting…", "Verifying the live IMS connection…");
+      const connected = await refreshConnection();
+      if (connected) {
+        rememberVerification(true);
+        subscribeToImsUpdates();
+        showSuccessToast(alreadyVerified ? "IMS connection verified." : "Successfully linked to IMS.");
+      } else {
+        rememberVerification(false);
+      }
+      systemButton.disabled = false;
+      systemButton.setAttribute("aria-label", connected ? "Refresh IMS connection status" : "Retry IMS connection");
+      connecting = false;
+    }
+
+    modal.querySelector(".ims-connect-collapse").addEventListener("click", (event) => {
+      const button = event.currentTarget;
+      const expanded = button.getAttribute("aria-expanded") === "true";
+      button.setAttribute("aria-expanded", String(!expanded));
+      button.setAttribute("aria-label", expanded ? "Expand IMS Sync panel" : "Collapse IMS Sync panel");
+      modal.querySelector("#imsConnectContent").hidden = expanded;
+    });
+    modal.addEventListener("click", (event) => { if (event.target === modal) closeModal(); });
+    systemButton.addEventListener("click", connectToIms);
+    linkBtn.setAttribute("aria-label", "Open IMS connection status");
+    linkBtn.removeAttribute("title");
+    linkBtn.addEventListener("click", () => {
+      modal.hidden = false;
+      positionConnectionPanel();
+      if (hasRecentVerification()) {
+        void refreshConnection().then((connected) => {
+          if (connected) subscribeToImsUpdates();
+          else rememberVerification(false);
+        });
+      } else {
+        setConnection("waiting", "Tap to connect", "Select iMobile Apuya - IMS to verify the live connection.");
+      }
+      modal.querySelector(".ims-connect-collapse").focus();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !modal.hidden) closeModal();
     });
   }
 
@@ -909,7 +1099,7 @@ document.addEventListener("DOMContentLoaded", () => {
         sync();
 
         close(true);
-        Portal.toast("Date range set to " + rangeText(start, finish, true) + ". Sample data is shown until IMS is connected.");
+        Portal.toast("Date range set to " + rangeText(start, finish, true) + ".");
         document.dispatchEvent(new CustomEvent("daterange:change", { detail: { start, end: finish } }));
       });
 
@@ -929,7 +1119,7 @@ document.addEventListener("DOMContentLoaded", () => {
       lastValue = dateRange.value;
       if (dateRange.value && dateRange.value !== "custom-applied") {
         Portal.toast(
-          "Date range set to " + dateRange.options[dateRange.selectedIndex].text + ". Sample data is shown until IMS is connected."
+          "Date range set to " + dateRange.options[dateRange.selectedIndex].text + "."
         );
       }
     });

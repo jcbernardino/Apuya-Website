@@ -27,9 +27,17 @@
   const state = {
     runs: [],
     records: [],
+    liveRows: [],
     referenceRows: [],
     remote: false,
+    liveConnected: false,
+    realtimeChannel: null,
     remoteUnavailable: false,
+    moduleReadError: null,
+    liveFeedAvailable: false,
+    liveFeedError: null,
+    lastCheckedAt: null,
+    customDateBounds: null,
     loading: false,
     user: null,
     branch: "",
@@ -162,14 +170,70 @@
   }
 
   async function loadRemote() {
-    const [runs, records] = await Promise.all([
+    const [runsResult, recordsResult] = await Promise.allSettled([
       supabaseRequest("ims_sync_runs", { query: "?select=*&order=started_at.desc&limit=50" }),
       supabaseRequest("ims_transaction_records", { query: "?select=*&order=transaction_date.desc&limit=1000" })
     ]);
-    state.runs = Array.isArray(runs) ? runs : [];
-    state.records = Array.isArray(records) ? records : [];
+    state.runs = runsResult.status === "fulfilled" && Array.isArray(runsResult.value) ? runsResult.value : [];
+    state.records = recordsResult.status === "fulfilled" && Array.isArray(recordsResult.value) ? recordsResult.value : [];
+    state.moduleReadError = [runsResult, recordsResult].find((result) => result.status === "rejected")?.reason || null;
     state.remote = true;
     state.remoteUnavailable = false;
+  }
+
+  async function loadLiveRecords() {
+    const client = window.Data?.client;
+    if (window.Data?.mode !== "supabase" || !client) {
+      state.liveRows = [];
+      state.liveConnected = false;
+      state.liveFeedAvailable = false;
+      state.liveFeedError = null;
+      return;
+    }
+    const { data, error } = await client
+      .from("ims_live_records")
+      .select("source_table,source_record_id,branch,source_event_at,record_data,is_deleted")
+      .eq("is_deleted", false)
+      .order("source_event_at", { ascending: false })
+      .limit(300);
+    if (error) throw error;
+    state.liveRows = Array.isArray(data) ? data : [];
+    state.liveFeedAvailable = true;
+    state.liveFeedError = null;
+    state.lastCheckedAt = new Date().toISOString();
+    state.liveConnected = state.liveRows.length > 0 || state.runs.some((run) => String(run.source_type || "").toUpperCase() === "API");
+  }
+
+  function connectRealtime() {
+    const client = window.Data?.client;
+    if (window.Data?.mode !== "supabase" || !client || state.realtimeChannel) return;
+    state.realtimeChannel = client
+      .channel("dss-ims-live-feed")
+      .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records" }, () => {
+        Promise.all([loadRemote(), loadLiveRecords()]).then(render).catch((error) => {
+          state.liveFeedError = error;
+          state.liveConnected = false;
+          console.warn("[APUYA IMS] Live feed refresh failed:", error);
+          render();
+        });
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "ims_sync_runs" }, () => {
+        Promise.all([loadRemote(), loadLiveRecords()]).then(render).catch((error) => {
+          state.liveFeedError = error;
+          state.liveConnected = false;
+          console.warn("[APUYA IMS] Sync history refresh failed:", error);
+          render();
+        });
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          renderConnectionStatus();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          // A realtime subscription can be unavailable while the authenticated
+          // live-feed query still works. Keep connection state tied to that query.
+          renderConnectionStatus();
+        }
+      });
   }
 
   async function loadData() {
@@ -182,15 +246,23 @@
       : cachedReferences.filter((row) => String(row.branch || "").toLowerCase() === state.branch.toLowerCase());
 
     if (window.Data?.mode === "supabase") {
-      try {
-        await loadRemote();
-        return;
-      } catch (error) {
-        // Never downgrade an explicit authentication/permission failure to local data.
-        if (error.status === 401 || error.status === 403) throw error;
-        console.warn("[APUYA IMS] Supabase module tables are not ready; using local demo storage.", error);
-        state.remoteUnavailable = true;
+      // Online mode must never replace real empty/error results with seeded demo data.
+      // Read the API mirror separately so an older CSV module table cannot hide a live IMS feed.
+      state.remote = true;
+      const [moduleResult, liveResult] = await Promise.allSettled([loadRemote(), loadLiveRecords()]);
+      if (moduleResult.status === "rejected") {
+        state.moduleReadError = moduleResult.reason;
+        console.warn("[APUYA IMS] Optional CSV validation tables are unavailable:", moduleResult.reason);
       }
+      if (liveResult.status === "rejected") {
+        state.liveRows = [];
+        state.liveFeedAvailable = false;
+        state.liveFeedError = liveResult.reason;
+        state.liveConnected = false;
+        console.warn("[APUYA IMS] Live feed is not available:", liveResult.reason);
+      }
+      connectRealtime();
+      return;
     }
 
     const local = readLocal();
@@ -237,6 +309,8 @@
   function render() {
     const runs = [...state.runs].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
     const records = [...state.records].sort((a, b) => new Date(b.transaction_date) - new Date(a.transaction_date));
+    const apiRuns = runs.filter((run) => String(run.source_type || "").toUpperCase() === "API");
+    state.liveConnected = state.liveFeedAvailable && (state.liveRows.length > 0 || apiRuns.length > 0);
     const totalReceived = runs.reduce((sum, run) => sum + Number(run.records_received || 0), 0);
     const successfulRuns = runs.filter((run) => run.status === "success" || run.status === "warning").length;
     const rate = runs.length ? Math.round((successfulRuns / runs.length) * 100) : 0;
@@ -266,9 +340,15 @@
     $("imsDiscrepancyBadge").textContent = `${mismatches} Discrepancy${mismatches === 1 ? "" : "ies"}`;
 
     const mode = $("imsModeNote");
-    if (state.remote) {
+    if (window.Data?.mode === "supabase" && state.liveConnected) {
       mode.className = "ims-mode-note is-connected";
-      mode.textContent = "DSS storage is connected. The external IMS API is not configured; data exchange currently uses CSV import.";
+      mode.textContent = "Live IMS updates have reached this page. The records below come from the secure IMS feed.";
+    } else if (window.Data?.mode === "supabase" && state.liveFeedAvailable) {
+      mode.className = "ims-mode-note is-demo";
+      mode.textContent = "The live feed is reachable and is waiting for its first IMS update. No sample rows are being shown.";
+    } else if (window.Data?.mode === "supabase") {
+      mode.className = "ims-mode-note is-error";
+      mode.textContent = "The live IMS feed could not be reached. Use Sync Now to retry.";
     } else if (state.remoteUnavailable) {
       mode.className = "ims-mode-note is-demo";
       mode.textContent = "Module database tables are not installed yet. Demo data is stored in this browser until the SQL setup is completed.";
@@ -284,7 +364,7 @@
         <td>${esc(formatTime(run.started_at))}</td>
         <td>${Number(run.records_received || 0).toLocaleString("en-PH")}</td>
         <td><span class="ims-status ${esc(run.status)}">${esc(statusLabel(run.status))}</span></td>
-      </tr>`).join("") || `<tr><td colspan="5" class="ims-empty">No synchronization records yet. Import an IMS CSV to begin.</td></tr>`;
+      </tr>`).join("") || `<tr><td colspan="5" class="ims-empty">${state.liveFeedAvailable ? "No IMS sync events have arrived yet. New source updates will appear here automatically." : "No sync history is available. Select Sync Now to retry the live feed."}</td></tr>`;
 
     const filter = $("imsValidationFilter").value;
     const visibleRecords = records.filter((record) => !filter || record.validation_status === filter);
@@ -309,13 +389,124 @@
               : `<button class="ims-row-action" type="button" data-review="${esc(record.id)}">Review</button>`}
           </td>
         </tr>`;
-    }).join("") || `<tr><td colspan="8" class="ims-empty">No transaction records match this filter.</td></tr>`;
+    }).join("") || `<tr><td colspan="8" class="ims-empty">${window.Data?.mode === "supabase" ? "No sale-level validation rows yet. IMS sends inventory, tank movement, and daily report records; use Import CSV to validate sales." : "No transaction records match this filter."}</td></tr>`;
 
     $("imsNoValidation").hidden = visibleRecords.length > 0;
-    $("imsLastSyncStatus").textContent = latest ? statusLabel(latest.status) : "Awaiting first import";
-    $("imsConnectionState").textContent = "API not configured";
-    $("imsConnectionState").className = "ims-connection-pill is-pending";
-    $("imsRefreshStamp").textContent = latest ? `Updated ${formatTime(latest.started_at)}` : "No imported data";
+    $("imsLastSyncStatus").textContent = latest ? statusLabel(latest.status) : (state.liveFeedAvailable ? "Waiting for IMS" : "Unavailable");
+    $("imsConnectionState").textContent = state.liveConnected ? "IMS connected" : state.liveFeedAvailable ? "Waiting for IMS data" : "Connection unavailable";
+    $("imsConnectionState").className = `ims-connection-pill ${state.liveConnected ? "is-connected" : "is-pending"}`;
+    $("imsRefreshStamp").textContent = state.lastCheckedAt ? `Checked ${formatTime(state.lastCheckedAt)}` : latest ? `Updated ${formatTime(latest.started_at)}` : "No live check yet";
+    const modalPill = $("imsModalConnectionState");
+    const modalMessage = $("imsModalConnectionMessage");
+    if (modalPill) {
+      modalPill.textContent = state.liveConnected ? "IMS connected · live updates received" : state.liveFeedAvailable ? "Feed ready · waiting for IMS update" : "Live feed unavailable";
+      modalPill.className = `ims-connection-pill ${state.liveConnected ? "is-connected" : "is-pending"}`;
+    }
+    if (modalMessage) {
+      const latestApiRun = apiRuns[0];
+      modalMessage.textContent = latestApiRun
+        ? `Last verified IMS update: ${formatDate(latestApiRun.started_at)} at ${formatTime(latestApiRun.started_at)}. ${state.liveRows.length.toLocaleString("en-PH")} live record(s) are currently visible to your account.`
+        : state.liveFeedAvailable
+          ? "DSS can read the live feed, but no API sync event has arrived yet. Add or update a record in IMS, then use Sync Now to refresh this view."
+          : "The live feed could not be reached. Check your connection, then use Sync Now to retry.";
+    }
+    renderBranchFilter();
+    renderLiveRecords();
+    applyPageFilters();
+  }
+
+  function renderConnectionStatus() {
+    const pill = $("imsConnectionState");
+    if (!pill) return;
+    pill.textContent = state.liveConnected ? "IMS connected" : state.liveFeedAvailable ? "Waiting for IMS data" : "Connection unavailable";
+    pill.className = `ims-connection-pill ${state.liveConnected ? "is-connected" : "is-pending"}`;
+  }
+
+  function renderBranchFilter() {
+    const select = $("imsBranchFilter");
+    if (!select) return;
+    const selected = select.value;
+    const branches = new Set();
+    [...state.liveRows, ...state.runs, ...state.records].forEach((row) => {
+      const branch = String(row.branch || row.scope_branch || "").trim();
+      if (branch) branches.add(branch);
+    });
+    const sorted = [...branches].sort((a, b) => a.localeCompare(b));
+    select.innerHTML = `<option value="">All branches</option>${sorted.map((branch) => `<option value="${esc(branch)}">${esc(branch)}</option>`).join("")}`;
+    if (sorted.some((branch) => branch.toLowerCase() === selected.toLowerCase())) select.value = selected;
+  }
+
+  function dateRangeBounds() {
+    const value = $("dateRange")?.value || "";
+    if (value === "custom-applied") return state.customDateBounds;
+    if (!value) return null;
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    const start = new Date(end);
+    if (value === "today") start.setHours(0, 0, 0, 0);
+    else if (value === "7d") { start.setDate(start.getDate() - 6); start.setHours(0, 0, 0, 0); }
+    else if (value === "30d") { start.setDate(start.getDate() - 29); start.setHours(0, 0, 0, 0); }
+    else if (value === "month") { start.setDate(1); start.setHours(0, 0, 0, 0); }
+    else return null;
+    return { start, end };
+  }
+
+  function applyPageFilters() {
+    const query = String($("pageSearch")?.value || "").trim().toLowerCase();
+    const branch = String($("imsBranchFilter")?.value || "").toLowerCase();
+    const bounds = dateRangeBounds();
+    document.querySelectorAll("[data-filter-item]").forEach((row) => {
+      const rowBranch = String(row.dataset.branch || "").toLowerCase();
+      const rowDate = new Date(row.dataset.date || "");
+      const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
+      const matchesBranch = !branch || rowBranch === branch;
+      const matchesDate = !bounds || (Number.isFinite(rowDate.getTime()) && rowDate >= bounds.start && rowDate <= bounds.end);
+      row.hidden = !(matchesQuery && matchesBranch && matchesDate);
+    });
+    document.querySelectorAll("[data-filter-group]").forEach((group) => {
+      const rows = [...group.querySelectorAll("[data-filter-item]")];
+      const empty = group.querySelector(".empty-note");
+      if (empty && rows.length) empty.hidden = rows.some((row) => !row.hidden);
+    });
+  }
+
+  function liveRecordSummary(row) {
+    const record = row.record_data || {};
+    if (row.source_table === "inventory_entries") {
+      return {
+        label: `Inventory · ${record.product || "Product"}`,
+        detail: `Added ${Number(record.added_stock || 0)} · Sold ${Number(record.sold || 0)} · Actual ${Number(record.actual_count || 0)}`,
+        date: record.entry_date
+      };
+    }
+    if (row.source_table === "tank_transactions") {
+      return {
+        label: `Tank movement · ${record.product || "Product"}`,
+        detail: `${record.rider ? `Rider ${record.rider} · ` : ""}Released ${Number(record.empties_released || 0)} · Returned ${Number(record.empties_returned || 0)}`,
+        date: record.entry_date
+      };
+    }
+    return {
+      label: "Daily report",
+      detail: "Submitted inventory and tank summary",
+      date: record.report_date
+    };
+  }
+
+  function renderLiveRecords() {
+    const body = $("imsLiveRecordsBody");
+    if (!body) return;
+    body.innerHTML = state.liveRows.map((row) => {
+      const summary = liveRecordSummary(row);
+      return `<tr data-filter-item data-date="${esc(summary.date || row.source_event_at)}" data-branch="${esc(row.branch || "")}">
+        <td>${esc(row.branch || "—")}</td>
+        <td><strong>${esc(summary.label)}</strong><small class="ims-live-detail">${esc(summary.detail)}</small></td>
+        <td>${esc(formatDate(summary.date || row.source_event_at))}</td>
+        <td>${esc(formatTime(row.source_event_at))}</td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="4" class="ims-empty">${state.liveFeedAvailable ? "No live IMS records have arrived yet. New inventory, tank, and report updates will appear here automatically." : "The live IMS feed could not be reached. Use Sync Now to retry."}</td></tr>`;
+    const count = $("imsLiveRecordCount");
+    if (count) count.textContent = state.liveRows.length.toLocaleString("en-PH");
   }
 
   function parseCSV(text) {
@@ -642,8 +833,25 @@
   }
 
   async function refreshData() {
+    if (state.loading) return;
+    state.loading = true;
+    const syncButton = $("imsSyncNowBtn");
+    if (syncButton) {
+      syncButton.disabled = true;
+      syncButton.setAttribute("aria-busy", "true");
+    }
     try {
-      if (state.remote) await loadRemote();
+      if (window.Data?.mode === "supabase") {
+        const [moduleResult, liveResult] = await Promise.allSettled([loadRemote(), loadLiveRecords()]);
+        if (moduleResult.status === "rejected") state.moduleReadError = moduleResult.reason;
+        if (liveResult.status === "rejected") {
+          state.liveRows = [];
+          state.liveFeedAvailable = false;
+          state.liveFeedError = liveResult.reason;
+          state.liveConnected = false;
+        }
+        connectRealtime();
+      }
       else {
         const local = readLocal();
         state.runs = local.runs;
@@ -651,15 +859,32 @@
         state.referenceRows = local.referenceRows || [];
       }
       render();
-      showToast("IMS module records refreshed.");
+      if (window.Data?.mode !== "supabase") showToast("Offline demo records refreshed.");
+      else if (state.liveConnected) showToast(`${state.liveRows.length.toLocaleString("en-PH")} live IMS record(s) refreshed.`);
+      else if (state.liveFeedAvailable) showToast("Live feed is reachable and waiting for the next IMS update.");
+      else showToast("Could not reach the live feed. Check your connection and try again.", "error");
     } catch (error) {
-      showToast(error.message, "error");
+      console.warn("[APUYA IMS] Refresh could not complete:", error);
+      state.liveFeedAvailable = false;
+      state.liveFeedError = error;
+      state.liveConnected = false;
+      render();
+      showToast("Could not refresh live IMS data. Check your connection and try again.", "error");
+    } finally {
+      state.loading = false;
+      if (syncButton) {
+        syncButton.disabled = false;
+        syncButton.removeAttribute("aria-busy");
+      }
     }
   }
 
   function bindEvents() {
-    $("imsSyncNowBtn").addEventListener("click", () => $("imsCsvInput").click());
-    $("imsImportDssBtn").addEventListener("click", () => $("dssCsvInput").click());
+    $("imsSyncNowBtn").addEventListener("click", refreshData);
+    $("imsImportCsvBtn").addEventListener("click", () => $("imsCsvInput").click());
+    const chooseDssFile = () => $("dssCsvInput").click();
+    $("imsImportDssBtn").addEventListener("click", chooseDssFile);
+    $("imsImportDssHelpBtn").addEventListener("click", chooseDssFile);
     $("imsCsvInput").addEventListener("change", async (event) => {
       const file = event.target.files?.[0];
       event.target.value = "";
@@ -671,6 +896,19 @@
       try { await importReference(file); } catch (error) { showToast(error.message, "error"); }
     });
     $("imsValidationFilter").addEventListener("change", render);
+    $("imsBranchFilter").addEventListener("change", applyPageFilters);
+    $("pageSearch").addEventListener("input", applyPageFilters);
+    $("dateRange").addEventListener("change", applyPageFilters);
+    document.addEventListener("daterange:change", (event) => {
+      if (event.detail?.start && event.detail?.end) {
+        const start = new Date(event.detail.start);
+        const end = new Date(event.detail.end);
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+        state.customDateBounds = { start, end };
+      } else state.customDateBounds = null;
+      applyPageFilters();
+    });
     $("imsExportBtn").addEventListener("click", exportCSV);
     $("imsTransactionBody").addEventListener("click", async (event) => {
       const button = event.target.closest("[data-review]");
@@ -683,6 +921,7 @@
       $("imsConnectionModal").hidden = false;
     });
     $("imsModalClose").addEventListener("click", () => { $("imsConnectionModal").hidden = true; });
+    $("imsModalCloseBottom").addEventListener("click", () => { $("imsConnectionModal").hidden = true; });
     $("imsConnectionModal").addEventListener("click", (event) => {
       if (event.target === $("imsConnectionModal")) $("imsConnectionModal").hidden = true;
     });
@@ -694,6 +933,7 @@
     try {
       await (window.Data?.ready || Promise.resolve());
       await loadData();
+      if (window.Data?.mode === "supabase") connectRealtime();
       bindEvents();
       render();
     } catch (error) {

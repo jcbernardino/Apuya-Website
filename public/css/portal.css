@@ -2005,3 +2005,263 @@ svg.icon {
 .sidebar-toggle:active {
   background-color: rgba(255, 255, 255, 0.25);
 }
+
+/* Header IMS connection panel */
+.ims-connect-overlay {
+  position: fixed; inset: 0; z-index: 18000; display: grid; place-items: center;
+  padding: 18px; background: rgba(7, 35, 34, .48); backdrop-filter: blur(5px);
+}
+.ims-connect-overlay[hidden] { display: none !important; }
+.ims-connect-dialog {
+  width: min(470px, 100%); overflow: hidden; border: 1px solid #b8e3df; border-radius: 14px;
+  background: #fff; box-shadow: 0 24px 75px rgba(0, 47, 43, .28); color: var(--text);
+  animation: ims-connect-in .2s ease-out both;
+}
+@keyframes ims-connect-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+.ims-connect-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 20px; background: #087e78; color: #fff; }
+.ims-connect-eyebrow { display: block; margin-bottom: 3px; color: #bcefeb; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.ims-connect-header h2 { font-size: 17px; font-weight: 800; }
+.ims-connect-close { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: rgba(255,255,255,.14); color: #fff; font-size: 23px; cursor: pointer; }
+.ims-connect-close:hover { background: rgba(255,255,255,.24); }
+.ims-connect-body { padding: 20px; }
+.ims-connect-animation { display: flex; align-items: center; justify-content: center; margin: 0 auto 19px; }
+.ims-connect-node { display: grid; place-items: center; width: 48px; height: 48px; flex: 0 0 auto; border: 1px solid #b9e8e4; border-radius: 50%; background: #eafaf8; color: #07877f; box-shadow: 0 0 0 6px #f4fbfa; }
+.ims-connect-node .icon { width: 21px; height: 21px; }
+.ims-connect-beam { position: relative; width: 110px; height: 2px; overflow: hidden; background: #cce5e2; }
+.ims-connect-beam::after { content: ""; position: absolute; top: 0; left: -35%; width: 35%; height: 100%; background: linear-gradient(90deg, transparent, #05bc90, #00a7a0, transparent); animation: ims-connect-pulse 1.5s ease-in-out infinite; }
+@keyframes ims-connect-pulse { to { left: 100%; } }
+.ims-connect-system-row { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 13px; border: 1px solid #d5ebe8; border-radius: 10px; background: #f8fdfc; }
+.ims-connect-system-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto; border-radius: 9px; background: #e1f7f4; color: #07877f; }
+.ims-connect-system-icon .icon { width: 20px; height: 20px; }
+.ims-connect-system-copy { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.ims-connect-system-copy strong { color: #126e69; font-size: 12px; }
+.ims-connect-system-copy small { color: #718c89; font-size: 10px; line-height: 1.4; }
+.ims-connect-status { display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border-radius: 99px; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.ims-connect-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.ims-connect-status.is-connected { background: #e5f8ee; color: #16834f; }
+.ims-connect-status.is-waiting,.ims-connect-status.is-checking { background: #fff5df; color: #a46a08; }
+.ims-connect-status.is-offline { background: #ffeded; color: #b63838; }
+.ims-connect-detail { margin: 14px 2px 0; color: #226f69; font-size: 11px; font-weight: 700; line-height: 1.5; }
+.ims-connect-hint { margin: 7px 2px 0; color: #718c89; font-size: 10px; line-height: 1.55; }
+.ims-connect-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 20px; border-top: 1px solid #e8f1f0; }
+.ims-connect-footer > div { display: flex; align-items: center; gap: 8px; }
+.ims-connect-copy,.ims-connect-refresh,.ims-connect-open { min-height: 35px; padding: 0 12px; border-radius: 7px; font: inherit; font-size: 10px; font-weight: 800; cursor: pointer; }
+.ims-connect-copy { border: 0; background: transparent; color: #07877f; }
+.ims-connect-refresh { border: 1px solid #a9d9d4; background: #fff; color: #087f78; }
+.ims-connect-open { border: 1px solid #087e78; background: #087e78; color: #fff; }
+.ims-connect-copy:hover,.ims-connect-refresh:hover { background: #eefaf8; }
+.ims-connect-open:hover { background: #006c66; }
+.ims-connect-close:focus-visible,.ims-connect-copy:focus-visible,.ims-connect-refresh:focus-visible,.ims-connect-open:focus-visible { outline: 2px solid #02aa9e; outline-offset: 2px; }
+@media (max-width: 520px) {
+  .ims-connect-overlay { padding: 10px; }
+  .ims-connect-header { padding: 14px 16px; }
+  .ims-connect-body { padding: 16px; }
+  .ims-connect-beam { width: 74px; }
+  .ims-connect-footer { align-items: stretch; flex-direction: column; padding: 12px 16px; }
+  .ims-connect-footer > div { width: 100%; }
+  .ims-connect-refresh,.ims-connect-open { flex: 1; }
+  .ims-connect-copy { align-self: flex-start; padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ims-connect-dialog { animation: none; }
+  .ims-connect-beam::after { animation-duration: 5s; }
+}
+
+/* Compact glass-style IMS popover matching the approved connection panel. */
+.ims-connect-overlay {
+  display: block;
+  padding: 0;
+  background: rgba(7, 29, 30, .14);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.ims-connect-dialog {
+  position: absolute;
+  top: clamp(88px, 11vh, 114px);
+  left: 50%;
+  width: min(442px, calc(100vw - 32px));
+  min-height: 310px;
+  max-height: calc(100vh - 104px);
+  overflow: hidden;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 255, 255, .88);
+  border-radius: 12px;
+  background: rgba(103, 103, 103, .68);
+  box-shadow: 0 18px 48px rgba(0, 25, 24, .3);
+  color: #fff;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: ims-sync-panel-in .2s ease-out both;
+}
+@keyframes ims-sync-panel-in {
+  from { opacity: 0; transform: translate(-50%, -7px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.ims-connect-header {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  min-height: 67px;
+  padding: 0 52px;
+  background: rgba(76, 76, 76, .72);
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+}
+.ims-connect-header h2 { color: #fff; font-size: 16px; font-weight: 750; }
+.ims-connect-collapse {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, .74);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.ims-connect-collapse:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.ims-connect-collapse .icon { width: 17px; height: 17px; transition: transform .18s ease; }
+.ims-connect-collapse[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+.ims-connect-body { min-height: 242px; padding: 17px 13px; }
+.ims-connect-eyebrow {
+  margin: 0 8px 13px;
+  color: rgba(255, 255, 255, .82);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.ims-connect-system-row {
+  width: 100%;
+  min-height: 45px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 7px;
+  background: rgba(78, 78, 78, .42);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.ims-connect-system-row:hover { background: rgba(68, 68, 68, .58); }
+.ims-connect-system-icon {
+  width: 23px;
+  height: 29px;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+}
+.ims-connect-system-icon .icon { width: 19px; height: 24px; }
+.ims-connect-system-copy strong { color: #fff; font-size: 13px; font-weight: 500; }
+.ims-connect-status {
+  margin-left: auto;
+  padding: 0;
+  background: transparent !important;
+  color: rgba(255, 255, 255, .9) !important;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ims-connect-status::before { display: none; }
+.ims-connect-status.is-connected::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 7px;
+  border-radius: 50%;
+  background: #27d894;
+  box-shadow: 0 0 0 0 rgba(39, 216, 148, .6);
+  animation: ims-status-pulse 1.8s ease-out infinite;
+}
+@keyframes ims-status-pulse {
+  70%, 100% { box-shadow: 0 0 0 7px rgba(39, 216, 148, 0); }
+}
+.ims-connect-detail {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.ims-connect-dialog [hidden] { display: none !important; }
+@media (max-width: 520px) {
+  .ims-connect-dialog { top: 86px; width: calc(100vw - 28px); min-height: 290px; }
+  .ims-connect-header { min-height: 62px; }
+  .ims-connect-body { min-height: 226px; padding: 16px 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ims-connect-dialog,
+  .ims-connect-collapse .icon,
+  .ims-connect-status.is-connected::after { animation: none; transition: none; }
+}
+
+.ims-connect-system-row:disabled { cursor: wait; opacity: .78; }
+.ims-connect-system-row:disabled .ims-connect-status::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  margin-left: 8px;
+  border: 2px solid rgba(255, 255, 255, .45);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: ims-connect-spin .7s linear infinite;
+}
+@keyframes ims-connect-spin { to { transform: rotate(360deg); } }
+.ims-connect-success-toast {
+  position: fixed;
+  z-index: 18010;
+  left: 50%;
+  bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 28px);
+  padding: 12px 18px;
+  border: 1px solid rgba(93, 224, 198, .25);
+  border-radius: 10px;
+  background: #064d47;
+  box-shadow: 0 8px 28px rgba(0, 35, 32, .3);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+  transition: opacity .2s ease, transform .2s ease;
+}
+.ims-connect-success-toast[hidden] { display: none !important; }
+.ims-connect-success-toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+.ims-connect-success-toast > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 1px solid rgba(127, 248, 218, .65);
+  border-radius: 50%;
+  color: #8af5da;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ims-connect-system-row:disabled .ims-connect-status::after { animation: none; }
+  .ims-connect-success-toast { transition: none; }
+}
+
+
+/* Anchor the IMS sync popover to the header link button. */
+.ims-connect-dialog {
+  top: var(--ims-connect-top, clamp(88px, 11vh, 114px));
+  left: var(--ims-connect-left, auto);
+  right: auto;
+  width: min(442px, calc(100vw - 28px));
+  transform: none;
+  animation: ims-sync-popover-in .18s ease-out both;
+}
+@keyframes ims-sync-popover-in {
+  from { opacity: 0; transform: translateY(-7px); }
+  to { opacity: 1; transform: none; }
+}

@@ -7,9 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css" />
+  <link rel="stylesheet" href="css/portal.css?v=20261123-ims-connect-v3" />
   <link rel="stylesheet" href="css/inventory.css" />
-  <link rel="stylesheet" href="css/ims-integration.css?v=20261122-ims-monitor-redesign-3" />
+<link rel="stylesheet" href="css/ims-integration.css?v=20261123-live-ims-ui" />
   <link rel="stylesheet" href="css/filters.css">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -250,7 +250,7 @@
 
 
       <div class="sidebar-user">
-        <a href="/profile.html"
+        <a href="profile.html"
    class="avatar profile-avatar-link"
    aria-label="Open user profile"
    title="Open user profile">JB</a>
@@ -289,7 +289,7 @@
           <button class="icon-square" id="refreshBtn" type="button" aria-label="Refresh data">
             <svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-refresh" /></svg>
           </button>
-          <button class="icon-square" id="linkBtn" type="button" aria-label="Copy link to this page">
+          <button class="icon-square" id="linkBtn" type="button" aria-label="Open IMS Sync panel">
             <svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-link" /></svg>
           </button>
         </div>
@@ -303,6 +303,12 @@
               <svg class="icon" width="18" height="18" aria-hidden="true"><use href="#icon-search" /></svg>
             </button>
           </div>
+          <label class="ims-branch-filter">
+            <span>Branch</span>
+            <select id="imsBranchFilter" aria-label="Filter IMS records by branch">
+              <option value="">All branches</option>
+            </select>
+          </label>
           <select class="select" id="dateRange" aria-label="Date range">
             <option value="">Select Date Range</option>
             <option value="today">Today</option>
@@ -317,8 +323,8 @@
         </div>
 
         <div class="ims-connection-inline" aria-label="IMS connection status">
-          <span class="ims-connection-pill is-pending" id="imsConnectionState">API not configured</span>
-          <span>Showing recorded imports until the IMS API is connected.</span>
+          <span class="ims-connection-pill is-pending" id="imsConnectionState">Connecting to IMS</span>
+          <span>IMS inventory, tank movements, and submitted reports appear here as the secure sync delivers them.</span>
           <button class="ims-text-btn" id="imsConnectionInfoBtn" type="button">Connection details</button>
         </div>
 
@@ -363,7 +369,10 @@
                 <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-refresh"/></svg> Refresh
               </button>
               <button class="btn-add" id="imsSyncNowBtn" type="button">
-                <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-report"/></svg> Import IMS Data
+                <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-refresh"/></svg> Sync Now
+              </button>
+              <button class="ims-outline-btn" id="imsImportCsvBtn" type="button">
+                <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-report"/></svg> Import CSV
               </button>
             </div>
           </div>
@@ -401,6 +410,35 @@
               </div>
             </aside>
           </div>
+        </section>
+
+        <section class="section mt" aria-labelledby="imsLiveTitle" data-feature="ims_sync">
+          <div class="section-head ims-section-head">
+            <div>
+              <h2 class="section-title" id="imsLiveTitle">Live IMS Operations</h2>
+              <p class="section-sub">Recent branch inventory entries, tank movements, and daily reports from IMS.</p>
+            </div>
+            <span class="ims-refresh-stamp"><strong id="imsLiveRecordCount">0</strong> records · live updates</span>
+          </div>
+          <section class="card ims-live-card">
+            <div class="table-wrap">
+              <table class="data-table ims-table ims-live-table">
+                <caption class="sr-only">Recent live records from the iMobileApuya inventory system</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Branch</th>
+                    <th scope="col">IMS Record</th>
+                    <th scope="col">Record Date</th>
+                    <th scope="col">Received</th>
+                  </tr>
+                </thead>
+                <tbody id="imsLiveRecordsBody">
+                  <tr><td colspan="4" class="ims-empty">Connecting to IMS records…</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="ims-live-footnote">The IMS source contains stock entries, tank movements, and daily summaries. Individual sale transactions remain available through the existing CSV validation workflow.</p>
+          </section>
         </section>
 
         <section class="section mt" aria-labelledby="validationTitle" data-feature="ims_sync">
@@ -476,10 +514,10 @@
               <button type="button" id="imsModalClose" aria-label="Close dialog">&times;</button>
             </div>
             <div class="ims-modal-body">
-              <div class="ims-modal-status"><span class="ims-connection-pill is-pending">API not configured</span></div>
-              <p>The supplied IMS project contains a front-end prototype, but no documented API endpoint or authentication contract. Automatic live synchronization cannot be enabled until the IMS provider supplies an API or approved export endpoint.</p>
-              <p><strong>Available now:</strong> CSV import, synchronization history, transaction comparison, discrepancy review, and CSV export.</p>
-              <p><strong>For live API integration:</strong> the IMS API base URL, authentication method, endpoint documentation, and sample response payload are required. Do not place private API secrets in browser JavaScript.</p>
+              <div class="ims-modal-status"><span class="ims-connection-pill is-pending" id="imsModalConnectionState">Checking live feed</span></div>
+              <p id="imsModalConnectionMessage">The page is checking whether recent IMS updates have reached the DSS live feed.</p>
+              <p><strong>Automatic updates:</strong> inventory entries, tank movements, and submitted reports are sent through the secure server-side link. Select <strong>Sync Now</strong> to refresh this page; no IMS credentials are entered here.</p>
+              <p><strong>Transaction validation:</strong> the current IMS source sends inventory and operations records, not sale-level transactions. CSV import, DSS reference matching, review, and export remain available for sales data.</p>
             </div>
             <div class="ims-modal-footer"><button class="btn-add" type="button" id="imsModalCloseBottom">Close</button></div>
           </section>
@@ -488,8 +526,8 @@
     </div>
   </div>
 
-  <script src="js/portal.js"></script>
-  <script src="js/ims-integration.js?v=20261122-ims-monitor-redesign-3"></script>
+  <script src="js/portal.js?v=20261123-ims-connect-v3"></script>
+  <script src="js/ims-integration.js?v=20261123-live-ims-ui"></script>
   <script src="js/filters.js"></script>
 <script>document.getElementById("imsImportDssHelpBtn")?.addEventListener("click", () => document.getElementById("dssCsvInput")?.click()); document.getElementById("imsModalCloseBottom")?.addEventListener("click", () => { document.getElementById("imsConnectionModal").hidden = true; });</script>
 </body>
