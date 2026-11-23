@@ -158,7 +158,17 @@
 .ims-empty { padding:22px!important;text-align:center;color:#819895;font-size:11px; }
 .ims-sync-side-card { display:flex;flex-direction:column;align-items:center; }
 .ims-sync-side-card .card-title { align-self:flex-start; }
-.ims-donut-large { width:148px;height:148px;margin:12px auto 10px;background:conic-gradient(#08bd7b 0 var(--success),#e21b23 var(--success) calc(var(--success) + var(--failed)),#d7e2e1 0); }
+@property --success {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@property --failed {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.ims-donut-large { width:148px;height:148px;margin:12px auto 10px;background:conic-gradient(#08bd7b 0 var(--success),#e21b23 var(--success) calc(var(--success) + var(--failed)),#d7e2e1 0);transition:--success 850ms cubic-bezier(.2,.75,.25,1),--failed 850ms cubic-bezier(.2,.75,.25,1); }
 .ims-donut-large:not(.has-data) { background:conic-gradient(#d7e2e1 0 100%); }
 .ims-donut-large::before { inset:15px;background:#fff; }
 .ims-donut-large span { font-size:24px; }

@@ -1206,6 +1206,11 @@ svg.icon {
   background: #d9f2ee;
 }
 
+.range-nav:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .range-week,
 .range-grid {
   display: grid;
@@ -1254,6 +1259,16 @@ svg.icon {
 
 .range-day:hover {
   background: #d9f2ee;
+}
+
+.range-day:disabled {
+  color: #aab7b4;
+  background: transparent;
+  cursor: not-allowed;
+}
+
+.range-day:disabled:hover {
+  background: transparent;
 }
 
 .range-cell.is-between {
@@ -1315,6 +1330,21 @@ svg.icon {
   flex-wrap: wrap;
   padding: 10px 16px;
   border-top: 1px solid #dfe8e6;
+}
+
+.range-error {
+  flex: 1 0 100%;
+  padding: 8px 10px;
+  border: 1px solid #f2c4c1;
+  border-radius: 5px;
+  color: #a92c2c;
+  background: #fff0ef;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.range-error[hidden] {
+  display: none !important;
 }
 
 .range-summary {

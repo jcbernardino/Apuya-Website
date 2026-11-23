@@ -8,6 +8,13 @@
   padding-right: 6px;
 }
 
+.forecast-data-note {
+  margin: -2px 0 10px;
+  color: var(--muted, #607c79);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .tone-red {
   color: var(--red-ink);
   font-weight: 600;

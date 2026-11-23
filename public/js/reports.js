@@ -26,6 +26,8 @@
   ];
   const RANGE_FACTOR = { today: 1 / 7, week: 1, month: 52 / 12, year: 52 };
   const RANGE_LABEL = { today: "Today", week: "This Week", month: "This Month", year: "This Year" };
+  const MAX_CUSTOM_RANGE_DAYS = 365;
+  const DAY_MS = 86400000;
   const TYPE_LABEL = {
     sales: "Sales Summary",
     inventory: "Inventory Status",
@@ -33,6 +35,42 @@
     trips: "Trip & Logistics",
     forecast: "Forecast Accuracy",
   };
+
+  function localDateValue(date) {
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+  }
+
+  function parseDateValue(value) {
+    const parts = String(value || "").split("-").map(Number);
+    if (parts.length !== 3 || parts.some((part) => !part)) return null;
+    const date = new Date(parts[0], parts[1] - 1, parts[2]);
+    return date.getFullYear() === parts[0] && date.getMonth() === parts[1] - 1 && date.getDate() === parts[2] ? date : null;
+  }
+
+  function shiftDateValue(value, offset) {
+    const date = parseDateValue(value);
+    if (!date) return "";
+    date.setDate(date.getDate() + offset);
+    return localDateValue(date);
+  }
+
+  function daysInclusive(start, end) {
+    const from = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+    const to = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+    return Math.floor((to - from) / DAY_MS) + 1;
+  }
+
+  function formatDateValue(value) {
+    const date = parseDateValue(value);
+    return date ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+  }
+
+  function formatShortDateValue(value) {
+    const date = parseDateValue(value);
+    return date
+      ? String(date.getMonth() + 1).padStart(2, "0") + "/" + String(date.getDate()).padStart(2, "0") + "/" + String(date.getFullYear()).slice(-2)
+      : "";
+  }
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -93,12 +131,12 @@
   }
 
   /* ---------------- report builders ---------------- */
-  async function build(type, range, branch) {
+  async function build(type, range, branch, customPeriod) {
     const all = branch === "All Branch";
     const matchesPlace = (name) => String(name).toLowerCase().includes(branch.toLowerCase());
 
     if (type === "sales") {
-      const factor = RANGE_FACTOR[range];
+      const factor = range === "custom" ? customPeriod.days / 7 : RANGE_FACTOR[range];
       const rows = SALES.filter((r) => all || r.branch === branch).map((r) => ({ branch: r.branch, sales: r.weekly * factor, util: r.util }));
       rows.sort((a, b) => b.sales - a.sales);
       const total = rows.reduce((s, r) => s + r.sales, 0);
@@ -107,7 +145,9 @@
         rows: rows
           .map((r, i) => ["#" + (i + 1), r.branch, peso(r.sales), total ? ((r.sales / total) * 100).toFixed(1) + "%" : "0%", r.util + "%"])
           .concat(rows.length ? [["", "Total", peso(total), "100%", ""]] : []),
-        note: "Sales figures are sample data until the IMS sales feed is connected.",
+        note: range === "custom"
+          ? "Sales figures are sample data scaled from a weekly baseline across the selected dates; they are not historical IMS records."
+          : "Sales figures are sample data until the IMS sales feed is connected.",
         usesRange: true,
       };
     }
@@ -119,7 +159,7 @@
           const f = forecastRow(r);
           return [r.range, r.product, num(r.predicted), num(r.actual), (f.variance > 0 ? "+" : "") + f.variance.toFixed(1) + "%", f.score.toFixed(1) + "%"];
         }),
-        note: "Forecast figures are sample data and cover all branches.",
+        note: "Forecast figures are sample data and cover all branches; they are not historically filtered by the selected dates.",
         usesRange: false,
         ignoresBranch: true,
       };
@@ -185,7 +225,7 @@
       s.appendChild(document.createTextNode(v));
       meta.appendChild(s);
     };
-    add("Date range", rep.usesRange ? rep.rangeLabel : "Not applicable");
+    add("Selected dates", rep.rangeLabel);
     add("Branch", rep.ignoresBranch ? "All Branch" : rep.branch);
     add(rep.isGenerated ? "Generated" : "Preview", rep.generated || "Ready to generate");
     if (rep.by) add("Prepared by", rep.by);
@@ -256,7 +296,7 @@
     if (fmt === "csv") {
       const lines = [
         ["APUYA: DSS - " + rep.title],
-        ["Date range", rep.usesRange ? rep.rangeLabel : "Not applicable"],
+        ["Selected dates", rep.rangeLabel],
         ["Branch", rep.ignoresBranch ? "All Branch" : rep.branch],
         ["Generated", rep.generated],
         [],
@@ -270,8 +310,8 @@
       const html =
         "<html><head><meta charset=\"utf-8\"></head><body>" +
         "<h3>APUYA: DSS - " + esc(rep.title) + "</h3>" +
-        "<p>Date range: " + esc(rep.usesRange ? rep.rangeLabel : "Not applicable") + " | Branch: " + esc(rep.ignoresBranch ? "All Branch" : rep.branch) + " | Generated: " + esc(rep.generated) + "</p>" +
-        "<table border=\"1\">" + head + body + "</table></body></html>";
+        "<p>Selected dates: " + esc(rep.rangeLabel) + " | Branch: " + esc(rep.ignoresBranch ? "All Branch" : rep.branch) + " | Generated: " + esc(rep.generated) + "</p>" +
+        "<p>" + esc(rep.note) + "</p><table border=\"1\">" + head + body + "</table></body></html>";
       saveBlob(html, "application/vnd.ms-excel", fileName("xls"));
     } else {
       // PDF: the browser's print dialog, limited to the report. Choose "Save as PDF".
@@ -355,7 +395,79 @@
     const exportBtn = document.getElementById("exportBtn");
     const resetBtn = document.getElementById("resetReportBtn");
     const statusEl = document.getElementById("reportStatus");
+    const customRangeFields = document.getElementById("rpCustomRangeFields");
+    const datePickerToggle = document.getElementById("rpDatePickerToggle");
+    const customRangeLabel = document.getElementById("rpCustomRangeLabel");
+    const sharedDateRange = document.getElementById("dateRange");
+    let customStartDate = "";
+    let customEndDate = "";
     let reportGenerated = false;
+
+    function syncCustomRangeLabel() {
+      const hasRange = rangeSel.value === "custom" && Boolean(customStartDate && customEndDate);
+      customRangeLabel.textContent = hasRange
+        ? (customStartDate === customEndDate
+          ? formatShortDateValue(customStartDate)
+          : formatShortDateValue(customStartDate) + " – " + formatShortDateValue(customEndDate))
+        : "";
+      customRangeLabel.hidden = !hasRange;
+      customRangeFields.classList.toggle("has-applied-range", hasRange);
+      rangeSel.setAttribute("aria-label", hasRange
+        ? "Date range: " + customRangeLabel.textContent
+        : "Date range");
+    }
+
+    function syncCustomRangeVisibility() {
+      const visible = rangeSel.value === "custom";
+      customRangeFields.classList.toggle("is-custom", visible);
+      datePickerToggle.hidden = !visible;
+      if (!visible) rangeSel.removeAttribute("aria-invalid");
+      syncCustomRangeLabel();
+    }
+
+    function openReportDatePicker() {
+      if (!sharedDateRange) {
+        setStatus("The date range calendar is unavailable. Refresh the page and try again.", "error");
+        return;
+      }
+      sharedDateRange.value = "custom";
+      sharedDateRange.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    function customRangeError() {
+      const start = customStartDate;
+      const end = customEndDate;
+      const today = localDateValue(new Date());
+      const earliest = shiftDateValue(today, -(MAX_CUSTOM_RANGE_DAYS - 1));
+      if (!start || !end) return "Choose a date or date range.";
+      if (start < earliest || end < earliest) return "Choose dates within the last 365 days.";
+      if (start > today || end > today) return "Dates later than today can't be used in a report.";
+      if (start > end) return "The start date must be on or before the end date.";
+      const from = parseDateValue(start);
+      const to = parseDateValue(end);
+      if (!from || !to || daysInclusive(from, to) > MAX_CUSTOM_RANGE_DAYS) return "Choose a custom range of 365 days or less.";
+      return "";
+    }
+
+    function selectedCustomPeriod() {
+      const start = customStartDate;
+      const end = customEndDate;
+      return {
+        days: daysInclusive(parseDateValue(start), parseDateValue(end)),
+        label: start === end ? formatDateValue(start) : formatDateValue(start) + " – " + formatDateValue(end),
+      };
+    }
+
+    syncCustomRangeVisibility();
+    datePickerToggle.addEventListener("click", openReportDatePicker);
+    document.addEventListener("daterange:change", (event) => {
+      const { start, end } = event.detail || {};
+      if (rangeSel.value !== "custom" || !start || !end) return;
+      customStartDate = localDateValue(start);
+      customEndDate = localDateValue(end);
+      syncCustomRangeLabel();
+      refreshPreviewState();
+    });
 
     function setStatus(message, state) {
       statusEl.textContent = message;
@@ -389,20 +501,32 @@
     }
 
     function updateResetButton() {
-      resetBtn.disabled = ![typeSel, rangeSel, branchSel, formatSel].some((select) => select.value);
+      resetBtn.disabled = ![typeSel, rangeSel, branchSel, formatSel].some((control) => control.value) && !customStartDate && !customEndDate;
     }
 
     function refreshPreviewState() {
       reportRequest += 1;
+      syncCustomRangeVisibility();
       const missing = [];
       if (!typeSel.value) missing.push("report type");
       if (!rangeSel.value) missing.push("date range");
+      if (rangeSel.value === "custom" && (!customStartDate || !customEndDate)) missing.push("custom dates");
       if (!branchSel.value) missing.push("branch");
+      const dateError = rangeSel.value === "custom" && customStartDate && customEndDate ? customRangeError() : "";
+      if (dateError) rangeSel.setAttribute("aria-invalid", "true");
+      else rangeSel.removeAttribute("aria-invalid");
       resetReportState();
       updateResetButton();
       if (missing.length) {
         document.getElementById("reportPreviewHint").textContent = "Set the three report options, then generate to preview the report here.";
-        setStatus("Select a report type, date range, and branch before generating.", "info");
+        setStatus(missing.includes("custom dates")
+          ? "Choose a date or date range in the calendar before generating."
+          : "Select a report type, date range, and branch before generating.", "info");
+        return;
+      }
+      if (dateError) {
+        document.getElementById("reportPreviewHint").textContent = "Choose a valid custom date range before generating the report.";
+        setStatus(dateError, "error");
         return;
       }
 
@@ -416,7 +540,13 @@
       const type = typeSel.value;
       const range = rangeSel.value;
       const branch = branchSel.value;
-      if (!type || !range || !branch) {
+      const dateError = range === "custom" ? customRangeError() : "";
+      if (!type || !range || !branch || dateError) {
+        if (dateError) {
+          refreshPreviewState();
+          setStatus(dateError, "error");
+          return;
+        }
         setStatus("Select a report type, date range, and branch before generating.", "error");
         return;
       }
@@ -435,11 +565,12 @@
       setStatus("Generating your report…", "info");
 
       try {
-        const rep = await build(type, range, branch);
+        const customPeriod = range === "custom" ? selectedCustomPeriod() : null;
+        const rep = await build(type, range, branch, customPeriod);
         if (request !== reportRequest) return;
         rep.type = type;
         rep.title = TYPE_LABEL[type] + " Report";
-        rep.rangeLabel = RANGE_LABEL[range];
+        rep.rangeLabel = customPeriod ? customPeriod.label : RANGE_LABEL[range];
         rep.branch = branch;
         rep.generated = new Date().toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
         rep.isGenerated = true;
@@ -466,7 +597,12 @@
       }
     }
 
-    [typeSel, rangeSel, branchSel].forEach((select) => select.addEventListener("change", refreshPreviewState));
+    [typeSel, branchSel].forEach((select) => select.addEventListener("change", refreshPreviewState));
+    rangeSel.addEventListener("change", () => {
+      syncCustomRangeVisibility();
+      if (rangeSel.value === "custom") openReportDatePicker();
+      refreshPreviewState();
+    });
     formatSel.addEventListener("change", () => {
       updateResetButton();
       exportBtn.disabled = !reportGenerated || !formatSel.value;
@@ -476,6 +612,8 @@
     resetBtn.addEventListener("click", () => {
       typeSel.value = "";
       rangeSel.value = "";
+      customStartDate = customEndDate = "";
+      syncCustomRangeLabel();
       branchSel.value = "";
       formatSel.value = "";
       refreshPreviewState();

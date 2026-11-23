@@ -1,7 +1,7 @@
 // APUYA: DSS - Strategic Analytics & DSS page.
-// Data-holder mode: the forecast, cluster and recommendation figures are sample data
-// written in the HTML / SERIES below. When the IMS integration is live, replace them
-// with the output of the Linear Regression and K-Means jobs.
+// Demand, cluster and recommendation values are still sample inputs. The IMS bridge
+// mirrors inventory-entry sold counts, but this forecast is not wired to that history yet.
+// Depletion dates and chart labels are anchored to the user's current local date.
 //
 // Shared shell behavior (sidebar, toasts, dialogs, search) is in portal.js.
 
@@ -23,8 +23,62 @@ function initConfidence() {
 /* ------------------------------------------------------------------
    Historical vs forecasted demand chart (plain SVG, no library)
    ------------------------------------------------------------------ */
-const X_LABELS = ["May 9", "May 10", "May 11", "May 12", "Today", "May 16", "May 18", "May 20"];
 const TODAY_INDEX = 4;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CHART_DAY_OFFSETS = [-5, -4, -3, -2, 0, 2, 4, 6];
+
+function localDayStart(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function chartDateLabels(now) {
+  const today = localDayStart(now);
+  return CHART_DAY_OFFSETS.map((offset) => {
+    if (offset === 0) return "Today";
+    const date = new Date(today);
+    date.setDate(date.getDate() + offset);
+    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  });
+}
+
+function quantityFromCell(cell) {
+  const match = String(cell && cell.textContent || "").match(/\d[\d,]*(?:\.\d+)?/);
+  return match ? Number(match[0].replace(/,/g, "")) : NaN;
+}
+
+function updateForecastDepletionDates(now) {
+  const today = localDayStart(now);
+  document.querySelectorAll("#forecastTable tbody tr").forEach((row) => {
+    const stock = quantityFromCell(row.cells[2]);
+    const demandPerWeek = quantityFromCell(row.cells[3]);
+    const dateCell = row.cells[4];
+    if (!dateCell) return;
+
+    if (!Number.isFinite(stock) || stock < 0 || !Number.isFinite(demandPerWeek) || demandPerWeek <= 0) {
+      dateCell.textContent = "Unavailable";
+      dateCell.removeAttribute("data-estimated-depletion");
+      return;
+    }
+
+    const depletionTime = new Date(now.getTime() + (stock / (demandPerWeek / 7)) * DAY_MS);
+    if (!Number.isFinite(depletionTime.getTime())) {
+      dateCell.textContent = "Unavailable";
+      dateCell.removeAttribute("data-estimated-depletion");
+      return;
+    }
+    const depletionDay = localDayStart(depletionTime);
+    const daysUntil = Math.round((depletionDay.getTime() - today.getTime()) / DAY_MS);
+    const dateLabel = depletionDay.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const relativeLabel = daysUntil <= 0 ? "Today" : daysUntil === 1 ? "Tomorrow" : "";
+
+    dateCell.textContent = relativeLabel ? dateLabel + " (" + relativeLabel + ")" : dateLabel;
+    dateCell.dataset.estimatedDepletion = [
+      depletionDay.getFullYear(),
+      String(depletionDay.getMonth() + 1).padStart(2, "0"),
+      String(depletionDay.getDate()).padStart(2, "0"),
+    ].join("-");
+  });
+}
 
 // Observation positions (in x-axis label units) shared by every branch series.
 const HIST_X = [0, 0.65, 1, 1.4, 2, 2.4, 3, 3.4, 4];
@@ -54,10 +108,11 @@ function svgEl(name, attrs, text) {
   return el;
 }
 
-function renderChart(key) {
+function renderChart(key, now) {
   const host = document.getElementById("demandChart");
   const series = SERIES[key] || SERIES.all;
   if (!host) return;
+  const xLabels = chartDateLabels(now || new Date());
 
   const W = 1000;
   const H = 340;
@@ -66,7 +121,7 @@ function renderChart(key) {
   const T = 58;
   const B = 278;
   const xPad = 28;
-  const step = (R - L - 2 * xPad) / (X_LABELS.length - 1);
+  const step = (R - L - 2 * xPad) / (xLabels.length - 1);
   const X = (i) => L + xPad + i * step;
   const Y = (v) => B - (v / 100) * (B - T);
   const pt = (p) => X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1);
@@ -78,7 +133,7 @@ function renderChart(key) {
   svg.setAttribute(
     "aria-label",
     "Historical versus forecasted demand for " + series.label + ". Actual demand goes from " + first +
-      " on May 9 to " + today + " today. The forecast reaches " + last + " by May 20."
+      " on " + xLabels[0] + " to " + today + " today. The forecast reaches " + last + " by " + xLabels[xLabels.length - 1] + "."
   );
 
   // Horizontal grid + y-axis labels
@@ -88,7 +143,7 @@ function renderChart(key) {
   });
 
   // x-axis labels
-  X_LABELS.forEach((label, i) => {
+  xLabels.forEach((label, i) => {
     svg.appendChild(
       svgEl("text", { class: "ch-axis-text", x: X(i), y: B + 22, "text-anchor": "middle", "font-weight": i === TODAY_INDEX ? 700 : 400 }, label)
     );
@@ -155,8 +210,8 @@ function renderChart(key) {
   svg.setAttribute(
     "aria-label",
     svg.getAttribute("aria-label") + " Peak actual demand is " + peakActual[1] + " units on " +
-      X_LABELS[Math.round(peakActual[0])] + ". Peak forecast demand after today is " + peakForecast[1] +
-      " units on " + X_LABELS[Math.round(peakForecast[0])] + "."
+      xLabels[Math.round(peakActual[0])] + ". Peak forecast demand after today is " + peakForecast[1] +
+      " units on " + xLabels[Math.round(peakForecast[0])] + "."
   );
   if (detail) detail.textContent = "Actual and forecast peaks are highlighted on the chart.";
 
@@ -179,7 +234,7 @@ function renderChart(key) {
       r: isPeak ? 6.5 : 5,
       tabindex: 0,
       role: "button",
-      "aria-label": name + " demand: " + p[1] + " units on " + X_LABELS[Math.round(p[0])],
+      "aria-label": name + " demand: " + p[1] + " units on " + xLabels[Math.round(p[0])],
       "aria-pressed": "false",
     });
     const showPointTooltip = () => {
@@ -199,13 +254,13 @@ function renderChart(key) {
       }));
       tip.appendChild(svgEl("rect", { class: "ch-hover-tooltip-card", x: tooltipX, y: tooltipY, width: tooltipWidth, height: tooltipHeight, rx: 8 }));
       tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-title", x: tooltipX + 12, y: tooltipY + 16 }, name + " demand"));
-      tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-value", x: tooltipX + 12, y: tooltipY + 32 }, p[1] + " units  ·  " + X_LABELS[Math.round(p[0])]));
+      tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-value", x: tooltipX + 12, y: tooltipY + 32 }, p[1] + " units  ·  " + xLabels[Math.round(p[0])]));
       svg.appendChild(tip);
     };
     const hidePointTooltip = () => svg.querySelectorAll(".ch-hover-tooltip").forEach((tooltip) => tooltip.remove());
     const showPointDetail = () => {
       showPointTooltip();
-      if (detail) detail.textContent = name + " demand: " + p[1] + " units on " + X_LABELS[Math.round(p[0])] + ".";
+      if (detail) detail.textContent = name + " demand: " + p[1] + " units on " + xLabels[Math.round(p[0])] + ".";
     };
     const restorePointDetail = () => {
       hidePointTooltip();
@@ -231,7 +286,7 @@ function renderChart(key) {
       if (!wasSelected) {
         c.classList.add("is-selected");
         c.setAttribute("aria-pressed", "true");
-        if (detail) detail.textContent = name + " demand: " + p[1] + " units on " + X_LABELS[Math.round(p[0])] + ".";
+        if (detail) detail.textContent = name + " demand: " + p[1] + " units on " + xLabels[Math.round(p[0])] + ".";
       } else if (detail) {
         detail.textContent = "Actual and forecast peaks are highlighted on the chart.";
       }
@@ -256,7 +311,7 @@ function renderChart(key) {
     const label = svgEl("g", { class: "ch-peak-callout ch-peak-callout-" + type, "aria-hidden": "true" });
     label.appendChild(svgEl("rect", { x: labelX, y: labelY, width: labelWidth, height: labelHeight, rx: 8 }));
     label.appendChild(svgEl("text", { class: "ch-peak-title", x: labelX + 11, y: labelY + 15 }, (type === "actual" ? "Actual" : "Forecast") + " peak"));
-    label.appendChild(svgEl("text", { class: "ch-peak-value", x: labelX + 11, y: labelY + 32 }, point[1] + " units · " + X_LABELS[Math.round(point[0])]));
+    label.appendChild(svgEl("text", { class: "ch-peak-value", x: labelX + 11, y: labelY + 32 }, point[1] + " units · " + xLabels[Math.round(point[0])]));
     svg.appendChild(label);
   });
 
@@ -265,8 +320,27 @@ function renderChart(key) {
 
 function initChart() {
   const select = document.getElementById("branchSelect");
-  renderChart("all");
-  if (select) select.addEventListener("change", () => renderChart(select.value));
+  if (select) select.addEventListener("change", () => renderChart(select.value, new Date()));
+}
+
+function initCurrentDateRefresh() {
+  let lastRenderedDay = "";
+  const refresh = () => {
+    const now = new Date();
+    const dayKey = [now.getFullYear(), now.getMonth(), now.getDate()].join("-");
+    if (dayKey === lastRenderedDay) return;
+    lastRenderedDay = dayKey;
+
+    updateForecastDepletionDates(now);
+    const branch = document.getElementById("branchSelect");
+    renderChart(branch ? branch.value : "all", now);
+  };
+
+  refresh();
+  window.setInterval(refresh, 60 * 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh();
+  });
 }
 
 /* ------------------------------------------------------------------
@@ -623,6 +697,7 @@ function focusRecFromHash() {
 document.addEventListener("DOMContentLoaded", () => {
   initConfidence();
   initChart();
+  initCurrentDateRefresh();
   initClusters();
   initRecommendations();
   focusRecFromHash();

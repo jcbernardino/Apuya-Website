@@ -985,8 +985,9 @@ document.addEventListener("DOMContentLoaded", () => {
       if (document.getElementById("rangePicker")) return;
 
       const today = midnight(new Date());
-      let start = applied ? applied.start : null;
-      let end = applied ? applied.end : null;
+      let start = applied && applied.start <= today ? applied.start : null;
+      let end = applied && applied.end <= today ? applied.end : null;
+      if (start && end && end < start) end = null;
       let hover = null;
       let view = new Date((start || today).getFullYear(), (start || today).getMonth(), 1);
       const cells = []; // { el, date }
@@ -1013,6 +1014,7 @@ document.addEventListener("DOMContentLoaded", () => {
         "</div>" +
         '<div class="range-foot">' +
         '<div class="range-summary"><span class="range-label">RANGE:</span> <span data-summary></span></div>' +
+        '<div class="range-error" role="alert" aria-live="polite" hidden></div>' +
         '<div class="range-actions">' +
         '<button type="button" class="range-btn range-cancel">Cancel</button>' +
         '<button type="button" class="range-btn range-done">Done</button>' +
@@ -1026,6 +1028,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const endBox = overlay.querySelector('[data-box="end"]');
       const summaryEl = overlay.querySelector("[data-summary]");
       const doneBtn = overlay.querySelector(".range-done");
+      const errorEl = overlay.querySelector(".range-error");
+
+      function showError(message) {
+        errorEl.textContent = message;
+        errorEl.hidden = !message;
+      }
 
       function place() {
         const r = dateRange.getBoundingClientRect();
@@ -1070,6 +1078,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       function build() {
         monthEl.textContent = MONTHS[view.getMonth()] + " " + view.getFullYear();
+        const currentMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+        overlay.querySelector('[data-nav="1"]').disabled = view >= currentMonth;
         grid.innerHTML = "";
         cells.length = 0;
         const offset = (new Date(view.getFullYear(), view.getMonth(), 1).getDay() + 6) % 7; // Monday first
@@ -1086,14 +1096,24 @@ document.addEventListener("DOMContentLoaded", () => {
           btn.className = "range-day";
           btn.textContent = String(date.getDate());
           btn.setAttribute("aria-label", fullDate(date));
+          btn.disabled = date > today;
+          if (btn.disabled) {
+            btn.setAttribute("aria-label", fullDate(date) + ", unavailable because it is in the future");
+            btn.title = "Future dates cannot be selected";
+          }
 
           btn.addEventListener("mouseenter", () => {
-            if (start && !end) {
+            if (!btn.disabled && start && !end) {
               hover = date;
               paint();
             }
           });
           btn.addEventListener("click", () => {
+            if (date > today) {
+              showError("Future dates aren't available. Choose today or an earlier date.");
+              return;
+            }
+            showError("");
             if (!start || end) {
               start = date;
               end = null;
@@ -1153,6 +1173,10 @@ document.addEventListener("DOMContentLoaded", () => {
       doneBtn.addEventListener("click", () => {
         if (!start) return;
         const finish = end || start;
+        if (start > today || finish > today || finish < start) {
+          showError("Choose a valid date range on or before today.");
+          return;
+        }
         applied = { start, end: finish };
 
         // Replace the "Select Date Range" text with the chosen dates.

@@ -501,3 +501,81 @@
     overflow: visible;
   }
 }
+
+/* Custom report date controls */
+.range-select-wrap {
+  position: relative;
+}
+
+.range-calendar-button[hidden] {
+  display: none !important;
+}
+
+.range-select-wrap.is-custom .select {
+  padding-right: 42px;
+  background-image: none;
+}
+
+.range-select-wrap.has-applied-range .select {
+  color: transparent;
+}
+
+.range-select-wrap .select option {
+  color: var(--text);
+}
+
+.range-selected-value[hidden] {
+  display: none !important;
+}
+
+.range-selected-value {
+  position: absolute;
+  top: 50%;
+  right: 42px;
+  left: 14px;
+  overflow: hidden;
+  transform: translateY(-50%);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.range-calendar-button {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 5px;
+  color: var(--teal-ink);
+  background: transparent;
+  cursor: pointer;
+}
+
+.range-calendar-button:hover,
+.range-calendar-button:focus-visible {
+  background: #d9f2ee;
+}
+
+.range-calendar-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#rpRange[aria-invalid="true"] {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px rgb(210 43 43 / 10%);
+}

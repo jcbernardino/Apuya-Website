@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-  <link rel="stylesheet" href="css/analytics.css?v=20261122-responsive-delivery-panels-v2" />
+  <link rel="stylesheet" href="css/analytics.css?v=20261123-realtime-forecast-dates-v2" />
   <link rel="stylesheet" href="css/filters.css">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -313,6 +313,7 @@
             <h2 class="card-title" id="forecastTitle">Demand Forecasting &mdash; Linear Regression</h2>
             <span class="chip" id="confChip">Confidence: Avg 87%</span>
           </div>
+          <p class="forecast-data-note" role="note">Demand figures are sample inputs; this forecast is not yet using the live IMS feed. Depletion dates recalculate from today's date.</p>
           <div class="scroll forecast-scroll table-wrap" data-filter-group>
             <table class="data-table" id="forecastTable">
               <caption class="sr-only">Seven-day demand forecast by product and branch, with estimated depletion date and model confidence</caption>
@@ -333,7 +334,7 @@
                     <td>Daet</td>
                     <td>120 units</td>
                     <td>340 units</td>
-                    <td class="tone-red">May 15 (Tomorrow)</td>
+                    <td class="tone-red">—</td>
                     <td class="tone-red" data-confidence="92">92%</td>
                     <td><span class="badge badge-red">Critical</span></td>
                   </tr>
@@ -342,7 +343,7 @@
                     <td>San Lorenzo Ruiz</td>
                     <td>380 units</td>
                     <td>410 units</td>
-                    <td class="tone-orange">May 17</td>
+                    <td class="tone-orange">—</td>
                     <td class="tone-orange" data-confidence="85">85%</td>
                     <td><span class="badge badge-orange">Watch</span></td>
                   </tr>
@@ -351,7 +352,7 @@
                     <td>Pambuhan</td>
                     <td>610 units</td>
                     <td>820 units (fiesta)</td>
-                    <td class="tone-orange">May 20</td>
+                    <td class="tone-orange">—</td>
                     <td class="tone-orange" data-confidence="78">78%</td>
                     <td><span class="badge badge-orange">Watch</span></td>
                   </tr>
@@ -360,7 +361,7 @@
                     <td>Basud</td>
                     <td>95 units</td>
                     <td>88 units</td>
-                    <td class="">May 22</td>
+                    <td class="">—</td>
                     <td class="" data-confidence="91">91%</td>
                     <td><span class="badge badge-green">Good</span></td>
                   </tr>
@@ -369,7 +370,7 @@
                     <td>Magang</td>
                     <td>540 units</td>
                     <td>490 units</td>
-                    <td class="">May 24</td>
+                    <td class="">—</td>
                     <td class="" data-confidence="89">89%</td>
                     <td><span class="badge badge-green">Good</span></td>
                   </tr>
@@ -615,7 +616,7 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="js/portal.js?v=20261123-loading-ux-v1"></script>
-  <script src="js/analytics.js?v=20261120-gcm-map-sidebar-70-30"></script>
+  <script src="js/analytics.js?v=20261123-realtime-forecast-dates-v2"></script>
   <script src="js/fleet.js"></script>
   <script src="js/deliveries.js?v=20261123-loading-ux-v1"></script>
   <script src="js/filters.js"></script>

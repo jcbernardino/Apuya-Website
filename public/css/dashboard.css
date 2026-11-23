@@ -330,3 +330,11 @@
     justify-content: space-between;
   }
 }
+/* The shared shell disables chart motion; keep the dashboard's original fill animation. */
+.content .kpi-grid .kpi-bar span {
+  animation: grow 0.8s ease-out both;
+}
+
+.content [aria-labelledby="snapTitle"] .bar-fill {
+  animation: grow 0.9s ease-out both;
+}
