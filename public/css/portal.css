@@ -98,32 +98,41 @@ svg.icon {
 .app {
   min-height: 100vh;
   min-height: 100dvh;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Preserve the outgoing page while the next same-origin module becomes ready. */
+/* Keep the app shell steady and transition only the page content. */
 @view-transition {
   navigation: auto;
 }
 
-::view-transition-old(root) {
-  animation: apuya-page-out 140ms ease both;
-}
-
+::view-transition-old(root),
 ::view-transition-new(root) {
-  animation: apuya-page-in 140ms ease both;
+  animation-duration: 1ms;
 }
 
-@keyframes apuya-page-out {
+::view-transition-old(apuya-page-content) {
+  animation: apuya-content-out 120ms ease-in both;
+}
+
+::view-transition-new(apuya-page-content) {
+  animation: apuya-content-in 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes apuya-content-out {
   to { opacity: 0; }
 }
 
-@keyframes apuya-page-in {
-  from { opacity: 0; }
+@keyframes apuya-content-in {
+  from { opacity: 0.92; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
-  ::view-transition-new(root) {
+  ::view-transition-new(root),
+  ::view-transition-old(apuya-page-content),
+  ::view-transition-new(apuya-page-content) {
     animation-duration: 1ms;
   }
 }
@@ -131,6 +140,7 @@ svg.icon {
 /* Keep auth-pending pages on the Apuya canvas without exposing protected UI. */
 .auth-pending .app {
   visibility: hidden;
+  opacity: 0;
 }
 
 
@@ -546,6 +556,22 @@ svg.icon {
   flex: 1;
   min-height: 0;
   padding: 20px 28px 40px;
+  view-transition-name: apuya-page-content;
+}
+
+/* These data visuals should be complete immediately when a page opens. */
+.content .kpi-bar span,
+.content .bar-fill,
+.content .bullet-fill,
+.content .ch-actual,
+.content .ch-forecast,
+.content .ch-dots {
+  animation: none;
+}
+
+/* BM keeps its top bar inside main; animate its active section only. */
+.main-content > .page-section:not([hidden]) {
+  view-transition-name: apuya-page-content;
 }
 
 /* ---------------- Toolbar (search + date range) ---------------- */
@@ -909,7 +935,7 @@ svg.icon {
   padding: 11px 16px;
   border-radius: 8px;
   box-shadow: 0 10px 28px rgba(0, 40, 38, 0.3);
-  animation: toast-in 0.2s ease;
+  animation: toast-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .toast svg {
@@ -919,7 +945,8 @@ svg.icon {
 
 .toast.is-leaving {
   opacity: 0;
-  transition: opacity 0.25s ease;
+  transform: translateY(4px) scale(0.98);
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
 .modal-backdrop {
@@ -932,7 +959,7 @@ svg.icon {
   background: rgba(10, 36, 34, 0.5);
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
-  animation: fade-in 0.15s ease;
+  animation: fade-in 0.22s ease both;
 }
 
 .modal {
@@ -942,6 +969,7 @@ svg.icon {
   border-radius: 12px;
   padding: 22px 22px 18px;
   box-shadow: 0 24px 60px rgba(0, 40, 38, 0.35);
+  animation: popup-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .modal h2 {
@@ -987,14 +1015,21 @@ svg.icon {
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px) scale(0.98);
   }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes fade-in {
   from {
     opacity: 0;
   }
+  to { opacity: 1; }
+}
+
+@keyframes popup-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
 }
 
 /* ---------------- Responsive ---------------- */
@@ -1090,7 +1125,7 @@ svg.icon {
   place-items: center;
   padding: 18px;
   background: rgba(10, 30, 28, 0.45);
-  animation: confirmFade 0.18s ease;
+  animation: confirmFade 0.22s ease both;
 }
 
 .confirm-card {
@@ -1099,7 +1134,7 @@ svg.icon {
   border-radius: 12px;
   padding: 22px 22px 18px;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
-  animation: confirmPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: confirmPop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .confirm-title {
@@ -1174,7 +1209,7 @@ svg.icon {
   inset: 0;
   z-index: 9998;
   background: rgba(10, 30, 28, 0.38);
-  animation: rangeFade 0.18s ease;
+  animation: rangeFade 0.22s ease both;
 }
 
 .range-card {
@@ -1185,7 +1220,7 @@ svg.icon {
   background: #fff;
   border-radius: 10px;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.3);
-  animation: rangePop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: rangePop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .range-main {

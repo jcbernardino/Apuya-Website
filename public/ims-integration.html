@@ -7,9 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261123-ims-connect-v3" />
+  <link rel="stylesheet" href="css/portal.css?v=20261123-merged-ui" />
   <link rel="stylesheet" href="css/inventory.css" />
-<link rel="stylesheet" href="css/ims-integration.css?v=20261123-live-ims-ui" />
+  <link rel="stylesheet" href="css/ims-integration.css?v=20261123-live-ims-status-merge" />
   <link rel="stylesheet" href="css/filters.css">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -318,8 +318,9 @@
           </select>
         </div>
 
-        <div class="ims-mode-note sr-only" id="imsModeNote" role="status">
-          Loading IMS integration module…
+        <div class="ims-mode-note is-loading" id="imsModeNote" role="status" aria-live="polite" aria-atomic="true" aria-busy="true">
+          <span class="ims-mode-icon" aria-hidden="true"></span>
+          <span class="ims-mode-copy">Checking the IMS connection...</span>
         </div>
 
         <div class="ims-connection-inline" aria-label="IMS connection status">
@@ -527,7 +528,7 @@
   </div>
 
   <script src="js/portal.js?v=20261123-ims-connect-v3"></script>
-  <script src="js/ims-integration.js?v=20261123-live-ims-ui"></script>
+  <script src="js/ims-integration.js?v=20261123-live-ims-status-merge"></script>
   <script src="js/filters.js"></script>
 <script>document.getElementById("imsImportDssHelpBtn")?.addEventListener("click", () => document.getElementById("dssCsvInput")?.click()); document.getElementById("imsModalCloseBottom")?.addEventListener("click", () => { document.getElementById("imsConnectionModal").hidden = true; });</script>
 </body>

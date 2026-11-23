@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261123-ims-connect-v3" />
-  <link rel="stylesheet" href="css/inventory.css?v=20261123-stock-traceability" />
+  <link rel="stylesheet" href="css/portal.css?v=20261123-merged-ui" />
+  <link rel="stylesheet" href="css/inventory.css?v=20261123-stock-loading-merge" />
   <link rel="stylesheet" href="css/filters.css">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
@@ -350,7 +350,9 @@
                     <th scope="col" class="ta-center">Actions</th>
                   </tr>
                 </thead>
-                <tbody id="invBody"></tbody>
+                <tbody id="invBody" aria-busy="true">
+                  <tr><td class="muted ta-center" colspan="11"><span class="inventory-loading-message" role="status"><span class="inventory-loading-icon" aria-hidden="true"></span>Loading stock records...</span></td></tr>
+                </tbody>
               </table>
               <p class="empty-note" id="invEmpty" hidden>No stock records match your search.</p>
             </div>
@@ -407,7 +409,9 @@
                       <th scope="col" class="ta-center">Action</th>
                     </tr>
                   </thead>
-                  <tbody id="tankBody"></tbody>
+                  <tbody id="tankBody" aria-busy="true">
+                  <tr><td class="muted ta-center" colspan="6"><span class="inventory-loading-message" role="status"><span class="inventory-loading-icon" aria-hidden="true"></span>Loading tank assets...</span></td></tr>
+                </tbody>
                 </table>
                 <p class="empty-note" id="tankEmpty" hidden>No tanks match your search.</p>
               </div>
@@ -443,7 +447,9 @@
                     <th scope="col" class="ta-center">Action</th>
                   </tr>
                 </thead>
-                <tbody id="tripBody"></tbody>
+                <tbody id="tripBody" aria-busy="true">
+                  <tr><td class="muted ta-center" colspan="9"><span class="inventory-loading-message" role="status"><span class="inventory-loading-icon" aria-hidden="true"></span>Loading trips...</span></td></tr>
+                </tbody>
               </table>
               <p class="empty-note" id="tripEmpty" hidden>No trips match your search.</p>
             </div>
@@ -455,7 +461,7 @@
 
   <script src="js/portal.js?v=20261123-ims-connect-v3"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/inventory.js?v=20261123-stock-traceability"></script>
+  <script src="js/inventory.js?v=20261123-stock-loading-merge"></script>
   <script src="js/filters.js"></script>
 </body>
 </html>

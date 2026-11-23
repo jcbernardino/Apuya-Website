@@ -229,6 +229,13 @@
     return tr;
   }
 
+  function showTableLoadError(id, columns, message) {
+    const body = document.getElementById(id);
+    if (!body || body.getAttribute("aria-busy") !== "true") return;
+    body.replaceChildren(emptyRow(columns, message));
+    body.setAttribute("aria-busy", "false");
+  }
+
   /* ---------------- inventory ---------------- */
   function renderInventory() {
     const body = document.getElementById("invBody");
@@ -299,6 +306,7 @@
     empty.textContent = inventory.length ? "No stock records match the selected filters." : "No stock records yet. Use \u201CAdd Stock Record\u201D.";
     if (window.ApuyaFilters) window.ApuyaFilters.apply();
     else applyStockTraceFilters();
+    body.setAttribute("aria-busy", "false");
   }
 
   function applyStockTraceFilters(globalFilterApplied) {
@@ -327,6 +335,7 @@
       inventory = await Data.inventory.list();
       renderInventory();
     } catch (err) {
+      showTableLoadError("invBody", 11, "Could not load stock records. Refresh and try again.");
       fail(err, "load the stock records");
     }
   }
@@ -578,6 +587,7 @@
       body.appendChild(tr);
     });
     renderDonut();
+    body.setAttribute("aria-busy", "false");
   }
 
   async function refreshTanks() {
@@ -585,6 +595,7 @@
       tanks = await Data.tanks.list();
       renderTanks();
     } catch (err) {
+      showTableLoadError("tankBody", 6, "Could not load tank assets. Refresh and try again.");
       fail(err, "load the tanks");
     }
   }
@@ -692,6 +703,7 @@
       );
       body.appendChild(tr);
     });
+    body.setAttribute("aria-busy", "false");
   }
 
   async function refreshTrips() {
@@ -699,6 +711,7 @@
       trips = await Data.trips.list();
       renderTrips();
     } catch (err) {
+      showTableLoadError("tripBody", 9, "Could not load trips. Refresh and try again.");
       fail(err, "load the trips");
     }
   }

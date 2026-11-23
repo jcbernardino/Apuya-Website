@@ -3,6 +3,23 @@
    Shared shell, tables, badges, buttons, dialogs come from portal.css.
    ========================================================================== */
 
+.inventory-loading-message {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.inventory-loading-icon {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  border: 2px solid rgba(0, 133, 126, 0.22);
+  border-top-color: var(--teal);
+  border-radius: 50%;
+  animation: inventory-spin 700ms linear infinite;
+}
+@keyframes inventory-spin { to { transform: rotate(360deg); } }
+
 @keyframes grow {
   from {
     width: 0;

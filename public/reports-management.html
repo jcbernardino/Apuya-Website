@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261123-ims-connect-v3" />
-  <link rel="stylesheet" href="css/reports.css" />
+  <link rel="stylesheet" href="css/portal.css?v=20261123-merged-ui" />
+  <link rel="stylesheet" href="css/reports.css?v=20261123-rm-merge" />
   <link rel="stylesheet" href="css/filters.css">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
@@ -349,12 +349,21 @@
         </div>
 
         <section class="card mt report-export" aria-labelledby="exportTitle">
-          <h2 class="card-title" id="exportTitle" style="margin-bottom:14px">Export &amp; Generate Report</h2>
+          <div class="export-section-header">
+            <h2 class="card-title" id="exportTitle">Export &amp; Generate Report</h2>
+            <button class="btn-outline btn-reset" type="button" id="resetReportBtn" aria-label="Clear report settings and preview" title="Clear report settings and generated preview" disabled>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Reset</span>
+            </button>
+          </div>
 
           <div class="export-controls">
             <label class="fm-field">
               <span>Report Type</span>
               <select class="select" id="rpType">
+                <option value="" selected disabled>Select report type</option>
                 <option value="sales">Sales Summary</option>
                 <option value="inventory">Inventory Status</option>
                 <option value="tanks">Tank Assets</option>
@@ -365,19 +374,23 @@
             <label class="fm-field">
               <span>Date Range</span>
               <select class="select" id="rpRange">
+                <option value="" selected disabled>Select date range</option>
                 <option value="today">Today</option>
-                <option value="week" selected>This Week</option>
+                <option value="week">This Week</option>
                 <option value="month">This Month</option>
                 <option value="year">This Year</option>
               </select>
             </label>
             <label class="fm-field">
               <span>Branch</span>
-              <select class="select" id="rpBranch"></select>
+              <select class="select" id="rpBranch">
+                <option value="" selected disabled>Select branch</option>
+              </select>
             </label>
             <label class="fm-field">
               <span>Export Format</span>
-              <select class="select" id="rpFormat">
+              <select class="select" id="rpFormat" disabled>
+                <option value="" selected disabled>Choose after generation</option>
                 <option value="pdf">PDF</option>
                 <option value="xls">Excel (.xls)</option>
                 <option value="csv">CSV</option>
@@ -393,14 +406,17 @@
                 <path d="M18 15v6M15 18h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
               </svg>
               <strong>Generated Report</strong>
-              <span>Choose the options above, then press Generate Report to preview it here.</span>
+              <span id="reportPreviewHint">Set the three report options, then generate to preview the report here.</span>
             </div>
             <div class="report-doc" id="reportDoc" hidden></div>
           </div>
 
           <div class="export-actions">
-            <button class="btn-download" type="button" id="downloadBtn" hidden></button>
-            <button class="btn btn-wide" type="button" id="generateBtn">Generate Report</button>
+            <p class="report-status" id="reportStatus" role="status" aria-live="polite" hidden></p>
+            <div class="report-action-buttons">
+              <button class="btn btn-wide" type="button" id="generateBtn" disabled>Generate Report</button>
+              <button class="btn btn-wide" type="button" id="exportBtn" disabled hidden>Export Report</button>
+            </div>
           </div>
         </section>
 
@@ -410,6 +426,10 @@
             <div class="heat-scroll">
               <div class="heat-grid" id="heatGrid" role="img" aria-label="Peak sales heat map by weekday and month"></div>
             </div>
+            <aside class="heat-insight" aria-labelledby="heatInsightTitle" aria-live="polite">
+              <h3 id="heatInsightTitle">Insight</h3>
+              <p id="heatInsight"></p>
+            </aside>
             <ul class="heat-legend" aria-label="Heat map legend">
               <li><span class="hm hm-low"></span>Low</li>
               <li><span class="hm hm-med"></span>Medium</li>
@@ -424,7 +444,7 @@
 
   <script src="js/portal.js?v=20261123-ims-connect-v3"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/reports.js"></script>
+  <script src="js/reports.js?v=20261123-rm-merge"></script>
   <script src="js/filters.js"></script>
 </body>
 </html>

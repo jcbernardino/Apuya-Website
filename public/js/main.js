@@ -183,6 +183,10 @@ document.addEventListener("DOMContentLoaded", () => {
     setStatus("This account doesn't have access yet. Please ask the administrator to add your profile.", true);
   }
 
+  if (new URLSearchParams(window.location.search).get("suspended") === "1") {
+    setStatus("This account is suspended. Please contact the administrator to restore access.", true);
+  }
+
   if (new URLSearchParams(window.location.search).get("auth") === "retry") {
     setStatus("We couldn't verify your access. Please sign in and try again.", true);
   }

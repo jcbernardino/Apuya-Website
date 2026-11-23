@@ -79,11 +79,12 @@
   /* ---------------- role cards ---------------- */
   function renderRoles() {
     const grid = document.getElementById("roleGrid");
+    const firstRender = grid.classList.contains("is-loading");
     grid.replaceChildren();
 
     Data.ROLES.filter((role) => role !== "owner").forEach((role) => {
       const meta = ROLE_META[role];
-      const card = el("section", "role-card");
+      const card = el("section", "role-card" + (firstRender ? " is-entering" : ""));
       card.setAttribute("aria-label", meta.name + " permissions");
 
       const head = el("div", "role-head");
@@ -127,6 +128,8 @@
 
       grid.appendChild(card);
     });
+    grid.classList.remove("is-loading");
+    grid.setAttribute("aria-busy", "false");
     setPermissionControlsPending(permissionSaveInFlight);
   }
 
@@ -165,6 +168,12 @@
       });
       renderRoles();
     } catch (err) {
+      const grid = document.getElementById("roleGrid");
+      if (grid.classList.contains("is-loading")) {
+        grid.replaceChildren(el("div", "role-load-error", "Couldn't load the role permissions. Reload the page to try again."));
+        grid.classList.remove("is-loading");
+        grid.setAttribute("aria-busy", "false");
+      }
       fail(err, "load the permissions");
     }
   }
@@ -181,6 +190,7 @@
 
       const nameCell = el("td", "strong", u.name);
       if (u.id === me) nameCell.appendChild(el("span", "you-tag", "You"));
+      if (u.isSuspended) nameCell.appendChild(el("span", "badge badge-red account-state", "Suspended"));
 
       const roleCell = el("td");
       if (u.id === me || u.role === "owner") {
@@ -196,6 +206,16 @@
 
       const actions = el("div", "row-btns");
       if (u.id !== me && u.role !== "owner") {
+        const suspend = el("button", "icon-mini " + (u.isSuspended ? "restore-access" : "suspend-access"));
+        suspend.type = "button";
+        suspend.title = u.isSuspended ? "Restore access for " + u.name : "Suspend " + u.name;
+        suspend.setAttribute("aria-label", suspend.title);
+        suspend.innerHTML = u.isSuspended
+          ? '<svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>'
+          : '<svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="m9 15 6 3"/></svg>';
+        suspend.addEventListener("click", () => setUserSuspended(u));
+        actions.appendChild(suspend);
+
         const del = el("button", "icon-mini danger");
         del.type = "button";
         del.title = "Remove " + u.name;
@@ -263,6 +283,29 @@
       refreshLog();
     } catch (err) {
       fail(err, "remove the account");
+    }
+  }
+
+  async function setUserSuspended(u) {
+    const suspend = !u.isSuspended;
+    const yes = await Portal.confirm({
+      title: suspend ? "Suspend " + u.name + "?" : "Restore access for " + u.name + "?",
+      body: suspend
+        ? "This account will be blocked from signing in and accessing protected system data. You can restore access later."
+        : "This account will be allowed to sign in and access the system again.",
+      detail: u.email + " \u00B7 " + (ROLE_META[u.role] ? ROLE_META[u.role].name : u.role),
+      confirmText: suspend ? "Suspend Account" : "Restore Access",
+    });
+    if (!yes) return;
+    try {
+      await Data.users.setSuspended(u.id, suspend);
+      u.isSuspended = suspend;
+      renderUsers();
+      Data.log((suspend ? "Suspended account: " : "Restored account access: ") + u.name + " (" + (ROLE_META[u.role] ? ROLE_META[u.role].name : u.role) + ")");
+      Portal.toast(suspend ? u.name + " is suspended." : u.name + " can sign in again.");
+      refreshLog();
+    } catch (err) {
+      fail(err, suspend ? "suspend the account" : "restore account access");
     }
   }
 

@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261123-ims-connect-v3" />
-  <link rel="stylesheet" href="css/security.css?v=20261123-isolated-activity-filters" />
+  <link rel="stylesheet" href="css/portal.css?v=20261123-merged-ui" />
+  <link rel="stylesheet" href="css/security.css?v=20261123-security-merge" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -312,7 +312,20 @@
             <strong>Business Owner access</strong>
             <span>The Business Owner has full access to every module, branch, staff account, and system setting. Owner access is always enabled.</span>
           </aside>
-          <div class="role-grid" id="roleGrid"></div>
+          <div class="role-grid is-loading" id="roleGrid" role="group" aria-busy="true" aria-label="Role access controls">
+            <div class="role-skeleton" aria-hidden="true">
+              <div class="role-skeleton-head"><span></span><div><i></i><i></i></div></div>
+              <div class="role-skeleton-rows">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+            </div>
+            <div class="role-skeleton" aria-hidden="true">
+              <div class="role-skeleton-head"><span></span><div><i></i><i></i></div></div>
+              <div class="role-skeleton-rows">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+            </div>
+          </div>
         </section>
 
         <section class="section mt" aria-labelledby="usersTitle">
@@ -413,6 +426,6 @@
 
   <script src="js/portal.js?v=20261123-ims-connect-v3"></script>
   <script src="js/forms.js"></script>
-  <script src="js/security.js?v=20261123-isolated-activity-filters"></script>
+  <script src="js/security.js?v=20261123-security-merge"></script>
 </body>
 </html>

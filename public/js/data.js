@@ -43,6 +43,15 @@ window.Data = (function () {
     );
   }
 
+  function isMissingSuspendedColumn(error) {
+    const code = String(error && error.code || "");
+    const message = [error && error.message, error && error.details, error && error.hint]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return code === "42703" || code === "PGRST204" || (message.includes("is_suspended") && /column|schema cache|not found/.test(message));
+  }
+
   let lastWrite = 0; // ignore live-update echoes of our own writes
   const touch = () => (lastWrite = Date.now());
 
@@ -558,10 +567,17 @@ window.Data = (function () {
   const users = {
     async list() {
       if (mode === "supabase") {
-        const { data, error } = await needClient()
+        let { data, error } = await needClient()
           .from("profiles")
-          .select("id, full_name, email, role, branch, created_at")
+          .select("id, full_name, email, role, branch, is_suspended, created_at")
           .order("created_at", { ascending: true });
+
+        if (error && isMissingSuspendedColumn(error)) {
+          ({ data, error } = await needClient()
+            .from("profiles")
+            .select("id, full_name, email, role, branch, created_at")
+            .order("created_at", { ascending: true }));
+        }
 
         if (error) throw error;
 
@@ -571,6 +587,7 @@ window.Data = (function () {
           email: r.email || "",
           role: r.role,
           branch: r.branch || "",
+          isSuspended: Boolean(r.is_suspended),
         }));
       }
 
@@ -601,6 +618,20 @@ window.Data = (function () {
       lsWrite(USERS_KEY, all);
     },
 
+    async setSuspended(id, suspended) {
+      if (mode === "supabase") {
+        touch();
+        await adminApi("PUT", "/api/admin/users/" + encodeURIComponent(id) + "/suspension", { suspended: Boolean(suspended) });
+        touch();
+        return;
+      }
+
+      const all = await users.list();
+      const user = all.find((entry) => entry.id === id);
+      if (user) user.isSuspended = Boolean(suspended);
+      lsWrite(USERS_KEY, all);
+    },
+
     async create(p) {
       if (mode === "supabase") {
         touch();
@@ -616,6 +647,7 @@ window.Data = (function () {
         email: p.email,
         role: p.role,
         branch: p.branch || "",
+        isSuspended: false,
       });
       lsWrite(USERS_KEY, all);
     },
@@ -827,17 +859,22 @@ async uploadAvatar(file) {
 
       let { data, error } = await sb
         .from("profiles")
-        .select("full_name, role, branch, avatar_path")
+        .select("full_name, role, branch, avatar_path, is_suspended")
         .eq("id", s.user.id)
         .maybeSingle();
 
-      if (error && isMissingAvatarPathColumn(error)) {
-        profilePhotoColumnAvailable = false;
-        ({ data, error } = await sb
-          .from("profiles")
-          .select("full_name, role, branch")
-          .eq("id", s.user.id)
-          .maybeSingle());
+      if (error && (isMissingAvatarPathColumn(error) || isMissingSuspendedColumn(error))) {
+        const missingAvatar = isMissingAvatarPathColumn(error);
+        const missingSuspension = isMissingSuspendedColumn(error);
+        if (missingAvatar) profilePhotoColumnAvailable = false;
+        const columns = ["full_name", "role", "branch"];
+        if (!missingAvatar) columns.push("avatar_path");
+        if (!missingSuspension) columns.push("is_suspended");
+        ({ data, error } = await sb.from("profiles").select(columns.join(", ")).eq("id", s.user.id).maybeSingle());
+        if (error && isMissingSuspendedColumn(error) && columns.includes("is_suspended")) {
+          const fallbackColumns = columns.filter((column) => column !== "is_suspended");
+          ({ data, error } = await sb.from("profiles").select(fallbackColumns.join(", ")).eq("id", s.user.id).maybeSingle());
+        }
       } else if (!error) {
         profilePhotoColumnAvailable = true;
       }
@@ -865,6 +902,7 @@ async uploadAvatar(file) {
         role: data.role,
         branch: data.branch || "",
         avatarUrl,
+        isSuspended: Boolean(data.is_suspended),
       };
     },
 
@@ -939,6 +977,7 @@ async uploadAvatar(file) {
           role: currentUser.role,
           branch: currentUser.branch,
           avatarUrl: currentUser.avatarUrl,
+          isSuspended: Boolean(currentUser.isSuspended),
         },
         access: access,
         verifiedAt: authContextVerifiedAt,
@@ -1011,6 +1050,10 @@ async uploadAvatar(file) {
       const cached = readNavigationContext();
       const sessionAge = cached ? Date.now() - cached.sessionVerifiedAt : Infinity;
       if (cached && sessionAge >= 0 && sessionAge <= AUTH_SESSION_HANDOFF_MAX_AGE) {
+        if (cached.user.isSuspended) {
+          await auth.signOut();
+          return "suspended";
+        }
         currentUser = cached.user;
         cachedPermissionSnapshot = cached.access;
         authContextVerifiedAt = cached.verifiedAt;
@@ -1023,6 +1066,10 @@ async uploadAvatar(file) {
       if (!session || !session.user) return "signed-out";
 
       if (cached && cached.user.id === session.user.id) {
+        if (cached.user.isSuspended) {
+          await auth.signOut();
+          return "suspended";
+        }
         currentUser = cached.user;
         cachedPermissionSnapshot = cached.access;
         authContextVerifiedAt = cached.verifiedAt;
@@ -1032,6 +1079,10 @@ async uploadAvatar(file) {
 
       const profile = await auth.profile(session);
       if (!profile) return "denied";
+      if (profile.isSuspended) {
+        await auth.signOut();
+        return "suspended";
+      }
 
       currentUser = profile;
       cachedPermissionSnapshot = null;
@@ -1050,6 +1101,10 @@ async uploadAvatar(file) {
         }
         if (authResult.value === "denied") {
           window.location.replace("index.html?denied=1");
+          return never;
+        }
+        if (authResult.value === "suspended") {
+          window.location.replace("index.html?suspended=1");
           return never;
         }
         const authContext = authResult.value;

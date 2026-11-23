@@ -433,6 +433,52 @@ app.delete("/api/admin/users/:id", requireOwner, async (req, res) => {
   }
 });
 
+app.put("/api/admin/users/:id/suspension", requireOwner, async (req, res) => {
+  const id = String(req.params.id || "");
+  const suspended = req.body && req.body.suspended;
+  if (!UUID_PATTERN.test(id)) return res.status(400).json({ ok: false, message: "Invalid account." });
+  if (typeof suspended !== "boolean") return res.status(400).json({ ok: false, message: "Choose whether to suspend or restore this account." });
+  if (id === req.callerId) return res.status(400).json({ ok: false, message: "You can't suspend your own account." });
+
+  try {
+    const targetUrl = SUPABASE_URL + "/rest/v1/profiles?id=eq." + encodeURIComponent(id) + "&select=role,is_suspended";
+    const target = await fetch(targetUrl, { headers: supabaseHeaders() });
+    const rows = target.ok ? await target.json() : [];
+    if (!target.ok) return res.status(502).json({ ok: false, message: "Could not check the account. Confirm the user-suspension SQL migration has been applied." });
+    if (!rows.length) return res.status(404).json({ ok: false, message: "That account was not found." });
+    if (rows[0].role === "owner") return res.status(400).json({ ok: false, message: "The Business Owner account can't be suspended here." });
+    if (Boolean(rows[0].is_suspended) === suspended) return res.json({ ok: true, suspended });
+
+    const profileUrl = SUPABASE_URL + "/rest/v1/profiles?id=eq." + encodeURIComponent(id);
+    const profileUpdate = await fetch(profileUrl, {
+      method: "PATCH",
+      headers: { ...supabaseHeaders(), Prefer: "return=minimal" },
+      body: JSON.stringify({ is_suspended: suspended }),
+    });
+    if (!profileUpdate.ok) return res.status(502).json({ ok: false, message: "Could not update account status. Confirm the user-suspension SQL migration has been applied." });
+
+    const authUpdate = await fetch(SUPABASE_URL + "/auth/v1/admin/users/" + encodeURIComponent(id), {
+      method: "PUT",
+      headers: supabaseHeaders(),
+      body: JSON.stringify({ ban_duration: suspended ? "876000h" : "none" }),
+    });
+    if (!authUpdate.ok) {
+      await fetch(profileUrl, {
+        method: "PATCH",
+        headers: { ...supabaseHeaders(), Prefer: "return=minimal" },
+        body: JSON.stringify({ is_suspended: !suspended }),
+      }).catch(() => {});
+      return res.status(502).json({ ok: false, message: suspended
+        ? "Could not block this account in Supabase Auth. Its profile status was rolled back."
+        : "Could not restore this account in Supabase Auth. Its suspended status was kept." });
+    }
+    return res.json({ ok: true, suspended });
+  } catch (err) {
+    console.error("[APUYA] account suspension update failed:", err && err.message ? err.message : err);
+    return res.status(502).json({ ok: false, message: "We couldn't update the account status right now. Please try again." });
+  }
+});
+
 // Return JSON (not an HTML page) for bad requests or unexpected errors.
 app.use((err, req, res, next) => {
   if (err && err.type === "entity.parse.failed") {

@@ -11,6 +11,7 @@ create table if not exists public.profiles (
               check (role in ('owner', 'branch_manager', 'inventory_checker')),
   created_at  timestamptz not null default now()
 );
+alter table public.profiles add column if not exists is_suspended boolean not null default false;
 
 -- True only for signed-in users that have a row in "profiles".
 -- (Stops random sign-ups from reading or changing business data.)
@@ -21,7 +22,7 @@ security definer
 stable
 set search_path = public
 as $$
-  select exists (select 1 from public.profiles where id = auth.uid());
+  select exists (select 1 from public.profiles where id = auth.uid() and not is_suspended);
 $$;
 
 -- ---------- 2. Inventory per product and branch ----------
@@ -218,7 +219,7 @@ security definer
 stable
 set search_path = public
 as $$
-  select exists (select 1 from public.profiles where id = auth.uid() and role = 'owner');
+  select exists (select 1 from public.profiles where id = auth.uid() and role = 'owner' and not is_suspended);
 $$;
 
 -- Owners can do everything. Everyone else needs the feature switched on for their role.
@@ -234,7 +235,7 @@ as $$
             or exists (select 1 from public.role_permissions rp
                        where rp.role = p.role and rp.feature = f and rp.allowed)
      from public.profiles p
-     where p.id = auth.uid()),
+     where p.id = auth.uid() and not p.is_suspended),
     false);
 $$;
 

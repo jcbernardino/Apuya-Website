@@ -12,6 +12,15 @@
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[c]);
+  const setModeNote = (tone, message) => {
+    const note = $("imsModeNote");
+    if (!note) return;
+    note.className = "ims-mode-note " + tone;
+    const copy = note.querySelector(".ims-mode-copy");
+    if (copy) copy.textContent = message;
+    note.title = message;
+    note.setAttribute("aria-busy", String(tone === "is-loading"));
+  };
 
   const todayISO = () => {
     const d = new Date();
@@ -339,22 +348,16 @@
     $("imsSyncCount").textContent = runs.length.toLocaleString("en-PH");
     $("imsDiscrepancyBadge").textContent = `${mismatches} Discrepancy${mismatches === 1 ? "" : "ies"}`;
 
-    const mode = $("imsModeNote");
     if (window.Data?.mode === "supabase" && state.liveConnected) {
-      mode.className = "ims-mode-note is-connected";
-      mode.textContent = "Live IMS updates have reached this page. The records below come from the secure IMS feed.";
+      setModeNote("is-connected", "Live IMS updates have reached this page. The records below come from the secure IMS feed.");
     } else if (window.Data?.mode === "supabase" && state.liveFeedAvailable) {
-      mode.className = "ims-mode-note is-demo";
-      mode.textContent = "The live feed is reachable and is waiting for its first IMS update. No sample rows are being shown.";
+      setModeNote("is-demo", "The live feed is reachable and is waiting for its first IMS update. No sample rows are being shown.");
     } else if (window.Data?.mode === "supabase") {
-      mode.className = "ims-mode-note is-error";
-      mode.textContent = "The live IMS feed could not be reached. Use Sync Now to retry.";
+      setModeNote("is-error", "The live IMS feed could not be reached. Use Sync Now to retry.");
     } else if (state.remoteUnavailable) {
-      mode.className = "ims-mode-note is-demo";
-      mode.textContent = "Module database tables are not installed yet. Demo data is stored in this browser until the SQL setup is completed.";
+      setModeNote("is-demo", "Module database tables are not installed yet. Demo data is stored in this browser until the SQL setup is completed.");
     } else {
-      mode.className = "ims-mode-note is-demo";
-      mode.textContent = "Offline demo mode · imported records are saved in this browser only.";
+      setModeNote("is-demo", "Offline demo mode; records are saved in this browser.");
     }
 
     $("imsSyncBody").innerHTML = runs.slice(0, 5).map((run) => `
@@ -938,9 +941,7 @@
       render();
     } catch (error) {
       console.error("[APUYA IMS] Initialization failed:", error);
-      const note = $("imsModeNote");
-      note.className = "ims-mode-note is-error";
-      note.textContent = error.message || "Unable to load IMS module data.";
+      setModeNote("is-error", error.message || "Unable to load IMS module data.");
       showToast("IMS module could not load. Please refresh or contact the administrator.", "error");
     }
   }
