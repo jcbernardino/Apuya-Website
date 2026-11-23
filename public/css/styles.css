@@ -599,7 +599,3 @@ body::before {
         transform: none;
     }
 }
-/* Keep sign-in page opted in when a protected module redirects here. */
-@view-transition {
-  navigation: auto;
-}

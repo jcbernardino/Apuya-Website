@@ -7,12 +7,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261123-merged-ui" />
-  <link rel="stylesheet" href="css/security.css?v=20261123-security-merge" />
+  <link rel="stylesheet" href="css/portal.css?v=20261123-loading-ux-v1" />
+  <link rel="stylesheet" href="css/security.css?v=20261123-loading-ux-v1" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js?v=20261120-role-access-sync"></script>
+  <script src="js/data.js?v=20261123-loading-ux-v1"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 <body>
@@ -351,7 +351,9 @@
                     <th scope="col" class="ta-center">Action</th>
                   </tr>
                 </thead>
-                <tbody id="userBody"></tbody>
+                <tbody id="userBody" aria-busy="true">
+                  <tr><td colspan="5" class="muted ta-center"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading staff accounts…</span></td></tr>
+                </tbody>
               </table>
               <p class="empty-note" hidden>No accounts match your search.</p>
             </div>
@@ -414,7 +416,9 @@
                     <th scope="col">IP Address</th>
                   </tr>
                 </thead>
-                <tbody id="logBody"></tbody>
+                <tbody id="logBody" aria-busy="true">
+                  <tr><td colspan="4" class="muted ta-center"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading activity log…</span></td></tr>
+                </tbody>
               </table>
               <p class="empty-note" id="logEmpty" hidden>No activity logs match these filters.</p>
             </div>
@@ -424,8 +428,8 @@
     </div>
   </div>
 
-  <script src="js/portal.js?v=20261123-ims-connect-v3"></script>
+  <script src="js/portal.js?v=20261123-loading-ux-v1"></script>
   <script src="js/forms.js"></script>
-  <script src="js/security.js?v=20261123-security-merge"></script>
+  <script src="js/security.js?v=20261123-loading-ux-v1"></script>
 </body>
 </html>

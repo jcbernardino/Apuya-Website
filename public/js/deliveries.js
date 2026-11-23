@@ -38,6 +38,8 @@
     const list = document.getElementById("deliveryList");
     const empty = document.getElementById("deliveryEmpty");
     const countChip = document.getElementById("deliveryCount");
+    let tripsLoadState = "loading";
+    let tripsLoading = false;
     const errBox = document.getElementById("dlError");
     const fRider = document.getElementById("dlRider");
     const fType = document.getElementById("dlType");
@@ -330,6 +332,18 @@
       clearMiniMaps();
       list.querySelectorAll(".dl-item").forEach((n) => n.remove());
       empty.hidden = trips.length > 0;
+      list.setAttribute("aria-busy", "false");
+      if (!trips.length) {
+        empty.className = "empty-note";
+        if (tripsLoadState === "loading") {
+          empty.innerHTML = '<span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading deliveries…</span>';
+          list.setAttribute("aria-busy", "true");
+        } else if (tripsLoadState === "error") {
+          empty.innerHTML = 'Could not load delivery records. <button class="apuya-table-retry" type="button" data-delivery-retry>Retry</button>';
+        } else {
+          empty.textContent = "No deliveries yet. Add one using the form.";
+        }
+      }
 
       trips.forEach((t) => {
         const item = el("article", "dl-item");
@@ -590,26 +604,43 @@
       locate(t);
     });
 
-    await Data.ready; // signed-in + role check (Supabase mode)
-    if (window.Access && !Access.can("trip_accountability")) return; // this role has no delivery access
-    try {
-      trips = await Data.trips.list();
-    } catch (err) {
-      fail(err, "load the deliveries");
+    async function loadDeliveryTrips() {
+      if (tripsLoading) return;
+      tripsLoading = true;
+      tripsLoadState = "loading";
+      if (!trips.length) render();
+      try {
+        trips = await Data.trips.list();
+        tripsLoadState = "ready";
+        trips.forEach(drawTrip);
+      } catch (err) {
+        tripsLoadState = "error";
+        console.warn("[APUYA] Could not load deliveries:", err);
+      } finally {
+        tripsLoading = false;
+      }
+      render();
     }
 
-    trips.forEach(drawTrip);
-    render();
+    list.addEventListener("click", (event) => {
+      if (event.target.closest("[data-delivery-retry]")) void loadDeliveryTrips();
+    });
+
+    await Data.ready; // signed-in + role check (Supabase mode)
+    if (window.Access && !Access.can("trip_accountability")) return; // this role has no delivery access
+    await loadDeliveryTrips();
     loadRoutes();
 
     // Live updates: riders, approvals and pickups from other devices / tabs.
     Data.trips.subscribe(async () => {
       try {
         trips = await Data.trips.list();
+        tripsLoadState = "ready";
         redrawAll();
         render();
       } catch (err) {
         console.error("[APUYA] refresh failed:", err);
+        if (!trips.length) { tripsLoadState = "error"; render(); }
       }
     });
 

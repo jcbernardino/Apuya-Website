@@ -135,7 +135,79 @@ window.Portal = (function () {
     });
   }
 
-  return { toast: toast, confirm: confirmDialog };
+  const tableLoadStates = new WeakMap();
+
+  function finishTableLoad(body) {
+    const state = body && tableLoadStates.get(body);
+    if (!state) return false;
+    window.clearTimeout(state.timer);
+    tableLoadStates.delete(body);
+    body.setAttribute("aria-busy", "false");
+    return true;
+  }
+
+  function beginTableLoad(body, columns, label) {
+    if (!body) return { isCurrent: () => false, finish: () => false, fail: () => false };
+    const previousState = tableLoadStates.get(body);
+    if (previousState) window.clearTimeout(previousState.timer);
+    const state = { timer: 0 };
+    tableLoadStates.set(body, state);
+    body.setAttribute("aria-busy", "true");
+    state.timer = window.setTimeout(() => {
+      if (tableLoadStates.get(body) !== state) return;
+      const count = Math.max(3, Math.min(6, body.rows.length || 3));
+      const rows = Array.from({ length: count }, (_, rowIndex) => {
+        const row = document.createElement("tr");
+        row.className = "apuya-table-loading-row";
+        for (let columnIndex = 0; columnIndex < columns; columnIndex += 1) {
+          const cell = document.createElement("td");
+          if (rowIndex === 0 && columnIndex === 0) {
+            const status = document.createElement("span");
+            status.className = "sr-only";
+            status.textContent = label;
+            cell.appendChild(status);
+          }
+          const bar = document.createElement("span");
+          bar.className = "apuya-table-skeleton";
+          bar.setAttribute("aria-hidden", "true");
+          bar.style.width = ["68%", "82%", "56%", "74%", "62%", "88%"][(rowIndex + columnIndex) % 6];
+          cell.appendChild(bar);
+          row.appendChild(cell);
+        }
+        return row;
+      });
+      body.replaceChildren(...rows);
+    }, 150);
+    const isCurrent = () => tableLoadStates.get(body) === state;
+    const finish = () => isCurrent() && finishTableLoad(body);
+    const fail = (message, retry) => {
+      if (!finish()) return false;
+      const row = document.createElement("tr");
+      row.className = "apuya-table-error-row";
+      const cell = document.createElement("td");
+      cell.colSpan = Math.max(1, Number(columns) || 1);
+      const content = document.createElement("div");
+      content.className = "apuya-table-error-content";
+      const copy = document.createElement("span");
+      copy.textContent = message;
+      content.appendChild(copy);
+      if (typeof retry === "function") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "apuya-table-retry";
+        button.textContent = "Retry";
+        button.addEventListener("click", retry, { once: true });
+        content.appendChild(button);
+      }
+      cell.appendChild(content);
+      row.appendChild(cell);
+      body.replaceChildren(row);
+      return true;
+    };
+    return { isCurrent, finish, fail };
+  }
+
+  return { toast: toast, confirm: confirmDialog, beginTableLoad: beginTableLoad, finishTableLoad: finishTableLoad };
 })();
 
 /* ------------------------------------------------------------------
@@ -150,6 +222,29 @@ document.addEventListener("DOMContentLoaded", () => {
   const initialDocumentTitle = document.title;
   let navigationPending = false;
   let activeModuleFrame = null;
+  let navigationProgress = null;
+  let navigationProgressTimer = 0;
+
+  function showNavigationProgress() {
+    if (!navigationProgress) {
+      navigationProgress = document.createElement("div");
+      navigationProgress.id = "apuyaNavigationProgress";
+      navigationProgress.className = "apuya-navigation-progress";
+      navigationProgress.setAttribute("role", "status");
+      navigationProgress.setAttribute("aria-live", "polite");
+      navigationProgress.setAttribute("aria-atomic", "true");
+      navigationProgress.innerHTML = '<span class="apuya-navigation-progress-bar" aria-hidden="true"></span><span class="sr-only">Opening the selected page</span>';
+      document.body.appendChild(navigationProgress);
+    }
+    window.clearTimeout(navigationProgressTimer);
+    navigationProgressTimer = window.setTimeout(() => { navigationProgress.hidden = false; }, 150);
+  }
+
+  function hideNavigationProgress() {
+    window.clearTimeout(navigationProgressTimer);
+    navigationProgressTimer = 0;
+    if (navigationProgress) navigationProgress.hidden = true;
+  }
 
   if (moduleNav) {
     const currentPath = window.location.pathname.replace(/\/+$/, "").toLowerCase();
@@ -272,36 +367,6 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  function animateModuleSwap(frame, previousFrame) {
-    const reduceMotion = window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (reduceMotion || typeof frame.animate !== "function") {
-      if (previousFrame) previousFrame.remove();
-      return Promise.resolve();
-    }
-
-    const animations = [
-      frame.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 180,
-        easing: "ease-out",
-      }),
-    ];
-
-    if (previousFrame) {
-      animations.push(
-        previousFrame.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: 180,
-          easing: "ease-out",
-        })
-      );
-    }
-
-    return Promise.allSettled(animations.map((animation) => animation.finished))
-      .then(() => {
-        if (previousFrame) previousFrame.remove();
-      });
-  }
 
   async function navigateModule(href, options) {
     const settings = options || {};
@@ -343,6 +408,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (navigationPending) return false;
     navigationPending = true;
+    showNavigationProgress();
 
     let frame = null;
     try {
@@ -384,8 +450,6 @@ document.addEventListener("DOMContentLoaded", () => {
       const previousFrame = activeModuleFrame;
       activeModuleFrame = frame;
       frame.style.visibility = "visible";
-      frame.contentDocument.documentElement.classList.add("apuya-module-entering");
-
       if (settings.pushHistory !== false) {
         window.history.pushState({ apuyaModule: true }, "", finalUrl.href);
       } else if (finalUrl.href !== window.location.href) {
@@ -394,7 +458,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       document.title = frame.contentDocument.title || document.title;
       frame.contentWindow.focus();
-      await animateModuleSwap(frame, previousFrame);
+      if (previousFrame) previousFrame.remove();
       return true;
     } catch (err) {
       if (frame) frame.remove();
@@ -412,6 +476,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       return false;
     } finally {
+      hideNavigationProgress();
       navigationPending = false;
     }
   }

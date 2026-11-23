@@ -79,12 +79,11 @@
   /* ---------------- role cards ---------------- */
   function renderRoles() {
     const grid = document.getElementById("roleGrid");
-    const firstRender = grid.classList.contains("is-loading");
     grid.replaceChildren();
 
     Data.ROLES.filter((role) => role !== "owner").forEach((role) => {
       const meta = ROLE_META[role];
-      const card = el("section", "role-card" + (firstRender ? " is-entering" : ""));
+      const card = el("section", "role-card");
       card.setAttribute("aria-label", meta.name + " permissions");
 
       const head = el("div", "role-head");
@@ -159,6 +158,19 @@
   }
 
   async function refreshPerms() {
+    const grid = document.getElementById("roleGrid");
+    const retrying = Boolean(grid.querySelector(".role-load-error"));
+    if (retrying) {
+      const status = el("span", "apuya-loading-message", "Retrying role permissions…");
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      const spinner = el("span", "apuya-loading-spinner");
+      spinner.setAttribute("aria-hidden", "true");
+      status.prepend(spinner);
+      grid.replaceChildren(status);
+      grid.setAttribute("aria-busy", "true");
+    }
+
     try {
       const rows = await Data.permissions.list();
       perms = {};
@@ -168,19 +180,26 @@
       });
       renderRoles();
     } catch (err) {
-      const grid = document.getElementById("roleGrid");
-      if (grid.classList.contains("is-loading")) {
-        grid.replaceChildren(el("div", "role-load-error", "Couldn't load the role permissions. Reload the page to try again."));
+      const showInlineError = grid.classList.contains("is-loading") || retrying;
+      if (showInlineError) {
+        const message = el("div", "role-load-error", "Couldn't load the role permissions.");
+        const retry = el("button", "apuya-table-retry", "Retry");
+        retry.type = "button";
+        retry.addEventListener("click", refreshPerms);
+        message.appendChild(retry);
+        grid.replaceChildren(message);
         grid.classList.remove("is-loading");
         grid.setAttribute("aria-busy", "false");
+      } else {
+        fail(err, "load the permissions");
       }
-      fail(err, "load the permissions");
     }
   }
 
   /* ---------------- accounts ---------------- */
   function renderUsers() {
     const body = document.getElementById("userBody");
+    Portal.finishTableLoad(body);
     body.replaceChildren();
     const me = selfId();
 
@@ -243,11 +262,18 @@
   }
 
   async function refreshUsers() {
+    const body = document.getElementById("userBody");
+    const loading = Portal.beginTableLoad(body, 5, "Loading staff accounts");
     try {
-      users = await Data.users.list();
+      const rows = await Data.users.list();
+      if (!loading.isCurrent()) return;
+      users = rows;
+      loading.finish();
       renderUsers();
     } catch (err) {
-      fail(err, "load the accounts");
+      if (loading.fail("Could not load staff accounts.", () => { void refreshUsers(); })) {
+        console.warn("[APUYA] Could not load staff accounts:", err);
+      }
     }
   }
 
@@ -414,6 +440,7 @@
 
   function renderLog() {
     const body = document.getElementById("logBody");
+    Portal.finishTableLoad(body);
     body.replaceChildren();
     log.forEach((e) => {
       const tr = el("tr");
@@ -436,11 +463,18 @@
   }
 
   async function refreshLog() {
+    const body = document.getElementById("logBody");
+    const loading = Portal.beginTableLoad(body, 4, "Loading activity log");
     try {
-      log = await Data.activity.list(100);
+      const rows = await Data.activity.list(100);
+      if (!loading.isCurrent()) return;
+      log = rows;
+      loading.finish();
       renderLog();
     } catch (err) {
-      fail(err, "load the activity log");
+      if (loading.fail("Could not load the activity log.", () => { void refreshLog(); })) {
+        console.warn("[APUYA] Could not load the activity log:", err);
+      }
     }
   }
 

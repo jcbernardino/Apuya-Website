@@ -43,6 +43,8 @@
     realtimeChannel: null,
     remoteUnavailable: false,
     moduleReadError: null,
+    syncReadError: null,
+    validationReadError: null,
     liveFeedAvailable: false,
     liveFeedError: null,
     lastCheckedAt: null,
@@ -185,7 +187,9 @@
     ]);
     state.runs = runsResult.status === "fulfilled" && Array.isArray(runsResult.value) ? runsResult.value : [];
     state.records = recordsResult.status === "fulfilled" && Array.isArray(recordsResult.value) ? recordsResult.value : [];
-    state.moduleReadError = [runsResult, recordsResult].find((result) => result.status === "rejected")?.reason || null;
+    state.syncReadError = runsResult.status === "rejected" ? runsResult.reason : null;
+    state.validationReadError = recordsResult.status === "rejected" ? recordsResult.reason : null;
+    state.moduleReadError = state.syncReadError || state.validationReadError;
     state.remote = true;
     state.remoteUnavailable = false;
   }
@@ -360,18 +364,34 @@
       setModeNote("is-demo", "Offline demo mode; records are saved in this browser.");
     }
 
-    $("imsSyncBody").innerHTML = runs.slice(0, 5).map((run) => `
-      <tr data-filter-item data-date="${esc(run.started_at || "")}" data-branch="${esc(run.scope_branch || "")}">
-        <td><strong>${esc(run.sync_code || String(run.id || "").slice(0, 8))}</strong></td>
-        <td>${esc(run.source_name || "IMS")}</td>
-        <td>${esc(formatTime(run.started_at))}</td>
-        <td>${Number(run.records_received || 0).toLocaleString("en-PH")}</td>
-        <td><span class="ims-status ${esc(run.status)}">${esc(statusLabel(run.status))}</span></td>
-      </tr>`).join("") || `<tr><td colspan="5" class="ims-empty">${state.liveFeedAvailable ? "No IMS sync events have arrived yet. New source updates will appear here automatically." : "No sync history is available. Select Sync Now to retry the live feed."}</td></tr>`;
+    const syncBody = $("imsSyncBody");
+    Portal.finishTableLoad(syncBody);
+    if (!runs.length && state.syncReadError) {
+      Portal.beginTableLoad(syncBody, 5, "Loading sync history")
+        .fail("Could not load sync history.", () => { void refreshData(); });
+    } else {
+      syncBody.innerHTML = runs.slice(0, 5).map((run) => {
+        const syncCode = run.sync_code || String(run.id || "").slice(0, 8);
+        return '<tr data-filter-item data-date="' + esc(run.started_at || "") + '" data-branch="' + esc(run.scope_branch || "") + '">' +
+          '<td><strong title="' + esc(syncCode) + '">' + esc(syncCode) + '</strong></td>' +
+          '<td>' + esc(run.source_name || "IMS") + '</td>' +
+          '<td>' + esc(formatTime(run.started_at)) + '</td>' +
+          '<td>' + Number(run.records_received || 0).toLocaleString("en-PH") + '</td>' +
+          '<td><span class="ims-status ' + esc(run.status) + '">' + esc(statusLabel(run.status)) + '</span></td>' +
+          '</tr>';
+      }).join("") || '<tr><td colspan="5" class="ims-empty">' +
+        (state.liveFeedAvailable ? "No IMS sync events have arrived yet. New source updates will appear here automatically." : "No sync history is available. Select Sync Now to retry the live feed.") +
+        '</td></tr>';
+    }
 
     const filter = $("imsValidationFilter").value;
     const visibleRecords = records.filter((record) => !filter || record.validation_status === filter);
-    $("imsTransactionBody").innerHTML = visibleRecords.map((record) => {
+    const transactionBody = $("imsTransactionBody");
+    Portal.finishTableLoad(transactionBody);
+    if (!records.length && state.validationReadError) {
+      Portal.beginTableLoad(transactionBody, 8, "Loading validation records")
+        .fail("Could not load validation records.", () => { void refreshData(); });
+    } else transactionBody.innerHTML = visibleRecords.map((record) => {
       const status = record.validation_status || "pending";
       const note = record.validation_note || "";
       const statusText = status === "mismatched" && /quantity variance/i.test(note)
@@ -394,7 +414,7 @@
         </tr>`;
     }).join("") || `<tr><td colspan="8" class="ims-empty">${window.Data?.mode === "supabase" ? "No sale-level validation rows yet. IMS sends inventory, tank movement, and daily report records; use Import CSV to validate sales." : "No transaction records match this filter."}</td></tr>`;
 
-    $("imsNoValidation").hidden = visibleRecords.length > 0;
+    $("imsNoValidation").hidden = Boolean(state.validationReadError) || visibleRecords.length > 0;
     $("imsLastSyncStatus").textContent = latest ? statusLabel(latest.status) : (state.liveFeedAvailable ? "Waiting for IMS" : "Unavailable");
     $("imsConnectionState").textContent = state.liveConnected ? "IMS connected" : state.liveFeedAvailable ? "Waiting for IMS data" : "Connection unavailable";
     $("imsConnectionState").className = `ims-connection-pill ${state.liveConnected ? "is-connected" : "is-pending"}`;
@@ -499,7 +519,11 @@
   function renderLiveRecords() {
     const body = $("imsLiveRecordsBody");
     if (!body) return;
-    body.innerHTML = state.liveRows.map((row) => {
+    Portal.finishTableLoad(body);
+    if (state.liveFeedError && state.liveRows.length === 0) {
+      Portal.beginTableLoad(body, 4, "Loading live IMS records")
+        .fail("Could not load live IMS records.", () => { void refreshData(); });
+    } else body.innerHTML = state.liveRows.map((row) => {
       const summary = liveRecordSummary(row);
       return `<tr data-filter-item data-date="${esc(summary.date || row.source_event_at)}" data-branch="${esc(row.branch || "")}">
         <td>${esc(row.branch || "—")}</td>
@@ -838,6 +862,11 @@
   async function refreshData() {
     if (state.loading) return;
     state.loading = true;
+    [
+      [$("imsSyncBody"), 5, "Loading synchronization history"],
+      [$("imsLiveRecordsBody"), 4, "Loading live IMS records"],
+      [$("imsTransactionBody"), 8, "Loading validation records"],
+    ].forEach(([body, columns, message]) => Portal.beginTableLoad(body, columns, message));
     const syncButton = $("imsSyncNowBtn");
     if (syncButton) {
       syncButton.disabled = true;
@@ -942,7 +971,10 @@
     } catch (error) {
       console.error("[APUYA IMS] Initialization failed:", error);
       setModeNote("is-error", error.message || "Unable to load IMS module data.");
-      showToast("IMS module could not load. Please refresh or contact the administrator.", "error");
+      [[$("imsSyncBody"), 5], [$("imsLiveRecordsBody"), 4], [$("imsTransactionBody"), 8]].forEach(([body, columns]) => {
+        Portal.beginTableLoad(body, columns, "Loading IMS data")
+          .fail("IMS data could not load.", () => { void refreshData(); });
+      });
     }
   }
 

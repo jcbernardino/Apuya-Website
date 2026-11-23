@@ -229,16 +229,10 @@
     return tr;
   }
 
-  function showTableLoadError(id, columns, message) {
-    const body = document.getElementById(id);
-    if (!body || body.getAttribute("aria-busy") !== "true") return;
-    body.replaceChildren(emptyRow(columns, message));
-    body.setAttribute("aria-busy", "false");
-  }
-
   /* ---------------- inventory ---------------- */
   function renderInventory() {
     const body = document.getElementById("invBody");
+    Portal.finishTableLoad(body);
     const bullets = document.getElementById("bulletList");
     body.replaceChildren();
     bullets.querySelectorAll(".bullet-row").forEach((n) => n.remove());
@@ -331,12 +325,18 @@
   }
 
   async function refreshInventory() {
+    const body = document.getElementById("invBody");
+    const loading = Portal.beginTableLoad(body, 11, "Loading stock records");
     try {
-      inventory = await Data.inventory.list();
+      const rows = await Data.inventory.list();
+      if (!loading.isCurrent()) return;
+      inventory = rows;
+      loading.finish();
       renderInventory();
     } catch (err) {
-      showTableLoadError("invBody", 11, "Could not load stock records. Refresh and try again.");
-      fail(err, "load the stock records");
+      if (loading.fail("Could not load stock records.", () => { void refreshInventory(); })) {
+        console.warn("[APUYA] Could not load stock records:", err);
+      }
     }
   }
 
@@ -532,6 +532,7 @@
 
   function renderTanks() {
     const body = document.getElementById("tankBody");
+    Portal.finishTableLoad(body);
     body.replaceChildren();
     if (tanks.length === 0) body.appendChild(emptyRow(6, "No tanks yet. Use \u201CAdd Tank\u201D."));
 
@@ -591,12 +592,18 @@
   }
 
   async function refreshTanks() {
+    const body = document.getElementById("tankBody");
+    const loading = Portal.beginTableLoad(body, 6, "Loading tank assets");
     try {
-      tanks = await Data.tanks.list();
+      const rows = await Data.tanks.list();
+      if (!loading.isCurrent()) return;
+      tanks = rows;
+      loading.finish();
       renderTanks();
     } catch (err) {
-      showTableLoadError("tankBody", 6, "Could not load tank assets. Refresh and try again.");
-      fail(err, "load the tanks");
+      if (loading.fail("Could not load tank assets.", () => { void refreshTanks(); })) {
+        console.warn("[APUYA] Could not load tank assets:", err);
+      }
     }
   }
 
@@ -655,6 +662,7 @@
 
   function renderTrips() {
     const body = document.getElementById("tripBody");
+    Portal.finishTableLoad(body);
     body.replaceChildren();
     if (trips.length === 0) body.appendChild(emptyRow(9, "No trips yet. Use \u201CAdd Trip\u201D."));
 
@@ -707,12 +715,18 @@
   }
 
   async function refreshTrips() {
+    const body = document.getElementById("tripBody");
+    const loading = Portal.beginTableLoad(body, 9, "Loading trips");
     try {
-      trips = await Data.trips.list();
+      const rows = await Data.trips.list();
+      if (!loading.isCurrent()) return;
+      trips = rows;
+      loading.finish();
       renderTrips();
     } catch (err) {
-      showTableLoadError("tripBody", 9, "Could not load trips. Refresh and try again.");
-      fail(err, "load the trips");
+      if (loading.fail("Could not load trips.", () => { void refreshTrips(); })) {
+        console.warn("[APUYA] Could not load trips:", err);
+      }
     }
   }
 

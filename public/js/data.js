@@ -1006,7 +1006,10 @@ async uploadAvatar(file) {
   if (mode === "supabase" && root.hasAttribute("data-protected")) {
     root.classList.add("auth-pending");
 
-    const show = () => root.classList.remove("auth-pending");
+    const show = () => {
+      root.classList.remove("auth-pending");
+      document.getElementById("apuyaAuthCheckStatus")?.remove();
+    };
     const never = new Promise(() => {});
 
     async function refreshNavigationContext() {
@@ -1154,6 +1157,17 @@ async uploadAvatar(file) {
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    if (root.classList.contains("auth-pending")) {
+      const status = document.createElement("div");
+      status.id = "apuyaAuthCheckStatus";
+      status.className = "apuya-auth-check-status";
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      status.setAttribute("aria-atomic", "true");
+      status.innerHTML = '<span class="apuya-auth-check-spinner" aria-hidden="true"></span><span>Checking your access…</span>';
+      document.body.appendChild(status);
+    }
+
     // Signed-in user shown in the sidebar.
     ready.then(() => {
       if (!currentUser) return;
