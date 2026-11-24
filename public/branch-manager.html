@@ -17,7 +17,7 @@
   >
 
   <!-- Shared Admin design system -->
-  <link rel="stylesheet" href="css/portal.css?v=20261123-loading-ux-v1">
+  <link rel="stylesheet" href="css/portal.css">
   <link rel="stylesheet" href="css/filters.css">
 
   <!-- Branch Manager page-specific styles -->
@@ -25,7 +25,7 @@
 
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js?v=20261123-loading-ux-v1"></script>
+  <script src="js/data.js?v=20261120-role-access-sync"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 
@@ -38,7 +38,7 @@
     <aside class="sidebar" id="branchSidebar">
 
       <div class="sidebar-brand">
-        <div class="brand-logo">A</div>
+        <img class="brand-logo" src="assets/images/apuya-logo-dss.svg" alt="iWeb APUYA logo">
         <div>
           <h2>APUYA: DSS</h2>
           <small>Branch Management</small>
@@ -955,7 +955,15 @@
           window.scrollTo({ top: 0, behavior: "auto" });
         };
 
-        updateSection();
+        const canAnimate =
+          typeof document.startViewTransition === "function" &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        if (canAnimate) {
+          document.startViewTransition(updateSection);
+        } else {
+          updateSection();
+        }
       }
 
       navLinks.forEach(link => {

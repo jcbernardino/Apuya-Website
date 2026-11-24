@@ -7,7 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="preload" href="assets/images/apuya-logo-dss.svg" as="image" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/styles.css?v=apuya-splash-logo-v2" />
   <script>
     // A Supabase password-recovery link opens this page with a token in the address.
     // Hand it over to the reset page so the person can choose a new password.
@@ -144,13 +145,83 @@
   </symbol>
 </svg>
 
-  <div class="splash-screen" id="splashScreen">
-    <div class="splash-content">
-      <div class="login-brand splash-logo-wrap">
+  <div class="splash-screen apuya-splash-intro" id="splashScreen">
+    <div class="splash-intro-stage">
+      <div class="splash-intro-letters" aria-hidden="true">
+        <!-- Wordmark tiles in the order shown on the logo. -->
+        <span class="splash-intro-glyph" style="--letter:0;--x:0;--w:412;--h:724"></span>
+        <span class="splash-intro-glyph" style="--letter:1;--x:412;--w:104"></span>
+        <span class="splash-intro-glyph" style="--letter:2;--x:516;--w:329;--glyph-clip:polygon(0 0,99.696% 0%,99.696% 50.71%,92.401% 61.258%,88.146% 68.357%,84.498% 87.018%,84.498% 100%,0 100%)"></span>
+        <span class="splash-intro-glyph" style="--letter:3;--x:794;--w:157;--glyph-clip:polygon(100% 0,100% 100%,0% 100%,0% 87.018%,7.643% 68.357%,16.561% 61.258%,31.847% 50.71%,31.847% 0%)"></span>
+        <span class="splash-intro-glyph" style="--letter:4;--x:951;--w:161"></span>
+        <span class="splash-intro-glyph" style="--letter:5;--x:1112;--w:262"></span>
+        <span class="splash-intro-glyph" style="--letter:6;--x:1374;--w:170"></span>
+        <span class="splash-intro-glyph" style="--letter:7;--x:1544;--w:183"></span>
+        <span class="splash-intro-glyph" style="--letter:8;--x:1727;--w:182;--glyph-clip:polygon(0 0,99.451% 0%,99.451% 51.724%,92.857% 69.371%,82.967% 89.249%,82.967% 100%,0 100%)"></span>
+        <span class="splash-intro-glyph" style="--letter:9;--x:1878;--w:294;--glyph-clip:polygon(100% 0,100% 100%,0% 100%,0% 89.249%,6.122% 69.371%,10.204% 51.724%,10.204% 0%)"></span>
+        <!-- Tagline tiles follow the wordmark, one character at a time. -->
+        <!-- WEB-BASED -->
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:0;--x:412;--w:57"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:1;--x:469;--w:31"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:2;--x:500;--w:36"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:3;--x:536;--w:18"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:4;--x:554;--w:33"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:5;--x:587;--w:37"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:6;--x:624;--w:32"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:7;--x:656;--w:34"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:8;--x:690;--w:32"></span>
+        <!-- OPERATIONS -->
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:9;--x:732;--w:45"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:10;--x:777;--w:33"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:11;--x:810;--w:32"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:12;--x:842;--w:36"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:13;--x:878;--w:33"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:14;--x:911;--w:29"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:15;--x:940;--w:12"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:16;--x:952;--w:40"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:17;--x:992;--w:33"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:18;--x:1025;--w:38"></span>
+        <!-- & -->
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:19;--x:1068;--w:48"></span>
+        <!-- DISTRIBUTION -->
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:20;--x:1117;--w:43"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:21;--x:1160;--w:12"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:22;--x:1172;--w:32"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:23;--x:1204;--w:32"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:24;--x:1236;--w:37"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:25;--x:1273;--w:11"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:26;--x:1284;--w:36"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:27;--x:1320;--w:34"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:28;--x:1354;--w:32"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:29;--x:1386;--w:13"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:30;--x:1399;--w:39"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:31;--x:1438;--w:38"></span>
+        <!-- MANAGEMENT -->
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:32;--x:1482;--w:45"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:33;--x:1527;--w:37"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:34;--x:1564;--w:33"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:35;--x:1597;--w:38"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:36;--x:1635;--w:38"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:37;--x:1673;--w:32"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:38;--x:1705;--w:42"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:39;--x:1747;--w:33"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:40;--x:1780;--w:33"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:41;--x:1813;--w:36"></span>
+        <!-- SYSTEM -->
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:42;--x:1853;--w:37"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:43;--x:1890;--w:35"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:44;--x:1925;--w:30"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:45;--x:1955;--w:33"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:46;--x:1988;--w:32"></span>
+        <span class="splash-intro-glyph splash-intro-glyph--tagline" style="--letter:47;--x:2020;--w:152"></span>
+      </div>
+      <div class="splash-intro-art">
         <img
-          class="brand-logo"
-          src="assets/images/apuya-logo.png"
-          alt="APUYA: DSS - General Merchandise & Apuya LPG Trading Station & LPG Accessories"
+          class="splash-intro-logo"
+          src="assets/images/apuya-logo-dss.svg"
+          alt="iWebApuya"
+          width="2172"
+          height="724"
           onerror="this.onerror=null; this.replaceWith(Object.assign(document.createElement('div'), { className: 'brand-logo-fallback', textContent: 'APUYA: DSS' }));"
         />
       </div>
@@ -161,7 +232,7 @@
     <div class="login-brand">
       <img
         class="brand-logo"
-        src="assets/images/apuya-logo.png"
+        src="assets/images/apuya-logo-dss.svg"
         alt="APUYA: DSS - General Merchandise & Apuya LPG Trading Station & LPG Accessories"
         onerror="this.onerror=null; this.replaceWith(Object.assign(document.createElement('div'), { className: 'brand-logo-fallback', textContent: 'APUYA: DSS' }));"
       />
@@ -369,6 +440,6 @@
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/data.js?v=20261123-loading-ux-v1"></script>
-  <script src="js/main.js?v=20261120-reset-email-state"></script>
+  <script src="js/main.js?v=apuya-splash-handoff"></script>
 </body>
 </html>

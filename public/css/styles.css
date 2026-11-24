@@ -38,7 +38,7 @@ body::before {
   display: grid;
   place-content: center;
   padding: clamp(16px, 5vw, 28px);
-  background: #e7f7f3;
+  --splash-logo-width: 460px;
   z-index: 10;
   opacity: 1;
   transition: opacity 0.5s ease;
@@ -49,23 +49,182 @@ body::before {
   pointer-events: none;
 }
 
-.splash-content {
-  display: grid;
-  justify-items: center;
-  gap: clamp(20px, 4vw, 32px);
+/* Four second splash sequence. The tiles and final image use the same logo PNG. */
+.apuya-splash-intro {
+  --splash-logo-image: url("../assets/images/apuya-logo-dss.svg");
+  --splash-logo-complete: 2650ms;
+  --splash-logo-shadow: drop-shadow(0 0 1px #132329) drop-shadow(0 1px 1px #132329b0);
+  isolation: isolate;
+  overflow: hidden;
 }
 
-.splash-logo-wrap {
-  opacity: 0;
-  transform: translateY(14px) scale(0.9);
-  animation: splashLogoIn 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+.splash-intro-stage {
+  position: relative;
+  width: min(var(--splash-logo-width, 600px), 84vw, 112vh);
+  max-width: 100%;
 }
 
-@keyframes splashLogoIn {
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+.splash-intro-logo {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.splash-intro-art,
+.splash-intro-letters {
+  filter: var(--splash-logo-shadow);
+}
+
+.splash-intro-letters {
+  display: none;
+}
+
+/* Move the logo between its rendered splash and login positions. */
+.splash-logo-handoff .splash-intro-logo,
+.splash-logo-handoff #loginPage .brand-logo {
+  view-transition-name: apuya-splash-logo;
+}
+
+html.splash-logo-handoff::view-transition-group(root) {
+  animation-duration: 500ms;
+}
+
+html.splash-logo-handoff::view-transition-group(apuya-splash-logo) {
+  z-index: 1;
+  animation-duration: 650ms;
+  animation-timing-function: cubic-bezier(.22, .7, .24, 1);
+}
+
+html.splash-logo-handoff::view-transition-old(apuya-splash-logo) {
+  display: none;
+}
+
+html.splash-logo-handoff::view-transition-new(apuya-splash-logo) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.splash-logo-handoff #loginPage {
+  transition: none;
+}
+
+@property --splash-reveal-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 360deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (width: 1cqw) {
+    .splash-intro-stage {
+      container-type: inline-size;
+    }
+
+    .splash-intro-stage::after {
+      content: "";
+      position: absolute;
+      top: 49%;
+      left: 9.5%;
+      width: 15%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: conic-gradient(transparent 60%, #78cdbf 90% 95%, transparent 98%);
+      mask-image: radial-gradient(ellipse, transparent 55%, #000 59% 67%, transparent 71%);
+      pointer-events: none;
+      opacity: 0;
+      animation: splash-mascot-swoosh 460ms cubic-bezier(.22, .7, .3, 1) 180ms both;
+    }
+
+    .splash-intro-art {
+      opacity: 0;
+      animation: splash-complete-logo var(--splash-logo-complete) step-end both;
+    }
+
+    .splash-intro-letters {
+      --splash-unit: calc(100cqw / 2172);
+      position: absolute;
+      inset: 0;
+      display: block;
+      pointer-events: none;
+      animation: splash-tiles-out var(--splash-logo-complete) step-end both;
+    }
+
+    .splash-intro-glyph {
+      position: absolute;
+      left: calc(var(--x) * var(--splash-unit));
+      top: calc(var(--y, 0) * var(--splash-unit));
+      width: calc(var(--w) * var(--splash-unit));
+      height: calc(var(--h, 493) * var(--splash-unit));
+      clip-path: var(--glyph-clip, none);
+      background-image: var(--splash-logo-image);
+      background-repeat: no-repeat;
+      background-size: 100cqw auto;
+      background-position:
+        calc(-1 * var(--x) * var(--splash-unit))
+        calc(-1 * var(--y, 0) * var(--splash-unit));
+      mask-image: linear-gradient(to right, #000 46%, transparent 49%);
+      mask-size: 260% 100%;
+      mask-repeat: no-repeat;
+      opacity: 0;
+      animation: splash-glyph-trace 285ms cubic-bezier(.2, .68, .33, 1)
+        calc(680ms + (var(--letter) - 1) * 145ms) both;
+    }
+
+    .splash-intro-glyph:nth-of-type(even) {
+      --splash-glyph-rise: -10%;
+      --splash-glyph-tilt: 14deg;
+    }
+
+    .splash-intro-glyph:first-of-type {
+      mask-image: conic-gradient(from 250deg, #000 0deg var(--splash-reveal-angle), transparent 0deg);
+      mask-size: 100% 100%;
+      animation: splash-mascot-trace 470ms cubic-bezier(.18, .75, .3, 1) 180ms both;
+    }
+
+    .splash-intro-glyph--tagline {
+      --y: 493;
+      --h: 58;
+      animation: splash-tagline-land 100ms ease-out calc(2210ms + var(--letter) * 4.5ms) both;
+    }
   }
+}
+
+@keyframes splash-mascot-swoosh {
+  from { opacity: 0; transform: translate(-50%, -50%) rotate(-155deg) scale(.65); }
+  28% { opacity: 1; }
+  69% { opacity: 1; }
+  to { opacity: 0; transform: translate(-50%, -50%) rotate(135deg) scale(1.04); }
+}
+
+@keyframes splash-mascot-trace {
+  from { --splash-reveal-angle: 0deg; opacity: 0; transform: scale(.88) rotate(-11deg); }
+  25% { opacity: 1; }
+  to { --splash-reveal-angle: 360deg; opacity: 1; transform: none; }
+}
+
+@keyframes splash-glyph-trace {
+  from {
+    opacity: 0;
+    mask-position: right center;
+    transform: translate(7%, var(--splash-glyph-rise, 10%)) rotate(var(--splash-glyph-tilt, -12deg)) scale(.84);
+  }
+  35% { opacity: 1; }
+  to { opacity: 1; mask-position: left center; transform: none; }
+}
+
+@keyframes splash-tagline-land {
+  from { opacity: 0; mask-position: right center; transform: translateY(24%); }
+  to { opacity: 1; mask-position: left center; transform: none; }
+}
+
+@keyframes splash-complete-logo {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes splash-tiles-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 .login-page {
@@ -459,11 +618,6 @@ body::before {
     transition: none !important;
     animation: none !important;
   }
-
-  .splash-logo-wrap {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 .field-hint {
@@ -599,3 +753,4 @@ body::before {
         transform: none;
     }
 }
+

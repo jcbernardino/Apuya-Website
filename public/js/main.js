@@ -32,6 +32,22 @@
   });
 })();
 
+function startSplashLogoHandoff(splashLogo, loginLogo, showLogin) {
+  if (typeof document.startViewTransition !== "function" ||
+      !splashLogo?.naturalWidth || !loginLogo?.naturalWidth) {
+    return false;
+  }
+
+  const root = document.documentElement;
+  const clearHandoff = () => root.classList.remove("splash-logo-handoff");
+  root.classList.add("splash-logo-handoff");
+  const transition = document.startViewTransition(showLogin);
+  // The browser may skip the animation while still showing the login page.
+  transition.ready.catch(() => {});
+  transition.finished.then(clearHandoff, clearHandoff);
+  return true;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const MIN_PASSWORD_LENGTH = 6;
@@ -41,9 +57,28 @@ document.addEventListener("DOMContentLoaded", () => {
 
   try {
     if (splashScreen && loginPage) {
-      const SPLASH_DURATION_MS = 1800;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const SPLASH_DURATION_MS = reduceMotion ? 1800 : 4000;
 
       window.setTimeout(() => {
+        const showLogin = () => {
+          loginPage.hidden = false;
+          loginPage.classList.add("is-visible");
+          splashScreen.remove();
+        };
+        if (reduceMotion) {
+          showLogin();
+          return;
+        }
+
+        if (startSplashLogoHandoff(
+          splashScreen.querySelector(".splash-intro-logo"),
+          loginPage.querySelector(".brand-logo"),
+          showLogin
+        )) {
+          return;
+        }
+
         loginPage.hidden = false;
 
         // Force layout so the opacity transition actually runs.
