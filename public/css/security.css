@@ -139,24 +139,96 @@
   font-weight: 600;
 }
 
-/* ---------------- Role cards ---------------- */
-.owner-access-note {
+/* ---------------- Access note + role cards ---------------- */
+.access-title-row {
   display: flex;
   align-items: center;
-  gap: 10px 16px;
-  margin: 0 0 12px;
-  padding: 12px 16px;
-  border: 1px solid var(--card-line);
-  border-left: 4px solid var(--teal);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--muted);
-  line-height: 1.5;
+  gap: 8px;
+  margin-bottom: 2px;
 }
 
-.owner-access-note strong {
+.access-title-row .section-title {
+  margin: 0;
+}
+
+.owner-access-help {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
   flex: 0 0 auto;
-  color: var(--teal-ink);
+}
+
+.owner-access-help-trigger {
+  display: grid;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--teal-line, #43b8ae);
+  border-radius: 50%;
+  background: var(--teal-soft, #e6f7f5);
+  color: var(--teal-ink, #0a6b65);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: help;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.owner-access-help-trigger:hover,
+.owner-access-help-trigger:focus-visible {
+  border-color: var(--teal, #00857e);
+  background: var(--teal, #00857e);
+  color: #fff;
+}
+
+.owner-access-help-trigger:focus-visible {
+  outline: 3px solid rgb(0 133 126 / 22%);
+  outline-offset: 2px;
+}
+
+.owner-access-popover {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: -2px;
+  z-index: 20;
+  width: min(310px, calc(100vw - 40px));
+  padding: 12px 14px;
+  border: 1px solid var(--card-line, #a9ded9);
+  border-left: 3px solid var(--teal, #00857e);
+  border-radius: 8px;
+  background: var(--card, #fff);
+  box-shadow: 0 10px 24px rgb(16 58 56 / 16%);
+  color: var(--muted, #607c79);
+  line-height: 1.5;
+  animation: owner-access-popover-in 150ms ease-out both;
+}
+
+.owner-access-popover[hidden] {
+  display: none;
+}
+
+.owner-access-popover strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--teal-ink, #0a6b65);
+  font-size: 13px;
+}
+
+.owner-access-popover p {
+  margin: 0;
+  font-size: 12px;
+}
+
+@keyframes owner-access-popover-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owner-access-help-trigger { transition: none; }
+  .owner-access-popover { animation: none; }
 }
 
 .role-grid {

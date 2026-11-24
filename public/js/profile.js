@@ -20,19 +20,31 @@ document.addEventListener("DOMContentLoaded", async function () {
   const profileLogoutConfirm = $("profileLogoutConfirm");
   const profileLogoutError = $("profileLogoutError");
   const avatar = $("profileAvatar");
+  const avatarContent = $("profileAvatarContent");
   const avatarUpload = $("avatarUpload");
   const uploadPhotoButton = $("uploadPhotoButton");
-  const takePhotoButton = $("takePhotoButton");
   const profilePhotoMessage = $("profilePhotoMessage");
+  const accountInfoNote = $("accountInfoNote");
+  const photoEditor = $("profilePhotoEditor");
+  const photoCropStage = $("photoCropStage");
+  const photoCropImage = $("photoCropImage");
+  const photoCropZoom = $("photoCropZoom");
+  const photoCropZoomValue = $("photoCropZoomValue");
+  const photoCropReset = $("photoCropReset");
+  const photoEditorSave = $("photoEditorSave");
+  const photoEditorStatus = $("photoEditorStatus");
 
   let profileLoaded = false;
-  let cameraStream = null;
-  let cameraModal = null;
-  let capturedBlob = null;
-  let capturedPreviewUrl = null;
+  let photoSourceUrl = "";
+  let cropBaseScale = 1;
+  let cropZoom = 1;
+  let cropOffset = { x: 0, y: 0 };
+  let cropDrag = null;
   let uploadInProgress = false;
   let logoutInProgress = false;
   let previousBodyOverflow = "";
+  let photoEditorPreviousOverflow = "";
+  let photoEditorReturnFocus = null;
 
   function showPasswordMessage(text, type = "") {
     passwordMessage.textContent = text;
@@ -49,8 +61,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     const photosReady = window.Data.auth.profilePhotosReady !== false;
     const canUsePhotos = enabled && photosReady;
     avatarUpload.disabled = !canUsePhotos;
+    avatar.disabled = !canUsePhotos;
     uploadPhotoButton.disabled = !canUsePhotos;
-    takePhotoButton.disabled = !canUsePhotos;
   }
 
   function getInitials(name) {
@@ -68,10 +80,10 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   function showAvatar(url, name) {
-    avatar.replaceChildren();
+    avatarContent.replaceChildren();
 
     if (!url) {
-      avatar.textContent = getInitials(name);
+      avatarContent.textContent = getInitials(name);
       return;
     }
 
@@ -81,10 +93,10 @@ document.addEventListener("DOMContentLoaded", async function () {
     image.className = "profile-avatar-image";
 
     image.addEventListener("error", function () {
-      avatar.textContent = getInitials(name);
+      avatarContent.textContent = getInitials(name);
     }, { once: true });
 
-    avatar.appendChild(image);
+    avatarContent.appendChild(image);
   }
 
   async function loadProfile() {
@@ -96,19 +108,19 @@ document.addEventListener("DOMContentLoaded", async function () {
       );
     }
 
-    const session = await window.Data.auth.session();
-
-    if (!session) {
-      window.location.replace("index.html");
-      return;
-    }
-
-    const profile = await window.Data.auth.profile();
+    // Reuse the validated profile snapshot; older navigation snapshots may not have email.
+    const profile = window.Data.user;
 
     if (!profile) {
       throw new Error(
         "Your profile could not be loaded. Contact the Business Owner."
       );
+    }
+
+    let email = profile.email || "";
+    if (!email) {
+      const session = await window.Data.auth.session();
+      email = session && session.user ? session.user.email || "" : "";
     }
 
     const name = profile.name || "Unnamed User";
@@ -117,9 +129,14 @@ document.addEventListener("DOMContentLoaded", async function () {
     $("profileNameHeading").textContent = name;
     $("profileRoleHeading").textContent = role;
     $("fullName").value = name;
-    $("email").value = profile.email || "";
+    $("email").value = email;
     $("role").value = role;
     $("branch").value = profile.branch || "All branches / Not assigned";
+
+    accountInfoNote.textContent = profile.role === "owner"
+      ? "Your account details are read-only here. As Business Owner, you have full access to all modules, branches, staff accounts, and system settings."
+      : "Your account information is read-only on this page. Contact the Business Owner if your name, role, or branch assignment needs to be corrected.";
+    accountInfoNote.hidden = false;
 
     showAvatar(profile.avatarUrl, name);
     profileLoaded = true;
@@ -305,9 +322,9 @@ document.addEventListener("DOMContentLoaded", async function () {
   async function uploadProfilePhoto(file) {
     if (!file || uploadInProgress) return;
 
-    const previousImage = avatar.querySelector("img");
+    const previousImage = avatarContent.querySelector("img");
     const previousSrc = previousImage ? previousImage.src : "";
-    const previousText = avatar.textContent;
+    const previousText = avatarContent.textContent;
 
     const allowedTypes = [
       "image/jpeg",
@@ -338,6 +355,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     try {
       showProfilePhotoMessage("Uploading profile picture...");
+      profilePhotoMessage.focus();
 
       // Keep using the existing Supabase avatar-upload method.
       const avatarUrl = await window.Data.auth.uploadAvatar(file);
@@ -346,6 +364,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         throw new Error("The upload did not return a profile image URL.");
       }
 
+      window.Data.auth.rememberAvatarUrl(avatarUrl);
       showAvatar(avatarUrl, $("fullName").value);
 
       showProfilePhotoMessage(
@@ -363,437 +382,237 @@ document.addEventListener("DOMContentLoaded", async function () {
       if (previousSrc) {
         showAvatar(previousSrc, $("fullName").value);
       } else if (previousText) {
-        avatar.textContent = previousText;
+        avatarContent.textContent = previousText;
       }
     } finally {
       uploadInProgress = false;
       setPhotoControlsEnabled(profileLoaded);
       avatarUpload.value = "";
+      if (profileLoaded && !avatar.disabled) avatar.focus();
     }
   }
 
-  function stopCamera() {
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((track) => track.stop());
-      cameraStream = null;
+  function clampCropOffset() {
+    const stageWidth = photoCropStage.clientWidth;
+    const stageHeight = photoCropStage.clientHeight;
+    const scale = cropBaseScale * cropZoom;
+    const imageWidth = photoCropImage.naturalWidth * scale;
+    const imageHeight = photoCropImage.naturalHeight * scale;
+    cropOffset.x = Math.max(stageWidth - imageWidth, Math.min(0, cropOffset.x));
+    cropOffset.y = Math.max(stageHeight - imageHeight, Math.min(0, cropOffset.y));
+  }
+
+  function updateCropPreview() {
+    if (!photoCropImage.naturalWidth || !photoCropImage.naturalHeight) return;
+    const scale = cropBaseScale * cropZoom;
+    photoCropImage.style.width = photoCropImage.naturalWidth * scale + "px";
+    photoCropImage.style.height = photoCropImage.naturalHeight * scale + "px";
+    clampCropOffset();
+    photoCropImage.style.transform = "translate(" + cropOffset.x + "px, " + cropOffset.y + "px)";
+    photoCropZoomValue.textContent = Math.round(cropZoom * 100) + "%";
+  }
+
+  function resetPhotoCrop() {
+    if (!photoCropImage.naturalWidth || !photoCropImage.naturalHeight) return;
+    const stageWidth = photoCropStage.clientWidth;
+    const stageHeight = photoCropStage.clientHeight;
+    cropBaseScale = Math.max(stageWidth / photoCropImage.naturalWidth, stageHeight / photoCropImage.naturalHeight);
+    cropZoom = 1;
+    cropOffset = {
+      x: (stageWidth - photoCropImage.naturalWidth * cropBaseScale) / 2,
+      y: (stageHeight - photoCropImage.naturalHeight * cropBaseScale) / 2
+    };
+    photoCropZoom.value = "1";
+    updateCropPreview();
+  }
+
+  function closePhotoEditor(restoreFocus = true) {
+    photoEditor.hidden = true;
+    document.body.style.overflow = photoEditorPreviousOverflow;
+    document.removeEventListener("keydown", handlePhotoEditorKeydown);
+    photoCropImage.onload = null;
+    photoCropImage.onerror = null;
+    photoCropImage.removeAttribute("src");
+    photoCropImage.style.width = "";
+    photoCropImage.style.height = "";
+    photoCropImage.style.transform = "";
+    photoCropStage.classList.remove("is-dragging");
+    photoCropZoom.value = "1";
+    photoEditorStatus.textContent = "";
+    photoEditorStatus.className = "photo-editor-status";
+    photoEditorSave.disabled = false;
+    photoEditorSave.textContent = "Save photo";
+    avatarUpload.value = "";
+
+    if (photoSourceUrl) {
+      URL.revokeObjectURL(photoSourceUrl);
+      photoSourceUrl = "";
+    }
+
+    if (restoreFocus && photoEditorReturnFocus instanceof HTMLElement) {
+      photoEditorReturnFocus.focus();
+    }
+    photoEditorReturnFocus = null;
+  }
+
+  function handlePhotoEditorKeydown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closePhotoEditor();
+      return;
+    }
+    if (event.key !== "Tab") return;
+
+    const dialog = photoEditor.querySelector(".photo-editor-dialog");
+    const focusable = Array.from(dialog.querySelectorAll(
+      "button:not([disabled]), input:not([disabled]), [tabindex='0']"
+    ));
+    if (!focusable.length) {
+      event.preventDefault();
+      dialog.focus();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
     }
   }
 
-  function removeCapturedPreview() {
-    if (capturedPreviewUrl) {
-      URL.revokeObjectURL(capturedPreviewUrl);
-      capturedPreviewUrl = null;
+  function openPhotoEditor(file) {
+    if (!file || uploadInProgress) return;
+
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowedTypes.includes(file.type)) {
+      showProfilePhotoMessage("Choose a JPG, PNG, or WebP image.", "error");
+      avatarUpload.value = "";
+      avatar.focus();
+      return;
     }
-  }
-
-  function closeCamera() {
-    stopCamera();
-    removeCapturedPreview();
-
-    if (cameraModal) {
-      cameraModal.remove();
-      cameraModal = null;
+    if (file.size > 5 * 1024 * 1024) {
+      showProfilePhotoMessage("The image must be 5 MB or smaller.", "error");
+      avatarUpload.value = "";
+      avatar.focus();
+      return;
     }
 
-    capturedBlob = null;
-    document.body.style.overflow = "";
-    document.removeEventListener("keydown", handleCameraEscape);
-  }
-
-  function handleCameraEscape(event) {
-    if (event.key === "Escape" && cameraModal) {
-      closeCamera();
-    }
-  }
-
-  function addCameraStyles() {
-    if ($("apuya-camera-styles")) return;
-
-    const style = document.createElement("style");
-    style.id = "apuya-camera-styles";
-
-    style.textContent = `
-      #apuya-camera-modal {
-        position: fixed;
-        inset: 0;
-        z-index: 999999;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 18px;
-        background: rgba(12, 35, 35, .72);
-        font-family: Inter, Arial, sans-serif;
-      }
-
-      #apuya-camera-modal * {
-        box-sizing: border-box;
-      }
-
-      .apuya-camera-dialog {
-        width: min(100%, 540px);
-        overflow: hidden;
-        border: 1px solid #c9e8e5;
-        border-radius: 14px;
-        background: #fff;
-        box-shadow: 0 18px 60px rgba(0, 0, 0, .28);
-      }
-
-      .apuya-camera-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 15px 20px;
-        color: #fff;
-        background: #00877f;
-      }
-
-      .apuya-camera-header h2 {
-        margin: 0;
-        font-size: 18px;
-      }
-
-      .apuya-camera-close {
-        border: 0;
-        padding: 0 4px;
-        background: transparent;
-        color: #fff;
-        font-size: 28px;
-        cursor: pointer;
-      }
-
-      .apuya-camera-preview {
-        padding: 14px;
-        background: #102b2a;
-      }
-
-      #apuya-camera-video,
-      #apuya-camera-result {
-        display: block;
-        width: 100%;
-        max-height: 55vh;
-        aspect-ratio: 4 / 3;
-        object-fit: contain;
-        border-radius: 8px;
-        background: #102b2a;
-      }
-
-      .apuya-camera-status {
-        min-height: 20px;
-        margin: 14px 20px 4px;
-        color: #476665;
-        font-size: 13px;
-        line-height: 1.5;
-      }
-
-      .apuya-camera-actions {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        gap: 10px;
-        padding: 12px 20px 20px;
-      }
-
-      .apuya-camera-actions button {
-        min-height: 40px;
-        padding: 10px 15px;
-        border: 1px solid #00877f;
-        border-radius: 7px;
-        font: inherit;
-        font-weight: 600;
-        cursor: pointer;
-      }
-
-      .apuya-camera-primary {
-        background: #00877f;
-        color: #fff;
-      }
-
-      .apuya-camera-secondary {
-        background: #fff;
-        color: #00877f;
-      }
-
-      .apuya-camera-actions button:disabled {
-        opacity: .55;
-        cursor: not-allowed;
-      }
-
-      @media (max-width: 480px) {
-        .apuya-camera-actions button {
-          flex: 1 1 40%;
-        }
-      }
-    `;
-
-    document.head.appendChild(style);
-  }
-
-  function createCameraModal() {
-    addCameraStyles();
-
-    cameraModal = document.createElement("div");
-    cameraModal.id = "apuya-camera-modal";
-
-    cameraModal.innerHTML = `
-      <section
-        class="apuya-camera-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="apuya-camera-title"
-      >
-        <header class="apuya-camera-header">
-          <h2 id="apuya-camera-title">Take Profile Photo</h2>
-
-          <button
-            type="button"
-            class="apuya-camera-close"
-            id="apuya-camera-close"
-            aria-label="Close camera"
-          >&times;</button>
-        </header>
-
-        <div class="apuya-camera-preview">
-          <video
-            id="apuya-camera-video"
-            autoplay
-            playsinline
-            muted
-          ></video>
-
-          <canvas id="apuya-camera-canvas" hidden></canvas>
-
-          <img
-            id="apuya-camera-result"
-            alt="Captured profile photo"
-            hidden
-          >
-        </div>
-
-        <p
-          id="apuya-camera-status"
-          class="apuya-camera-status"
-          role="status"
-          aria-live="polite"
-        >Requesting camera access...</p>
-
-        <footer class="apuya-camera-actions">
-          <button
-            type="button"
-            id="apuya-camera-cancel"
-            class="apuya-camera-secondary"
-          >Cancel</button>
-
-          <button
-            type="button"
-            id="apuya-camera-capture"
-            class="apuya-camera-primary"
-            disabled
-          >Capture Photo</button>
-
-          <button
-            type="button"
-            id="apuya-camera-retake"
-            class="apuya-camera-secondary"
-            hidden
-          >Retake</button>
-
-          <button
-            type="button"
-            id="apuya-camera-use"
-            class="apuya-camera-primary"
-            hidden
-          >Use This Photo</button>
-        </footer>
-      </section>
-    `;
-
-    document.body.appendChild(cameraModal);
+    if (photoSourceUrl) URL.revokeObjectURL(photoSourceUrl);
+    showProfilePhotoMessage("");
+    photoEditorReturnFocus = avatar;
+    photoEditorPreviousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    photoEditor.hidden = false;
+    photoEditorSave.disabled = true;
+    photoEditorStatus.textContent = "Preparing photo preview...";
+    photoEditorStatus.className = "photo-editor-status";
+    photoCropZoom.value = "1";
+    document.addEventListener("keydown", handlePhotoEditorKeydown);
+    $("photoEditorClose").focus();
 
-    $("apuya-camera-close").addEventListener("click", closeCamera);
-    $("apuya-camera-cancel").addEventListener("click", closeCamera);
-    $("apuya-camera-capture").addEventListener("click", capturePhoto);
-    $("apuya-camera-retake").addEventListener("click", retakePhoto);
-    $("apuya-camera-use").addEventListener("click", useCapturedPhoto);
+    photoCropImage.onload = function () {
+      if (photoEditor.hidden) return;
+      resetPhotoCrop();
+      photoEditorStatus.textContent = "";
+      photoEditorSave.disabled = false;
+    };
+    photoCropImage.onerror = function () {
+      photoEditorStatus.textContent = "This image could not be opened. Choose a different photo.";
+      photoEditorStatus.className = "photo-editor-status error";
+      photoEditorSave.disabled = true;
+    };
 
-    cameraModal.addEventListener("click", function (event) {
-      if (event.target === cameraModal) {
-        closeCamera();
+    photoSourceUrl = URL.createObjectURL(file);
+    photoCropImage.src = photoSourceUrl;
+    requestAnimationFrame(function () {
+      if (
+        photoCropImage.complete &&
+        photoCropImage.naturalWidth &&
+        typeof photoCropImage.onload === "function"
+      ) {
+        photoCropImage.onload();
       }
     });
-
-    document.addEventListener("keydown", handleCameraEscape);
   }
 
-  async function openCamera() {
-    if (!profileLoaded || cameraModal || uploadInProgress) return;
+  function setCropZoom(value) {
+    if (!photoCropImage.naturalWidth) return;
+    const nextZoom = Math.max(1, Math.min(3, value));
+    const stageWidth = photoCropStage.clientWidth;
+    const stageHeight = photoCropStage.clientHeight;
+    const previousScale = cropBaseScale * cropZoom;
+    const imageCenterX = (stageWidth / 2 - cropOffset.x) / previousScale;
+    const imageCenterY = (stageHeight / 2 - cropOffset.y) / previousScale;
 
-    if (!navigator.mediaDevices ||
-        typeof navigator.mediaDevices.getUserMedia !== "function") {
-      alert(
-        "Camera access is unavailable in this browser. " +
-        "Open the website using localhost or HTTPS and allow camera access."
-      );
-      return;
-    }
-
-    createCameraModal();
-
-    const video = $("apuya-camera-video");
-    const status = $("apuya-camera-status");
-    const captureButton = $("apuya-camera-capture");
-
-    try {
-      cameraStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: "user" },
-          width: { ideal: 1280 },
-          height: { ideal: 960 }
-        },
-        audio: false
-      });
-
-      if (!cameraModal) {
-        stopCamera();
-        return;
-      }
-
-      video.srcObject = cameraStream;
-      await video.play();
-
-      captureButton.disabled = false;
-      status.textContent =
-        "Camera ready. Position yourself and select Capture Photo.";
-    } catch (error) {
-      console.error("[APUYA Camera]", error);
-
-      const messages = {
-        NotAllowedError:
-          "Camera permission was denied. Allow camera access for localhost in your browser settings.",
-        NotFoundError:
-          "No camera was found on this device.",
-        NotReadableError:
-          "The camera may be in use by another application. Close that application and try again.",
-        SecurityError:
-          "The browser blocked camera access. Use localhost or HTTPS."
-      };
-
-      if (cameraModal) {
-        status.textContent =
-          messages[error.name] ||
-          "Unable to open the camera. Check camera permissions and try again.";
-
-        captureButton.disabled = true;
-      }
-
-      stopCamera();
-    }
+    cropZoom = nextZoom;
+    const nextScale = cropBaseScale * cropZoom;
+    cropOffset = {
+      x: stageWidth / 2 - imageCenterX * nextScale,
+      y: stageHeight / 2 - imageCenterY * nextScale
+    };
+    updateCropPreview();
   }
 
-  function capturePhoto() {
-    if (!cameraModal || !cameraStream) return;
-
-    const video = $("apuya-camera-video");
-    const canvas = $("apuya-camera-canvas");
-    const result = $("apuya-camera-result");
-
-    if (!video.videoWidth || !video.videoHeight) {
-      $("apuya-camera-status").textContent =
-        "The camera is not ready yet. Please wait and try again.";
-      return;
-    }
-
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+  function createCroppedPhoto() {
+    const stageWidth = photoCropStage.clientWidth;
+    const stageHeight = photoCropStage.clientHeight;
+    const scale = cropBaseScale * cropZoom;
+    const sourceWidth = stageWidth / scale;
+    const sourceHeight = stageHeight / scale;
+    const sourceX = Math.max(0, Math.min(photoCropImage.naturalWidth - sourceWidth, -cropOffset.x / scale));
+    const sourceY = Math.max(0, Math.min(photoCropImage.naturalHeight - sourceHeight, -cropOffset.y / scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 512;
 
     const context = canvas.getContext("2d");
+    if (!context) return Promise.reject(new Error("Could not prepare the cropped photo."));
 
-    if (!context) {
-      $("apuya-camera-status").textContent =
-        "Could not capture the photo. Please try again.";
-      return;
-    }
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(photoCropImage, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
 
-    // Mirror the captured selfie to match the front-camera preview.
-    context.translate(canvas.width, 0);
-    context.scale(-1, 1);
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-    canvas.toBlob(function (blob) {
-      if (!blob || !cameraModal) {
-        if (cameraModal) {
-          $("apuya-camera-status").textContent =
-            "Could not process the photo. Please try again.";
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(function (blob) {
+        if (!blob) {
+          reject(new Error("Could not create the cropped photo."));
+          return;
         }
-        return;
-      }
-
-      capturedBlob = blob;
-      removeCapturedPreview();
-
-      capturedPreviewUrl = URL.createObjectURL(blob);
-      result.src = capturedPreviewUrl;
-      result.hidden = false;
-      video.hidden = true;
-
-      $("apuya-camera-capture").hidden = true;
-      $("apuya-camera-retake").hidden = false;
-      $("apuya-camera-use").hidden = false;
-
-      $("apuya-camera-status").textContent =
-        "Review your photo, then choose Use This Photo or Retake.";
-
-      stopCamera();
-    }, "image/jpeg", 0.9);
+        resolve(new File([blob], "apuya-profile.jpg", {
+          type: "image/jpeg",
+          lastModified: Date.now()
+        }));
+      }, "image/jpeg", 0.9);
+    });
   }
 
-  async function retakePhoto() {
-    closeCamera();
-    await openCamera();
-  }
-
-  async function useCapturedPhoto() {
-    if (!capturedBlob || !cameraModal || uploadInProgress) return;
-
-    const useButton = $("apuya-camera-use");
-    useButton.disabled = true;
-    useButton.textContent = "Preparing...";
+  async function saveCroppedPhoto() {
+    if (!photoCropImage.naturalWidth || uploadInProgress) return;
+    photoEditorSave.disabled = true;
+    photoEditorSave.textContent = "Preparing...";
+    photoEditorStatus.textContent = "Preparing your cropped photo...";
+    photoEditorStatus.className = "photo-editor-status";
 
     try {
-      const file = new File(
-        [capturedBlob],
-        `apuya-profile-${Date.now()}.jpg`,
-        { type: "image/jpeg" }
-      );
-
-      closeCamera();
-
-      // Pass the captured image into the same input used by Upload Photo.
-      const transfer = new DataTransfer();
-      transfer.items.add(file);
-      avatarUpload.files = transfer.files;
-
-      // Triggers the existing upload handler below.
-      avatarUpload.dispatchEvent(
-        new Event("change", { bubbles: true })
-      );
+      const croppedFile = await createCroppedPhoto();
+      closePhotoEditor(false);
+      await uploadProfilePhoto(croppedFile);
     } catch (error) {
-      console.error("[APUYA Camera Upload]", error);
-
-      if (cameraModal) {
-        $("apuya-camera-status").textContent =
-          "Could not prepare the captured photo. Please try again.";
-        useButton.disabled = false;
-        useButton.textContent = "Use This Photo";
-      } else {
-        showPasswordMessage(
-          "Could not prepare the captured photo. Please try again.",
-          "error"
-        );
-      }
+      console.error("[APUYA Photo Crop]", error);
+      photoEditorStatus.textContent = error.message || "Could not prepare the cropped photo.";
+      photoEditorStatus.className = "photo-editor-status error";
+      photoEditorSave.disabled = false;
+      photoEditorSave.textContent = "Save photo";
     }
   }
+
+  window.addEventListener("resize", function () {
+    if (!photoEditor.hidden && photoCropImage.naturalWidth) resetPhotoCrop();
+  });
 
   // Password form
   form.addEventListener("submit", changePassword);
@@ -805,15 +624,70 @@ document.addEventListener("DOMContentLoaded", async function () {
     if (event.target === profileLogoutDialog) closeLogoutDialog();
   });
 
-  // Existing upload input handles both selected and captured images.
+  // The avatar and button share one file picker and crop-before-save flow.
+  avatar.addEventListener("click", () => avatarUpload.click());
   uploadPhotoButton.addEventListener("click", () => avatarUpload.click());
   avatarUpload.addEventListener("change", function () {
     const file = avatarUpload.files && avatarUpload.files[0];
-    uploadProfilePhoto(file);
+    openPhotoEditor(file);
   });
 
-  // Open a real live camera preview.
-  takePhotoButton.addEventListener("click", openCamera);
+  $("photoEditorClose").addEventListener("click", () => closePhotoEditor());
+  $("photoEditorCancel").addEventListener("click", () => closePhotoEditor());
+  photoCropReset.addEventListener("click", resetPhotoCrop);
+  photoEditorSave.addEventListener("click", saveCroppedPhoto);
+  photoCropZoom.addEventListener("input", () => {
+    setCropZoom(Number(photoCropZoom.value));
+  });
+  photoEditor.addEventListener("click", (event) => {
+    if (event.target === photoEditor) closePhotoEditor();
+  });
+
+  photoCropStage.addEventListener("pointerdown", (event) => {
+    if (!photoCropImage.naturalWidth) return;
+    event.preventDefault();
+    cropDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      offsetX: cropOffset.x,
+      offsetY: cropOffset.y
+    };
+    photoCropStage.classList.add("is-dragging");
+    photoCropStage.setPointerCapture(event.pointerId);
+  });
+
+  photoCropStage.addEventListener("pointermove", (event) => {
+    if (!cropDrag || cropDrag.pointerId !== event.pointerId) return;
+    cropOffset = {
+      x: cropDrag.offsetX + event.clientX - cropDrag.startX,
+      y: cropDrag.offsetY + event.clientY - cropDrag.startY
+    };
+    updateCropPreview();
+  });
+
+  function finishCropDrag(event) {
+    if (!cropDrag || cropDrag.pointerId !== event.pointerId) return;
+    cropDrag = null;
+    photoCropStage.classList.remove("is-dragging");
+  }
+
+  photoCropStage.addEventListener("pointerup", finishCropDrag);
+  photoCropStage.addEventListener("pointercancel", finishCropDrag);
+  photoCropStage.addEventListener("keydown", (event) => {
+    const step = event.shiftKey ? 12 : 4;
+    const nextOffset = { ...cropOffset };
+
+    if (event.key === "ArrowLeft") nextOffset.x -= step;
+    else if (event.key === "ArrowRight") nextOffset.x += step;
+    else if (event.key === "ArrowUp") nextOffset.y -= step;
+    else if (event.key === "ArrowDown") nextOffset.y += step;
+    else return;
+
+    event.preventDefault();
+    cropOffset = nextOffset;
+    updateCropPreview();
+  });
 
   // Load profile details and initialize the page.
   try {

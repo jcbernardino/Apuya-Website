@@ -23,6 +23,11 @@ set public = false,
     file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
 
+-- Replace the earlier policies that left the bucket publicly readable.
+drop policy if exists "Public can view profile photos" on storage.objects;
+drop policy if exists "Users upload their own profile photo" on storage.objects;
+drop policy if exists "Users update their own profile photo" on storage.objects;
+
 drop policy if exists "profile photos read own metadata" on storage.objects;
 create policy "profile photos read own metadata"
   on storage.objects
@@ -90,3 +95,6 @@ $$;
 
 revoke all on function public.set_my_avatar_path(text) from public, anon;
 grant execute on function public.set_my_avatar_path(text) to authenticated;
+
+-- Make the new RPC visible to PostgREST immediately.
+notify pgrst, 'reload schema';

@@ -61,6 +61,54 @@
     Portal.toast("Couldn't " + what + ": " + (err && err.message ? err.message : "please try again"), 5200);
   }
 
+  function initOwnerAccessHelp() {
+    const wrapper = document.getElementById("ownerAccessHelp");
+    const trigger = document.getElementById("ownerAccessHelpTrigger");
+    const popover = document.getElementById("ownerAccessHelpPopover");
+    if (!wrapper || !trigger || !popover) return;
+
+    let hovered = false;
+
+    const setOpen = (open) => {
+      popover.hidden = !open;
+    };
+
+    const close = () => {
+      hovered = false;
+      setOpen(false);
+    };
+
+    wrapper.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "touch") return;
+      hovered = true;
+      setOpen(true);
+    });
+
+    wrapper.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "touch") return;
+      hovered = false;
+      if (!trigger.matches(":focus-visible")) setOpen(false);
+    });
+
+    wrapper.addEventListener("focusin", () => {
+      if (trigger.matches(":focus-visible")) setOpen(true);
+    });
+
+    wrapper.addEventListener("focusout", (event) => {
+      if (!wrapper.contains(event.relatedTarget) && !hovered) setOpen(false);
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!wrapper.contains(event.target)) close();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !popover.hidden) {
+        close();
+      }
+    });
+  }
+
   let perms = {}; // perms[role][feature] = true/false
   let users = [];
   let log = [];
@@ -480,6 +528,7 @@
 
   /* ---------------- boot ---------------- */
   document.addEventListener("DOMContentLoaded", async () => {
+    initOwnerAccessHelp();
     document.getElementById("addUserBtn").addEventListener("click", addUser);
     ["logSearch", "logCategoryFilter", "logResultFilter", "logDateFilter"].forEach((id) => {
       const control = document.getElementById(id);

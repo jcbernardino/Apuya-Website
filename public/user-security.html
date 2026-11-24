@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261123-loading-ux-v1" />
-  <link rel="stylesheet" href="css/security.css?v=20261123-loading-ux-v1" />
+  <link rel="stylesheet" href="css/security.css?v=20261123-owner-access-hover-v1" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -306,12 +306,17 @@
         </div>
 
         <section class="section" aria-labelledby="accessTitle">
-          <h2 class="section-title" id="accessTitle">Access Control</h2>
+          <div class="access-title-row">
+            <h2 class="section-title" id="accessTitle">Access Control</h2>
+            <div class="owner-access-help" id="ownerAccessHelp">
+              <span class="owner-access-help-trigger" id="ownerAccessHelpTrigger" role="img" tabindex="0" aria-label="Business Owner access information" aria-describedby="ownerAccessHelpPopover">!</span>
+              <div class="owner-access-popover" id="ownerAccessHelpPopover" role="tooltip" aria-labelledby="ownerAccessHelpTitle" hidden>
+                <strong id="ownerAccessHelpTitle">Business Owner access</strong>
+                <p>The Business Owner has full access to every module, branch, staff account, and system setting. Owner access is always enabled.</p>
+              </div>
+            </div>
+          </div>
           <p class="section-sub" style="margin-bottom:12px">RBAC &mdash; Role permissions and restrictions. Changes save immediately and apply the next time that person opens a page.</p>
-          <aside class="owner-access-note" role="note" aria-label="Business Owner access">
-            <strong>Business Owner access</strong>
-            <span>The Business Owner has full access to every module, branch, staff account, and system setting. Owner access is always enabled.</span>
-          </aside>
           <div class="role-grid is-loading" id="roleGrid" role="group" aria-busy="true" aria-label="Role access controls">
             <div class="role-skeleton" aria-hidden="true">
               <div class="role-skeleton-head"><span></span><div><i></i><i></i></div></div>
@@ -430,6 +435,6 @@
 
   <script src="js/portal.js?v=20261123-loading-ux-v1"></script>
   <script src="js/forms.js"></script>
-  <script src="js/security.js?v=20261123-loading-ux-v1"></script>
+  <script src="js/security.js?v=20261123-owner-access-hover-v1"></script>
 </body>
 </html>

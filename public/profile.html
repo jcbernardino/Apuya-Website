@@ -14,19 +14,26 @@
     rel="stylesheet"
   >
 
-  <link rel="stylesheet" href="css/profile.css">
+  <link rel="stylesheet" href="css/profile.css?v=20261124-profile-photo-backend-v1">
 
   <!-- Application configuration and authentication -->
-  <script src="js/config.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js?v=20261123-loading-ux-v1"></script>
-  <script src="js/access.js?v=20261120-role-access-sync"></script>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <script src="js/config.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="js/access.js?v=20261120-role-access-sync" defer></script>
+  <script src="js/data.js?v=20261124-avatar-backend-v2" defer></script>
 </head>
 
 <body>
   <header class="profile-topbar">
     <a href="dashboard.html" class="back-link">
-      &larr; Back to Dashboard
+      <span class="back-link-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" focusable="false">
+          <path d="M19 12H5"></path>
+          <path d="m12 19-7-7 7-7"></path>
+        </svg>
+      </span>
+      <span class="back-link-label">Back to Dashboard</span>
     </a>
 
     <div class="brand-name">APUYA: DSS</div>
@@ -41,13 +48,22 @@
     <section class="profile-card">
       <!-- Profile banner -->
       <div class="profile-banner">
-        <div
+        <button
+          type="button"
           class="profile-avatar"
           id="profileAvatar"
-          aria-label="Profile picture"
+          aria-label="Choose or change profile photo"
+          aria-describedby="profilePhotoHint"
+          disabled
         >
-          --
-        </div>
+          <span class="profile-avatar-content" id="profileAvatarContent">--</span>
+          <span class="profile-avatar-edit" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false">
+              <path d="m14 5 5 5M4 20l4.2-.8L19 8.4 15.6 5 4.8 15.8 4 20Z"></path>
+            </svg>
+            <span>Edit</span>
+          </span>
+        </button>
 
         <div class="profile-identity">
           <h2 id="profileNameHeading">Loading profile...</h2>
@@ -61,8 +77,11 @@
             id="uploadPhotoButton"
             disabled
           >
-            <span aria-hidden="true">📷</span>
-            Upload Photo
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"></path>
+              <path d="M5 14v5h14v-5"></path>
+            </svg>
+            Change photo
           </button>
 
           <input
@@ -73,15 +92,7 @@
             hidden
           >
 
-          <button
-            type="button"
-            class="profile-action-button secondary"
-            id="takePhotoButton"
-            disabled
-          >
-            <span aria-hidden="true">📸</span>
-            Take Photo
-          </button>
+          <span class="profile-photo-hint" id="profilePhotoHint">JPG, PNG, or WebP · up to 5 MB</span>
         </div>
       </div>
 
@@ -90,107 +101,108 @@
         id="profilePhotoMessage"
         role="status"
         aria-live="polite"
+        tabindex="-1"
       ></p>
 
-      <!-- Account information -->
-      <section class="profile-section">
-        <h3>Account Information</h3>
+      <div class="profile-main-grid">
+        <!-- Account information -->
+        <section class="profile-section account-panel">
+          <h3>Account Information</h3>
 
-        <p class="section-description">
-          Your registered account details and system access.
-        </p>
+          <p class="section-description">
+            Your registered account details and system access.
+          </p>
 
-        <div class="profile-grid">
-          <div class="field">
-            <label for="fullName">Full Name</label>
-            <input id="fullName" type="text" readonly>
+          <div class="profile-grid">
+            <div class="field">
+              <label for="fullName">Full Name</label>
+              <input id="fullName" type="text" readonly>
+            </div>
+
+            <div class="field">
+              <label for="email">Email Address</label>
+              <input id="email" type="email" readonly>
+            </div>
+
+            <div class="field">
+              <label for="role">Account Role</label>
+              <input id="role" type="text" readonly>
+            </div>
+
+            <div class="field">
+              <label for="branch">Assigned Branch</label>
+              <input id="branch" type="text" readonly>
+            </div>
           </div>
 
-          <div class="field">
-            <label for="email">Email Address</label>
-            <input id="email" type="email" readonly>
-          </div>
+          <p class="info-note" id="accountInfoNote" hidden></p>
+        </section>
 
-          <div class="field">
-            <label for="role">Account Role</label>
-            <input id="role" type="text" readonly>
-          </div>
+        <!-- Change password -->
+        <section class="profile-section security-panel">
+          <h3>Change Password</h3>
 
-          <div class="field">
-            <label for="branch">Assigned Branch</label>
-            <input id="branch" type="text" readonly>
-          </div>
-        </div>
+          <p class="section-description">
+            Verify your current password before setting a new one.
+          </p>
 
-        <p class="info-note">
-          Your account information is read-only on this page.
-          Contact the Business Owner if your name, role, or branch
-          assignment needs to be corrected.
-        </p>
-      </section>
+          <form id="passwordForm">
+            <div class="field">
+              <label for="currentPassword">Current Password</label>
+              <input
+                id="currentPassword"
+                type="password"
+                autocomplete="current-password"
+                placeholder="Enter your current password"
+                required
+              >
+            </div>
 
-      <!-- Change password -->
-      <section class="profile-section">
-        <h3>Change Password</h3>
+            <div class="field">
+              <label for="newPassword">New Password</label>
+              <input
+                id="newPassword"
+                type="password"
+                minlength="8"
+                autocomplete="new-password"
+                placeholder="Enter a new password"
+                required
+              >
+            </div>
 
-        <p class="section-description">
-          Verify your current password before setting a new one.
-        </p>
+            <div class="field">
+              <label for="confirmPassword">Confirm New Password</label>
+              <input
+                id="confirmPassword"
+                type="password"
+                minlength="8"
+                autocomplete="new-password"
+                placeholder="Re-enter your new password"
+                required
+              >
+            </div>
 
-        <form id="passwordForm">
-          <div class="field">
-            <label for="currentPassword">Current Password</label>
-            <input
-              id="currentPassword"
-              type="password"
-              autocomplete="current-password"
-              placeholder="Enter your current password"
-              required
-            >
-          </div>
+            <button type="submit" id="changePasswordBtn">
+              Update Password
+            </button>
 
-          <div class="field">
-            <label for="newPassword">New Password</label>
-            <input
-              id="newPassword"
-              type="password"
-              minlength="8"
-              autocomplete="new-password"
-              placeholder="Enter a new password"
-              required
-            >
-          </div>
-
-          <div class="field">
-            <label for="confirmPassword">Confirm New Password</label>
-            <input
-              id="confirmPassword"
-              type="password"
-              minlength="8"
-              autocomplete="new-password"
-              placeholder="Re-enter your new password"
-              required
-            >
-          </div>
-
-          <button type="submit" id="changePasswordBtn">
-            Update Password
-          </button>
-
-          <p
-            id="passwordMessage"
-            role="status"
-            aria-live="polite"
-          ></p>
-        </form>
-      </section>
+            <p
+              id="passwordMessage"
+              role="status"
+              aria-live="polite"
+            ></p>
+          </form>
+        </section>
+      </div>
 
       <!-- Sign out -->
-      <section class="profile-section">
-        <h3>Sign Out</h3>
-        <p class="section-description">
-          Sign out of your APUYA account on this device.
-        </p>
+      <section class="profile-section signout-panel">
+        <div class="signout-copy">
+          <h3>Sign Out</h3>
+          <p class="section-description">
+            Sign out of your APUYA account on this device.
+          </p>
+        </div>
 
         <button
           type="button"
@@ -213,6 +225,53 @@
       Predictive Operations Management System
     </p>
   </main>
+
+  <div class="photo-editor-overlay" id="profilePhotoEditor" hidden>
+    <section
+      class="photo-editor-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="photoEditorTitle"
+      aria-describedby="photoEditorHint"
+      tabindex="-1"
+    >
+      <header class="photo-editor-header">
+        <div>
+          <h2 id="photoEditorTitle">Adjust profile photo</h2>
+          <p>Position your photo inside the circle.</p>
+        </div>
+        <button type="button" class="photo-editor-close" id="photoEditorClose" aria-label="Close photo editor">&times;</button>
+      </header>
+
+      <div class="photo-editor-body">
+        <div
+          class="photo-crop-stage"
+          id="photoCropStage"
+          role="group"
+          aria-label="Photo crop area. Use arrow keys or drag the photo to adjust its position."
+          tabindex="0"
+        >
+          <img id="photoCropImage" alt="Selected profile photo preview" draggable="false">
+          <span class="photo-crop-frame" aria-hidden="true"></span>
+        </div>
+        <p class="photo-editor-hint" id="photoEditorHint">Drag the image or use the arrow keys to reposition it, then adjust the zoom.</p>
+        <label class="photo-zoom-label" for="photoCropZoom">
+          <span>Zoom</span>
+          <output id="photoCropZoomValue" for="photoCropZoom">100%</output>
+        </label>
+        <input id="photoCropZoom" class="photo-zoom-range" type="range" min="1" max="3" step="0.01" value="1">
+        <p class="photo-editor-status" id="photoEditorStatus" role="status" aria-live="polite"></p>
+      </div>
+
+      <footer class="photo-editor-actions">
+        <button type="button" class="photo-reset-button" id="photoCropReset">Reset crop</button>
+        <div>
+          <button type="button" class="photo-cancel-button" id="photoEditorCancel">Cancel</button>
+          <button type="button" class="photo-save-button" id="photoEditorSave">Save photo</button>
+        </div>
+      </footer>
+    </section>
+  </div>
 
   <div class="profile-logout-overlay" id="profileLogoutDialog" hidden>
     <section
@@ -261,7 +320,7 @@
     </section>
   </div>
 
-  <!-- Main profile logic and camera -->
-  <script src="js/profile.js"></script>
+  <!-- Profile, photo crop, and account security logic -->
+  <script src="js/profile.js?v=20261124-profile-photo-backend-v1" defer></script>
 </body>
 </html>

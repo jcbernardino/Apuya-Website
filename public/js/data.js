@@ -43,6 +43,37 @@ window.Data = (function () {
     );
   }
 
+  function getProfilePhotoError(error) {
+    const code = String(error && error.code || "");
+    const status = Number(error && (error.status || error.statusCode) || 0);
+    const message = [error && error.message, error && error.details, error && error.hint]
+      .filter(Boolean)
+      .join(" ");
+
+    if (
+      code === "PGRST202" ||
+      isMissingAvatarPathColumn(error) ||
+      /set_my_avatar_path.*(could not find|not found|does not exist|schema cache)/i.test(message) ||
+      /bucket.{0,40}(not found|does not exist)/i.test(message)
+    ) {
+      return new Error(
+        "Profile photo storage isn't fully configured in Supabase. Ask the administrator to run supabase/profile-photos.sql."
+      );
+    }
+
+    if (code === "42501" || /row-level security|permission denied/i.test(message)) {
+      return new Error(
+        "Supabase denied this profile photo operation. Check the profile photo storage policies in supabase/profile-photos.sql."
+      );
+    }
+
+    if (status === 401 || code === "PGRST301") {
+      return new Error("Your session expired. Sign in again, then retry the photo change.");
+    }
+
+    return error;
+  }
+
   function isMissingSuspendedColumn(error) {
     const code = String(error && error.code || "");
     const message = [error && error.message, error && error.details, error && error.hint]
@@ -783,71 +814,83 @@ async verifyCurrentPassword(password) {
 
       if (error) throw error;
     },
-async uploadAvatar(file) {
-  if (profilePhotoColumnAvailable === false) {
-    throw new Error(
-      "Profile photos aren't set up in Supabase yet. Ask the administrator to run supabase/profile-photos.sql."
-    );
-  }
+    async uploadAvatar(file) {
+      if (profilePhotoColumnAvailable === false) {
+        throw new Error(
+          "Profile photos aren't set up in Supabase yet. Ask the administrator to run supabase/profile-photos.sql."
+        );
+      }
 
-  const client = needClient();
-  const session = await auth.session();
+      const client = needClient();
+      const session = await auth.session();
 
-  if (!session || !session.user) {
-    throw new Error("Your session has expired. Please sign in again.");
-  }
+      if (!session || !session.user) {
+        throw new Error("Your session has expired. Please sign in again.");
+      }
 
-  if (!file || !file.type.startsWith("image/")) {
-    throw new Error("Please select a valid image.");
-  }
+      if (!file || !file.type.startsWith("image/")) {
+        throw new Error("Please select a valid image.");
+      }
 
-  if (file.size > 5 * 1024 * 1024) {
-    throw new Error("The image must be 5 MB or smaller.");
-  }
+      if (file.size > 5 * 1024 * 1024) {
+        throw new Error("The image must be 5 MB or smaller.");
+      }
 
-  const allowedTypes = [
-    "image/jpeg",
-    "image/png",
-    "image/webp"
-  ];
+      const allowedTypes = [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ];
 
-  if (!allowedTypes.includes(file.type)) {
-    throw new Error("Use a JPG, PNG, or WebP image.");
-  }
+      if (!allowedTypes.includes(file.type)) {
+        throw new Error("Use a JPG, PNG, or WebP image.");
+      }
 
-  const extensionByType = {
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp"
-  };
+      const extensionByType = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp"
+      };
 
-  const userId = session.user.id;
-  const path = userId + "/avatar." + extensionByType[file.type];
+      const userId = session.user.id;
+      const path = userId + "/avatar." + extensionByType[file.type];
 
-  const { error: uploadError } = await client.storage
-    .from("profile-photos")
-    .upload(path, file, {
-      upsert: true,
-      contentType: file.type,
-      cacheControl: "3600"
-    });
+      try {
+        const { error: uploadError } = await client.storage
+          .from("profile-photos")
+          .upload(path, file, {
+            upsert: true,
+            contentType: file.type,
+            cacheControl: "60"
+          });
 
-  if (uploadError) throw uploadError;
+        if (uploadError) throw uploadError;
 
-  const { error: profileError } = await client.rpc("set_my_avatar_path", {
-    p_avatar_path: path
-  });
+        const { data: signedAvatar, error: signedUrlError } = await client.storage
+          .from("profile-photos")
+          .createSignedUrl(path, 3600);
 
-  if (profileError) throw profileError;
+        if (signedUrlError) throw signedUrlError;
+        if (!signedAvatar || !signedAvatar.signedUrl) {
+          throw new Error("Supabase did not return a profile photo URL.");
+        }
 
-  const { data: signedAvatar, error: signedUrlError } = await client.storage
-    .from("profile-photos")
-    .createSignedUrl(path, 3600);
+        // Save the profile path only after Storage confirms the photo is readable.
+        const { error: profileError } = await client.rpc("set_my_avatar_path", {
+          p_avatar_path: path
+        });
 
-  if (signedUrlError) throw signedUrlError;
-
-  return signedAvatar.signedUrl;
-},
+        if (profileError) throw profileError;
+        return signedAvatar.signedUrl;
+      } catch (error) {
+        throw getProfilePhotoError(error);
+      }
+    },
+    rememberAvatarUrl(url) {
+      if (!currentUser) return;
+      currentUser = { ...currentUser, avatarUrl: String(url || "") };
+      saveNavigationContext();
+    },
     async token() {
       const s = await auth.session();
       return s ? s.access_token : null;
