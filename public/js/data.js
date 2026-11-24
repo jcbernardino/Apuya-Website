@@ -551,6 +551,178 @@ window.Data = (function () {
     return () => sb.removeChannel(channel);
   }
 
+  const FORECAST_HISTORY_DAYS = 14;
+  const FORECAST_HORIZON_DAYS = 7;
+
+  function localDayKey(date) {
+    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 10);
+  }
+
+  function addDays(dayKey, amount) {
+    const date = new Date(dayKey + "T12:00:00");
+    date.setDate(date.getDate() + amount);
+    return localDayKey(date);
+  }
+
+  function forecastDateLabel(dayKey) {
+    return new Date(dayKey + "T12:00:00").toLocaleDateString("en-PH", { month: "short", day: "numeric" });
+  }
+
+  function projectDemand(values) {
+    const count = values.length;
+    const meanX = (count - 1) / 2;
+    const meanY = values.reduce((sum, value) => sum + value, 0) / count;
+    const denominator = values.reduce((sum, _, index) => sum + (index - meanX) ** 2, 0);
+    const slope = denominator
+      ? values.reduce((sum, value, index) => sum + (index - meanX) * (value - meanY), 0) / denominator
+      : 0;
+    const intercept = meanY - slope * meanX;
+    return Array.from({ length: FORECAST_HORIZON_DAYS }, (_, index) =>
+      Math.max(0, Math.round(intercept + slope * (count + index)))
+    );
+  }
+
+  function calculateDemandForecast(records) {
+    const today = localDayKey(new Date());
+    const firstDay = addDays(today, -(FORECAST_HISTORY_DAYS - 1));
+    const historyDays = Array.from({ length: FORECAST_HISTORY_DAYS }, (_, index) => addDays(firstDay, index));
+    const groups = new Map();
+    let recordsUsed = 0;
+    let latestSourceAt = "";
+
+    records.forEach((row) => {
+      const record = row.record_data || {};
+      const branch = String(record.branch_name || row.branch || "").trim();
+      const product = String(record.product || "").trim();
+      const day = String(record.entry_date || row.source_event_at || "").slice(0, 10);
+      const sold = Number(record.sold);
+      if (!branch || !product || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < firstDay || day > today || !Number.isFinite(sold) || sold < 0) return;
+
+      const key = branch.toLocaleLowerCase() + "|" + product.toLocaleLowerCase();
+      let group = groups.get(key);
+      if (!group) {
+        group = { branch, product, soldByDay: new Map(), observedDays: new Set(), latestDay: "", latestAt: 0, currentStock: 0 };
+        groups.set(key, group);
+      }
+      group.soldByDay.set(day, (group.soldByDay.get(day) || 0) + sold);
+      group.observedDays.add(day);
+      recordsUsed += 1;
+
+      const sourceAt = String(row.source_event_at || record.updated_at || record.created_at || day);
+      const sourceTime = Date.parse(sourceAt) || new Date(day + "T00:00:00").getTime();
+      if (day > group.latestDay || (day === group.latestDay && sourceTime > group.latestAt)) {
+        group.latestDay = day;
+        group.latestAt = sourceTime;
+        group.currentStock = Math.max(0, Number(record.actual_count) || 0);
+      }
+      if (sourceAt > latestSourceAt) latestSourceAt = sourceAt;
+    });
+
+    const rows = Array.from(groups.values()).map((group) => {
+      const history = historyDays.map((day) => group.soldByDay.get(day) || 0);
+      const forecastDaily = projectDemand(history);
+      const forecastDemand7 = forecastDaily.reduce((sum, value) => sum + value, 0);
+      let remaining = group.currentStock;
+      let depletionDate = "Beyond 7 days";
+      let depletionInDays = null;
+      forecastDaily.some((demand, index) => {
+        remaining -= demand;
+        if (demand > 0 && remaining <= 0) {
+          depletionInDays = index + 1;
+          depletionDate = forecastDateLabel(addDays(today, index + 1));
+          return true;
+        }
+        return false;
+      });
+      if (group.currentStock <= 0) depletionDate = "Out of stock";
+
+      let status;
+      if (group.currentStock <= 0 || (depletionInDays !== null && depletionInDays <= 3)) status = { label: "Critical", tone: "red" };
+      else if (group.observedDays.size < 3) status = { label: "Collecting data", tone: "orange" };
+      else if (depletionInDays !== null || forecastDemand7 >= group.currentStock) status = { label: "Watch", tone: "orange" };
+      else status = { label: "Good", tone: "green" };
+
+      return {
+        branch: group.branch,
+        product: group.product,
+        currentStock: group.currentStock,
+        forecastDemand7,
+        depletionDate,
+        observedDays: group.observedDays.size,
+        latestDate: group.latestDay,
+        status,
+        history7: history.slice(-7),
+        forecastDaily,
+      };
+    }).sort((a, b) => a.branch.localeCompare(b.branch) || a.product.localeCompare(b.product));
+
+    const chartDates = Array.from({ length: 7 }, (_, index) => addDays(today, index - 6))
+      .concat(Array.from({ length: FORECAST_HORIZON_DAYS }, (_, index) => addDays(today, index + 1)));
+    return {
+      rows,
+      recordsUsed,
+      latestSourceAt,
+      historyDays: FORECAST_HISTORY_DAYS,
+      chartLabels: chartDates.map(forecastDateLabel),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  const demandForecast = {
+    async list() {
+      if (mode !== "supabase") return calculateDemandForecast([]);
+      const today = localDayKey(new Date());
+      const firstDay = addDays(today, -(FORECAST_HISTORY_DAYS - 1));
+      const { data, error } = await needClient()
+        .from("ims_live_records")
+        .select("source_event_at,branch,record_data")
+        .eq("source_table", "inventory_entries")
+        .eq("is_deleted", false)
+        .gte("record_data->>entry_date", firstDay)
+        .lte("record_data->>entry_date", today)
+        .order("source_event_at", { ascending: false })
+        .limit(5000);
+      if (error) throw error;
+      return calculateDemandForecast(Array.isArray(data) ? data : []);
+    },
+
+    subscribe(callback, onStatus) {
+      if (mode !== "supabase" || !sb) return () => {};
+      let debounceTimer = null;
+      let pollTimer = null;
+      let stopped = false;
+      const refresh = async () => {
+        try { callback(await demandForecast.list(), null); }
+        catch (error) { callback(null, error); }
+      };
+      const channel = sb
+        .channel("rt-demand-forecast-" + Math.random().toString(36).slice(2, 8))
+        .on("postgres_changes", {
+          event: "*", schema: "public", table: "ims_live_records", filter: "source_table=eq.inventory_entries",
+        }, () => {
+          window.clearTimeout(debounceTimer);
+          debounceTimer = window.setTimeout(refresh, 250);
+        })
+        .subscribe((status) => {
+          if (stopped) return;
+          if (onStatus) onStatus(status);
+          if (status === "SUBSCRIBED") {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status) && !pollTimer) {
+            pollTimer = window.setInterval(refresh, 30000);
+          }
+        });
+      return () => {
+        stopped = true;
+        window.clearTimeout(debounceTimer);
+        window.clearInterval(pollTimer);
+        sb.removeChannel(channel);
+      };
+    },
+  };
+
   function lsSubscribe(key, cb) {
     const handler = (e) => {
       if (e.key === key) cb();
@@ -1681,6 +1853,7 @@ async verifyCurrentPassword(password) {
     permissions: permissions,
     activity: activity,
     users: users,
+    demandForecast: demandForecast,
     ROLES: ROLES,
     FEATURES: FEATURES,
     log: activity.log,
