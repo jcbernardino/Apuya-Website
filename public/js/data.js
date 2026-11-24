@@ -30,6 +30,25 @@ window.Data = (function () {
     return sb;
   }
 
+  const PROFILE_PHOTO_BUCKET = "profile-photos";
+  const PROFILE_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+  const PROFILE_PHOTO_URL_TTL_SECONDS = 3600;
+  const PROFILE_PHOTO_CLEANUP_KEY = "apuya.profile-photo.cleanup.v1";
+  const PROFILE_PHOTO_EXTENSIONS = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp"
+  };
+  const pendingAvatarCleanup = new Map();
+  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  function makeProfilePhotoError(message, cause) {
+    const error = new Error(message);
+    error.profilePhotoError = true;
+    if (cause) error.cause = cause;
+    return error;
+  }
+
   function isMissingAvatarPathColumn(error) {
     const code = String(error && error.code || "");
     const message = [error && error.message, error && error.details, error && error.hint]
@@ -43,12 +62,16 @@ window.Data = (function () {
     );
   }
 
-  function getProfilePhotoError(error) {
+  function getProfilePhotoError(error, fallback) {
+    if (error && error.profilePhotoError) return error;
+
     const code = String(error && error.code || "");
     const status = Number(error && (error.status || error.statusCode) || 0);
     const message = [error && error.message, error && error.details, error && error.hint]
       .filter(Boolean)
       .join(" ");
+
+    let userMessage = fallback || "Couldn't save the profile photo. Your existing photo is still saved; please try again.";
 
     if (
       code === "PGRST202" ||
@@ -56,22 +79,122 @@ window.Data = (function () {
       /set_my_avatar_path.*(could not find|not found|does not exist|schema cache)/i.test(message) ||
       /bucket.{0,40}(not found|does not exist)/i.test(message)
     ) {
-      return new Error(
-        "Profile photo storage isn't fully configured in Supabase. Ask the administrator to run supabase/profile-photos.sql."
-      );
+      userMessage = "Profile photo storage isn't configured correctly. Ask the administrator to check supabase/profile-photos.sql.";
+    } else if (/could not load supabase|supabase.*(?:not configured|unavailable)|js\/config\.js/i.test(message)) {
+      userMessage = "Supabase is unavailable. Check your connection and the Apuya DSS settings, then reload and retry.";
+    } else if (status === 401 || code === "PGRST301" || /jwt expired|invalid jwt|session.*expired/i.test(message)) {
+      userMessage = "Your session expired. Sign in again, then retry the photo change.";
+    } else if (code === "42501" || status === 403 || /row-level security|permission denied/i.test(message)) {
+      userMessage = "Supabase denied this photo operation. Ask the administrator to check the private profile-photo policies.";
+    } else if (/failed to fetch|fetch failed|network(?:\s|error)|network request failed|load failed|offline|connection.*(lost|interrupted)/i.test(message)) {
+      userMessage = "The connection was interrupted. Your saved photo wasn't removed; reconnect and retry.";
     }
 
-    if (code === "42501" || /row-level security|permission denied/i.test(message)) {
-      return new Error(
-        "Supabase denied this profile photo operation. Check the profile photo storage policies in supabase/profile-photos.sql."
-      );
+    const normalized = makeProfilePhotoError(userMessage, error);
+    if (error && error.cleanupPending) normalized.cleanupPending = true;
+    return normalized;
+  }
+
+  function isOwnAvatarPath(userId, objectPath) {
+    if (!UUID_PATTERN.test(String(userId || "")) || typeof objectPath !== "string") return false;
+    const prefix = userId + "/";
+    if (!objectPath.startsWith(prefix)) return false;
+
+    return /^avatar(?:-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?\.(?:jpg|png|webp)$/i
+      .test(objectPath.slice(prefix.length));
+  }
+
+  function createAvatarVersion() {
+    const crypto = window.crypto;
+    if (crypto && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    if (!crypto || typeof crypto.getRandomValues !== "function") {
+      throw makeProfilePhotoError("This browser can't create a secure photo version. Update the browser and retry.");
     }
 
-    if (status === 401 || code === "PGRST301") {
-      return new Error("Your session expired. Sign in again, then retry the photo change.");
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+    return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+  }
+
+  function avatarCleanupKey(userId) {
+    return PROFILE_PHOTO_CLEANUP_KEY + ":" + userId;
+  }
+
+  function getPendingAvatarCleanupPaths(userId) {
+    const paths = pendingAvatarCleanup.get(userId) || [];
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(avatarCleanupKey(userId)) || "[]");
+      if (Array.isArray(stored)) paths.push(...stored);
+    } catch (error) {
+      // Cleanup still works for this page session when browser storage is unavailable.
     }
 
-    return error;
+    return Array.from(new Set(paths.filter((path) => isOwnAvatarPath(userId, path))));
+  }
+
+  function savePendingAvatarCleanupPaths(userId, paths) {
+    const safePaths = Array.from(new Set(paths.filter((path) => isOwnAvatarPath(userId, path))));
+    if (safePaths.length) pendingAvatarCleanup.set(userId, safePaths);
+    else pendingAvatarCleanup.delete(userId);
+
+    try {
+      const key = avatarCleanupKey(userId);
+      if (safePaths.length) window.localStorage.setItem(key, JSON.stringify(safePaths));
+      else window.localStorage.removeItem(key);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  async function readCurrentAvatarPath(client, userId) {
+    const { data, error } = await client
+      .from("profiles")
+      .select("avatar_path")
+      .eq("id", userId)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) throw new Error("Your profile couldn't be found.");
+    return data.avatar_path || "";
+  }
+
+  async function cleanAvatarPaths(client, userId, paths) {
+    const candidates = Array.from(new Set(paths.filter((path) => isOwnAvatarPath(userId, path))));
+    if (!candidates.length) {
+      savePendingAvatarCleanupPaths(userId, []);
+      return { cleanedCount: 0, pendingCount: 0, error: null };
+    }
+
+    let currentPath;
+    try {
+      currentPath = await readCurrentAvatarPath(client, userId);
+    } catch (error) {
+      savePendingAvatarCleanupPaths(userId, [...getPendingAvatarCleanupPaths(userId), ...candidates]);
+      return { cleanedCount: 0, pendingCount: candidates.length, error: error };
+    }
+
+    let cleanedCount = 0;
+    const failedPaths = [];
+    let firstError = null;
+
+    for (const objectPath of candidates) {
+      if (objectPath === currentPath) continue;
+
+      try {
+        const { error } = await client.storage.from(PROFILE_PHOTO_BUCKET).remove([objectPath]);
+        if (error) throw error;
+        cleanedCount += 1;
+      } catch (error) {
+        failedPaths.push(objectPath);
+        if (!firstError) firstError = error;
+      }
+    }
+
+    savePendingAvatarCleanupPaths(userId, failedPaths);
+    return { cleanedCount, pendingCount: failedPaths.length, error: firstError };
   }
 
   function isMissingSuspendedColumn(error) {
@@ -815,75 +938,179 @@ async verifyCurrentPassword(password) {
       if (error) throw error;
     },
     async uploadAvatar(file) {
-      if (profilePhotoColumnAvailable === false) {
-        throw new Error(
-          "Profile photos aren't set up in Supabase yet. Ask the administrator to run supabase/profile-photos.sql."
-        );
-      }
-
-      const client = needClient();
-      const session = await auth.session();
-
-      if (!session || !session.user) {
-        throw new Error("Your session has expired. Please sign in again.");
-      }
-
-      if (!file || !file.type.startsWith("image/")) {
-        throw new Error("Please select a valid image.");
-      }
-
-      if (file.size > 5 * 1024 * 1024) {
-        throw new Error("The image must be 5 MB or smaller.");
-      }
-
-      const allowedTypes = [
-        "image/jpeg",
-        "image/png",
-        "image/webp"
-      ];
-
-      if (!allowedTypes.includes(file.type)) {
-        throw new Error("Use a JPG, PNG, or WebP image.");
-      }
-
-      const extensionByType = {
-        "image/jpeg": "jpg",
-        "image/png": "png",
-        "image/webp": "webp"
-      };
-
-      const userId = session.user.id;
-      const path = userId + "/avatar." + extensionByType[file.type];
+      let client = null;
+      let userId = "";
+      let objectPath = "";
+      let profileSaved = false;
+      let updateStateUncertain = false;
+      let rollbackAttempted = false;
 
       try {
-        const { error: uploadError } = await client.storage
-          .from("profile-photos")
-          .upload(path, file, {
-            upsert: true,
+        if (profilePhotoColumnAvailable === false) {
+          throw makeProfilePhotoError(
+            "Profile photo storage isn't configured correctly. Ask the administrator to check supabase/profile-photos.sql."
+          );
+        }
+
+        if (!file || typeof file.type !== "string" || !file.type) {
+          throw makeProfilePhotoError("Choose a JPG, PNG, or WebP image.");
+        }
+
+        const extension = PROFILE_PHOTO_EXTENSIONS[file.type];
+        if (!extension) throw makeProfilePhotoError("Choose a JPG, PNG, or WebP image.");
+
+        if (!Number.isFinite(Number(file.size)) || Number(file.size) <= 0) {
+          throw makeProfilePhotoError("Choose an image with a valid file size.");
+        }
+
+        if (Number(file.size) > PROFILE_PHOTO_MAX_BYTES) {
+          throw makeProfilePhotoError("The image must be 10 MB or smaller.");
+        }
+
+        client = needClient();
+        const session = await auth.session();
+        if (!session || !session.user || !UUID_PATTERN.test(String(session.user.id || ""))) {
+          throw makeProfilePhotoError("Your session expired. Sign in again, then retry the photo change.");
+        }
+
+        userId = session.user.id;
+        const previousPath = await readCurrentAvatarPath(client, userId);
+        const previousOwnedPath = isOwnAvatarPath(userId, previousPath) ? previousPath : "";
+        objectPath = userId + "/avatar-" + createAvatarVersion() + "." + extension;
+
+        const { data: uploadedObject, error: uploadError } = await client.storage
+          .from(PROFILE_PHOTO_BUCKET)
+          .upload(objectPath, file, {
+            upsert: false,
             contentType: file.type,
             cacheControl: "60"
           });
 
         if (uploadError) throw uploadError;
-
-        const { data: signedAvatar, error: signedUrlError } = await client.storage
-          .from("profile-photos")
-          .createSignedUrl(path, 3600);
-
-        if (signedUrlError) throw signedUrlError;
-        if (!signedAvatar || !signedAvatar.signedUrl) {
-          throw new Error("Supabase did not return a profile photo URL.");
+        if (uploadedObject && uploadedObject.path && uploadedObject.path !== objectPath) {
+          throw new Error("Storage saved the photo under an unexpected path.");
         }
 
-        // Save the profile path only after Storage confirms the photo is readable.
-        const { error: profileError } = await client.rpc("set_my_avatar_path", {
-          p_avatar_path: path
-        });
+        const { data: signedAvatar, error: signedUrlError } = await client.storage
+          .from(PROFILE_PHOTO_BUCKET)
+          .createSignedUrl(objectPath, PROFILE_PHOTO_URL_TTL_SECONDS);
 
-        if (profileError) throw profileError;
-        return signedAvatar.signedUrl;
+        if (signedUrlError) {
+          throw getProfilePhotoError(
+            signedUrlError,
+            "Storage couldn't create a private photo link. Your existing photo was kept. Retry the upload."
+          );
+        }
+        if (!signedAvatar || !signedAvatar.signedUrl) {
+          throw makeProfilePhotoError("Storage didn't return a private photo link. Your existing photo was kept.");
+        }
+
+        let verificationResponse;
+        try {
+          verificationResponse = await window.fetch(signedAvatar.signedUrl, {
+            method: "GET",
+            cache: "no-store",
+            credentials: "omit"
+          });
+        } catch (error) {
+          throw getProfilePhotoError(
+            error,
+            "Storage uploaded the photo but the new file couldn't be verified. Your existing photo was kept. Retry when connected."
+          );
+        }
+
+        if (!verificationResponse || !verificationResponse.ok) {
+          throw makeProfilePhotoError(
+            "Storage couldn't read the new photo yet. Your existing photo was kept. Retry the upload."
+          );
+        }
+
+        const verifiedType = String(verificationResponse.headers && verificationResponse.headers.get("content-type") || "")
+          .split(";")[0]
+          .trim()
+          .toLowerCase();
+        if (verifiedType !== file.type) {
+          throw makeProfilePhotoError(
+            "Storage returned a different image format than expected. Your existing photo was kept. Retry the upload."
+          );
+        }
+
+        const verifiedBody = await verificationResponse.arrayBuffer();
+        if (!verifiedBody || verifiedBody.byteLength === 0) {
+          throw makeProfilePhotoError("Storage returned an empty photo. Your existing photo was kept. Retry the upload.");
+        }
+
+        let profileError = null;
+        try {
+          const result = await client.rpc("set_my_avatar_path", { p_avatar_path: objectPath });
+          profileError = result && result.error ? result.error : null;
+        } catch (error) {
+          profileError = error;
+        }
+
+        if (profileError) {
+          let currentPath;
+          try {
+            currentPath = await readCurrentAvatarPath(client, userId);
+          } catch (readError) {
+            updateStateUncertain = true;
+            savePendingAvatarCleanupPaths(userId, [
+              ...getPendingAvatarCleanupPaths(userId),
+              objectPath
+            ]);
+            const uncertainError = makeProfilePhotoError(
+              "Couldn't confirm whether the photo save completed. Reload your profile before retrying; the old file won't be deleted automatically until the saved path is checked.",
+              readError
+            );
+            uncertainError.cleanupPending = true;
+            throw uncertainError;
+          }
+
+          if (currentPath !== objectPath) {
+            rollbackAttempted = true;
+            const cleanup = await cleanAvatarPaths(client, userId, [objectPath]);
+            const saveError = getProfilePhotoError(
+              profileError,
+              "Couldn't save the profile photo. Your existing photo is still saved; please try again."
+            );
+            if (cleanup.pendingCount) {
+              saveError.cleanupPending = true;
+              saveError.message += " The temporary upload couldn't be removed yet; retry cleanup below.";
+            }
+            throw saveError;
+          }
+        }
+
+        profileSaved = true;
+
+        const cleanupPaths = [
+          ...getPendingAvatarCleanupPaths(userId),
+          ...(previousOwnedPath && previousOwnedPath !== objectPath ? [previousOwnedPath] : [])
+        ];
+        const cleanup = await cleanAvatarPaths(client, userId, cleanupPaths);
+
+        return {
+          url: signedAvatar.signedUrl,
+          cleanupPending: cleanup.pendingCount > 0,
+          cleanupError: cleanup.error
+            ? getProfilePhotoError(cleanup.error, "The previous photo couldn't be removed yet.").message
+            : ""
+        };
       } catch (error) {
-        throw getProfilePhotoError(error);
+        const normalized = getProfilePhotoError(
+          error,
+          "Couldn't save the profile photo. Your existing photo is still saved; please try again."
+        );
+
+        if (objectPath && userId && !profileSaved && !updateStateUncertain && !rollbackAttempted) {
+          const cleanup = await cleanAvatarPaths(client, userId, [objectPath]);
+          if (cleanup.pendingCount) {
+            normalized.cleanupPending = true;
+            normalized.message += " The temporary upload couldn't be removed yet; retry cleanup below.";
+          }
+        }
+
+        throw normalized;
       }
     },
     rememberAvatarUrl(url) {
@@ -918,6 +1145,7 @@ async verifyCurrentPassword(password) {
           const fallbackColumns = columns.filter((column) => column !== "is_suspended");
           ({ data, error } = await sb.from("profiles").select(fallbackColumns.join(", ")).eq("id", s.user.id).maybeSingle());
         }
+        if (!error) profilePhotoColumnAvailable = !missingAvatar;
       } else if (!error) {
         profilePhotoColumnAvailable = true;
       }
@@ -926,15 +1154,23 @@ async verifyCurrentPassword(password) {
       if (!data) return null;
 
       let avatarUrl = "";
+      let avatarError = "";
       if (data.avatar_path && profilePhotoColumnAvailable) {
-        const { data: signedAvatar, error: signedUrlError } = await sb.storage
-          .from("profile-photos")
-          .createSignedUrl(data.avatar_path, 3600);
+        try {
+          const { data: signedAvatar, error: signedUrlError } = await sb.storage
+            .from(PROFILE_PHOTO_BUCKET)
+            .createSignedUrl(data.avatar_path, PROFILE_PHOTO_URL_TTL_SECONDS);
 
-        if (signedUrlError) {
-          console.warn("[APUYA] Could not load profile photo:", signedUrlError.message);
-        } else {
+          if (signedUrlError) throw signedUrlError;
+          if (!signedAvatar || !signedAvatar.signedUrl) {
+            throw new Error("Storage didn't return a private photo link.");
+          }
           avatarUrl = signedAvatar.signedUrl;
+        } catch (error) {
+          avatarError = getProfilePhotoError(
+            error,
+            "The saved photo link couldn't be refreshed. Retry to load your profile photo."
+          ).message;
         }
       }
 
@@ -945,8 +1181,50 @@ async verifyCurrentPassword(password) {
         role: data.role,
         branch: data.branch || "",
         avatarUrl,
+        avatarError,
         isSuspended: Boolean(data.is_suspended),
       };
+    },
+
+    async refreshAvatarUrl() {
+      const session = await auth.session();
+      if (!session || !session.user) {
+        throw makeProfilePhotoError("Your session expired. Sign in again, then retry.");
+      }
+
+      const profile = await auth.profile(session);
+      if (!profile) throw makeProfilePhotoError("Your profile couldn't be found. Reload the page and retry.");
+      if (profile.avatarError) throw makeProfilePhotoError(profile.avatarError);
+      if (!profile.avatarUrl) throw makeProfilePhotoError("No saved profile photo is available to load.");
+
+      auth.rememberAvatarUrl(profile.avatarUrl);
+      return profile.avatarUrl;
+    },
+
+    async retryAvatarCleanup() {
+      const client = needClient();
+      const session = await auth.session();
+      if (!session || !session.user || !UUID_PATTERN.test(String(session.user.id || ""))) {
+        throw makeProfilePhotoError("Your session expired. Sign in again, then retry.");
+      }
+
+      const paths = getPendingAvatarCleanupPaths(session.user.id);
+      if (!paths.length) return { cleanedCount: 0, pendingCount: 0 };
+
+      const result = await cleanAvatarPaths(client, session.user.id, paths);
+      if (result.pendingCount) {
+        throw getProfilePhotoError(
+          result.error,
+          "The saved photo is safe, but an old temporary file couldn't be removed. Retry cleanup when connected."
+        );
+      }
+      return result;
+    },
+
+    get pendingAvatarCleanupCount() {
+      return currentUser && currentUser.id
+        ? getPendingAvatarCleanupPaths(currentUser.id).length
+        : 0;
     },
 
     get profilePhotosReady() {
@@ -1019,7 +1297,6 @@ async verifyCurrentPassword(password) {
           name: currentUser.name,
           role: currentUser.role,
           branch: currentUser.branch,
-          avatarUrl: currentUser.avatarUrl,
           isSuspended: Boolean(currentUser.isSuspended),
         },
         access: access,

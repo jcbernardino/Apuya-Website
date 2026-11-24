@@ -2,6 +2,8 @@
 document.addEventListener("DOMContentLoaded", async function () {
   "use strict";
 
+  const PROFILE_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+
   const $ = (id) => document.getElementById(id);
 
   const roleLabels = {
@@ -13,6 +15,11 @@ document.addEventListener("DOMContentLoaded", async function () {
   const form = $("passwordForm");
   const passwordButton = $("changePasswordBtn");
   const passwordMessage = $("passwordMessage");
+  const passwordDialog = $("passwordDialog");
+  const passwordDialogOpen = $("passwordDialogOpen");
+  const passwordDialogClose = $("passwordDialogClose");
+  const passwordDialogCancel = $("passwordDialogCancel");
+  const passwordVisibilityButtons = Array.from(document.querySelectorAll(".password-visibility-toggle"));
   const profileLogoutButton = $("profileLogoutButton");
   const profileLogoutDialog = $("profileLogoutDialog");
   const profileLogoutClose = $("profileLogoutClose");
@@ -24,6 +31,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   const avatarUpload = $("avatarUpload");
   const uploadPhotoButton = $("uploadPhotoButton");
   const profilePhotoMessage = $("profilePhotoMessage");
+  const profilePhotoRetryButton = $("profilePhotoRetryButton");
   const accountInfoNote = $("accountInfoNote");
   const photoEditor = $("profilePhotoEditor");
   const photoCropStage = $("photoCropStage");
@@ -42,19 +50,126 @@ document.addEventListener("DOMContentLoaded", async function () {
   let cropDrag = null;
   let uploadInProgress = false;
   let logoutInProgress = false;
+  let passwordUpdateInProgress = false;
+  let passwordDialogPreviousOverflow = "";
   let previousBodyOverflow = "";
   let photoEditorPreviousOverflow = "";
   let photoEditorReturnFocus = null;
+  let profilePhotoRetryAction = null;
 
   function showPasswordMessage(text, type = "") {
     passwordMessage.textContent = text;
     passwordMessage.className = type;
+    passwordMessage.hidden = !text;
+    passwordMessage.setAttribute("aria-live", type === "error" ? "assertive" : "polite");
+  }
+
+  function resetPasswordVisibility() {
+    passwordVisibilityButtons.forEach((button) => {
+      const input = document.getElementById(button.getAttribute("aria-controls"));
+      if (input) input.type = "password";
+      button.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-label", button.dataset.showLabel || "Show password");
+      button.classList.remove("is-visible");
+    });
+  }
+
+  function setPasswordDialogBusy(busy) {
+    passwordUpdateInProgress = busy;
+    passwordDialog.setAttribute("aria-busy", String(busy));
+    passwordDialogClose.disabled = busy;
+    passwordDialogCancel.disabled = busy;
+    form.querySelectorAll("input, .password-visibility-toggle").forEach((control) => {
+      control.disabled = busy;
+    });
+  }
+
+  function closePasswordDialog() {
+    if (passwordUpdateInProgress) return;
+
+    passwordDialog.hidden = true;
+    document.body.style.overflow = passwordDialogPreviousOverflow;
+    document.removeEventListener("keydown", handlePasswordDialogKeydown);
+    form.reset();
+    resetPasswordVisibility();
+    showPasswordMessage("");
+    passwordDialogOpen.focus();
+  }
+
+  function getPasswordDialogFocusables() {
+    return Array.from(passwordDialog.querySelectorAll("button:not(:disabled), input:not(:disabled)"))
+      .filter((element) => !element.hidden);
+  }
+
+  function handlePasswordDialogKeydown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closePasswordDialog();
+      return;
+    }
+
+    if (event.key !== "Tab") return;
+
+    const focusables = getPasswordDialogFocusables();
+    if (!focusables.length) {
+      event.preventDefault();
+      passwordDialog.querySelector(".password-dialog").focus();
+      return;
+    }
+
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === passwordDialog.querySelector(".password-dialog"))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === passwordDialog.querySelector(".password-dialog"))) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  function openPasswordDialog() {
+    if (!profileLoaded || passwordUpdateInProgress) return;
+
+    form.reset();
+    resetPasswordVisibility();
+    showPasswordMessage("");
+    passwordDialogPreviousOverflow = document.body.style.overflow;
+    passwordDialog.hidden = false;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", handlePasswordDialogKeydown);
+    $("currentPassword").focus();
+  }
+
+  function togglePasswordVisibility(button) {
+    const input = document.getElementById(button.getAttribute("aria-controls"));
+    if (!input) return;
+
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    button.setAttribute("aria-pressed", String(show));
+    button.setAttribute("aria-label", (show ? "Hide " : "Show ") + button.dataset.fieldLabel);
+    button.classList.toggle("is-visible", show);
   }
 
   function showProfilePhotoMessage(text, type = "") {
     profilePhotoMessage.textContent = text;
     profilePhotoMessage.className = "profile-photo-message" +
       (type ? " " + type : "");
+    profilePhotoMessage.setAttribute("aria-busy", type === "loading" ? "true" : "false");
+  }
+
+  function showProfilePhotoRetry(label, action) {
+    profilePhotoRetryAction = action;
+    profilePhotoRetryButton.textContent = label;
+    profilePhotoRetryButton.hidden = !action;
+    profilePhotoRetryButton.disabled = !action || uploadInProgress;
+  }
+
+  function hideProfilePhotoRetry() {
+    profilePhotoRetryAction = null;
+    profilePhotoRetryButton.hidden = true;
+    profilePhotoRetryButton.disabled = true;
   }
 
   function setPhotoControlsEnabled(enabled) {
@@ -63,6 +178,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     avatarUpload.disabled = !canUsePhotos;
     avatar.disabled = !canUsePhotos;
     uploadPhotoButton.disabled = !canUsePhotos;
+    profilePhotoRetryButton.disabled = !enabled || !profilePhotoRetryAction;
   }
 
   function getInitials(name) {
@@ -79,7 +195,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     ).toUpperCase();
   }
 
-  function showAvatar(url, name) {
+  function showAvatar(url, name, allowRefresh = true) {
     avatarContent.replaceChildren();
 
     if (!url) {
@@ -92,8 +208,25 @@ document.addEventListener("DOMContentLoaded", async function () {
     image.alt = "Profile picture";
     image.className = "profile-avatar-image";
 
-    image.addEventListener("error", function () {
+    image.addEventListener("error", async function () {
+      if (allowRefresh) {
+        try {
+          const refreshedUrl = await window.Data.auth.refreshAvatarUrl();
+          if (refreshedUrl) {
+            showAvatar(refreshedUrl, name, false);
+            return;
+          }
+        } catch (error) {
+          // Show a retry action below after falling back to the account initials.
+        }
+      }
+
       avatarContent.textContent = getInitials(name);
+      showProfilePhotoMessage(
+        "The saved profile photo couldn't be loaded. Check your connection and retry.",
+        "error"
+      );
+      showProfilePhotoRetry("Retry loading photo", retrySavedProfilePhoto);
     }, { once: true });
 
     avatarContent.appendChild(image);
@@ -108,8 +241,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       );
     }
 
-    // Reuse the validated profile snapshot; older navigation snapshots may not have email.
-    const profile = window.Data.user;
+    // Fetch a fresh signed URL for each profile page load; private photo links expire.
+    const session = await window.Data.auth.session();
+    const profile = session ? await window.Data.auth.profile(session) : null;
 
     if (!profile) {
       throw new Error(
@@ -136,16 +270,51 @@ document.addEventListener("DOMContentLoaded", async function () {
     accountInfoNote.textContent = profile.role === "owner"
       ? "Your account details are read-only here. As Business Owner, you have full access to all modules, branches, staff accounts, and system settings."
       : "Your account information is read-only on this page. Contact the Business Owner if your name, role, or branch assignment needs to be corrected.";
-    accountInfoNote.hidden = false;
 
     showAvatar(profile.avatarUrl, name);
     profileLoaded = true;
+    passwordDialogOpen.disabled = false;
     setPhotoControlsEnabled(true);
-    if (window.Data.auth.profilePhotosReady === false) {
+    if (profile.avatarError) {
+      showProfilePhotoMessage(profile.avatarError, "error");
+      showProfilePhotoRetry("Retry loading photo", retrySavedProfilePhoto);
+    } else if (window.Data.auth.profilePhotosReady === false) {
       showProfilePhotoMessage(
-        "Photo uploads aren't set up yet. Ask the administrator to run supabase/profile-photos.sql."
+        "Photo uploads aren't set up yet. Ask the administrator to check supabase/profile-photos.sql.",
+        "error"
       );
     }
+
+    if (window.Data.auth.pendingAvatarCleanupCount > 0) {
+      try {
+        const cleanup = await window.Data.auth.retryAvatarCleanup();
+        if (cleanup.pendingCount > 0) {
+          throw new Error("An old temporary photo still needs cleanup.");
+        }
+      } catch (error) {
+        showProfilePhotoMessage(
+          "Your current photo is safe, but an old temporary photo couldn't be removed. You can retry cleanup.",
+          "warning"
+        );
+        showProfilePhotoRetry("Retry cleanup", retryPendingProfilePhotoCleanup);
+      }
+    }
+  }
+
+  async function retrySavedProfilePhoto() {
+    const freshUrl = await window.Data.auth.refreshAvatarUrl();
+    showAvatar(freshUrl, $("fullName").value, false);
+    hideProfilePhotoRetry();
+    showProfilePhotoMessage("Profile photo loaded.", "success");
+  }
+
+  async function retryPendingProfilePhotoCleanup() {
+    const result = await window.Data.auth.retryAvatarCleanup();
+    if (result.pendingCount > 0) {
+      throw new Error("The previous photo couldn't be removed yet. Retry when your connection is restored.");
+    }
+    hideProfilePhotoRetry();
+    showProfilePhotoMessage("Previous photo cleanup completed.", "success");
   }
 
   function closeLogoutDialog() {
@@ -290,6 +459,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       return;
     }
 
+    setPasswordDialogBusy(true);
     passwordButton.disabled = true;
     passwordButton.textContent = "Verifying...";
 
@@ -314,6 +484,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         "error"
       );
     } finally {
+      setPasswordDialogBusy(false);
       passwordButton.disabled = false;
       passwordButton.textContent = "Update Password";
     }
@@ -341,9 +512,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > PROFILE_PHOTO_MAX_BYTES) {
       showProfilePhotoMessage(
-        "The image must be 5 MB or smaller.",
+        "The image must be 10 MB or smaller.",
         "error"
       );
       avatarUpload.value = "";
@@ -354,11 +525,12 @@ document.addEventListener("DOMContentLoaded", async function () {
     setPhotoControlsEnabled(false);
 
     try {
-      showProfilePhotoMessage("Uploading profile picture...");
+      hideProfilePhotoRetry();
+      showProfilePhotoMessage("Uploading and verifying your new photo...", "loading");
       profilePhotoMessage.focus();
 
-      // Keep using the existing Supabase avatar-upload method.
-      const avatarUrl = await window.Data.auth.uploadAvatar(file);
+      const result = await window.Data.auth.uploadAvatar(file);
+      const avatarUrl = result && result.url;
 
       if (!avatarUrl) {
         throw new Error("The upload did not return a profile image URL.");
@@ -367,10 +539,16 @@ document.addEventListener("DOMContentLoaded", async function () {
       window.Data.auth.rememberAvatarUrl(avatarUrl);
       showAvatar(avatarUrl, $("fullName").value);
 
-      showProfilePhotoMessage(
-        "Profile picture updated successfully.",
-        "success"
-      );
+      if (result.cleanupPending) {
+        showProfilePhotoMessage(
+          "Profile photo updated. The previous photo couldn't be removed yet; you can retry cleanup.",
+          "warning"
+        );
+        showProfilePhotoRetry("Retry cleanup", retryPendingProfilePhotoCleanup);
+      } else {
+        hideProfilePhotoRetry();
+        showProfilePhotoMessage("Profile photo updated successfully.", "success");
+      }
     } catch (error) {
       console.error("[APUYA Profile Photo]", error);
 
@@ -378,6 +556,9 @@ document.addEventListener("DOMContentLoaded", async function () {
         error.message || "Could not upload the profile picture.",
         "error"
       );
+      if (error.cleanupPending) {
+        showProfilePhotoRetry("Retry cleanup", retryPendingProfilePhotoCleanup);
+      }
 
       if (previousSrc) {
         showAvatar(previousSrc, $("fullName").value);
@@ -387,6 +568,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     } finally {
       uploadInProgress = false;
       setPhotoControlsEnabled(profileLoaded);
+      profilePhotoRetryButton.disabled = !profilePhotoRetryAction;
       avatarUpload.value = "";
       if (profileLoaded && !avatar.disabled) avatar.focus();
     }
@@ -494,8 +676,8 @@ document.addEventListener("DOMContentLoaded", async function () {
       avatar.focus();
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      showProfilePhotoMessage("The image must be 5 MB or smaller.", "error");
+    if (file.size > PROFILE_PHOTO_MAX_BYTES) {
+      showProfilePhotoMessage("The image must be 10 MB or smaller.", "error");
       avatarUpload.value = "";
       avatar.focus();
       return;
@@ -614,7 +796,18 @@ document.addEventListener("DOMContentLoaded", async function () {
     if (!photoEditor.hidden && photoCropImage.naturalWidth) resetPhotoCrop();
   });
 
-  // Password form
+  // Password dialog and form
+  passwordDialogOpen.addEventListener("click", openPasswordDialog);
+  passwordDialogClose.addEventListener("click", closePasswordDialog);
+  passwordDialogCancel.addEventListener("click", closePasswordDialog);
+  passwordDialog.addEventListener("click", (event) => {
+    if (event.target === passwordDialog) closePasswordDialog();
+  });
+  passwordVisibilityButtons.forEach((button) => {
+    button.dataset.showLabel = button.getAttribute("aria-label").replace(/^Show /, "");
+    button.dataset.fieldLabel = button.dataset.showLabel;
+    button.addEventListener("click", () => togglePasswordVisibility(button));
+  });
   form.addEventListener("submit", changePassword);
   profileLogoutButton.addEventListener("click", openLogoutDialog);
   profileLogoutClose.addEventListener("click", closeLogoutDialog);
@@ -636,6 +829,25 @@ document.addEventListener("DOMContentLoaded", async function () {
   $("photoEditorCancel").addEventListener("click", () => closePhotoEditor());
   photoCropReset.addEventListener("click", resetPhotoCrop);
   photoEditorSave.addEventListener("click", saveCroppedPhoto);
+  profilePhotoRetryButton.addEventListener("click", async function () {
+    if (!profilePhotoRetryAction || uploadInProgress) return;
+
+    const retry = profilePhotoRetryAction;
+    uploadInProgress = true;
+    setPhotoControlsEnabled(false);
+    showProfilePhotoMessage("Retrying profile photo operation...", "loading");
+    profilePhotoRetryButton.disabled = true;
+
+    try {
+      await retry();
+    } catch (error) {
+      showProfilePhotoMessage(error.message || "The retry failed. Check your connection and try again.", "error");
+      profilePhotoRetryButton.disabled = false;
+    } finally {
+      uploadInProgress = false;
+      setPhotoControlsEnabled(profileLoaded);
+    }
+  });
   photoCropZoom.addEventListener("input", () => {
     setCropZoom(Number(photoCropZoom.value));
   });
@@ -705,6 +917,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     );
 
     passwordButton.disabled = true;
+    passwordDialogOpen.disabled = true;
     setPhotoControlsEnabled(false);
   }
 });

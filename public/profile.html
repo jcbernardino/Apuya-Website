@@ -14,14 +14,14 @@
     rel="stylesheet"
   >
 
-  <link rel="stylesheet" href="css/profile.css?v=20261124-profile-photo-backend-v1">
+  <link rel="stylesheet" href="css/profile.css?v=20261124-responsive-tooltip-v2">
 
   <!-- Application configuration and authentication -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <script src="js/config.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/access.js?v=20261120-role-access-sync" defer></script>
-  <script src="js/data.js?v=20261124-avatar-backend-v2" defer></script>
+  <script src="js/data.js?v=20261124-avatar-backend-v6" defer></script>
 </head>
 
 <body>
@@ -92,7 +92,7 @@
             hidden
           >
 
-          <span class="profile-photo-hint" id="profilePhotoHint">JPG, PNG, or WebP · up to 5 MB</span>
+          <span class="profile-photo-hint" id="profilePhotoHint">JPG, PNG, or WebP · up to 10 MB</span>
         </div>
       </div>
 
@@ -103,11 +103,30 @@
         aria-live="polite"
         tabindex="-1"
       ></p>
+      <button
+        type="button"
+        class="profile-photo-retry"
+        id="profilePhotoRetryButton"
+        hidden
+        disabled
+      >Retry</button>
 
       <div class="profile-main-grid">
         <!-- Account information -->
         <section class="profile-section account-panel">
-          <h3>Account Information</h3>
+          <div class="account-heading-row">
+            <h3>Account Information</h3>
+            <span
+              class="account-info-help"
+              tabindex="0"
+              role="img"
+              aria-label="Account details information"
+              aria-describedby="accountInfoNote"
+            >
+              <span aria-hidden="true">!</span>
+              <span class="account-info-tooltip" id="accountInfoNote" role="tooltip"></span>
+            </span>
+          </div>
 
           <p class="section-description">
             Your registered account details and system access.
@@ -135,63 +154,32 @@
             </div>
           </div>
 
-          <p class="info-note" id="accountInfoNote" hidden></p>
         </section>
 
         <!-- Change password -->
         <section class="profile-section security-panel">
-          <h3>Change Password</h3>
-
-          <p class="section-description">
-            Verify your current password before setting a new one.
-          </p>
-
-          <form id="passwordForm">
-            <div class="field">
-              <label for="currentPassword">Current Password</label>
-              <input
-                id="currentPassword"
-                type="password"
-                autocomplete="current-password"
-                placeholder="Enter your current password"
-                required
-              >
+          <div class="security-summary">
+            <div class="security-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="5" y="10" width="14" height="11" rx="2"></rect>
+                <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"></path>
+              </svg>
             </div>
-
-            <div class="field">
-              <label for="newPassword">New Password</label>
-              <input
-                id="newPassword"
-                type="password"
-                minlength="8"
-                autocomplete="new-password"
-                placeholder="Enter a new password"
-                required
-              >
+            <div class="security-copy">
+              <h3>Account Security</h3>
+              <p class="section-description">Update your password when you need to.</p>
             </div>
-
-            <div class="field">
-              <label for="confirmPassword">Confirm New Password</label>
-              <input
-                id="confirmPassword"
-                type="password"
-                minlength="8"
-                autocomplete="new-password"
-                placeholder="Re-enter your new password"
-                required
-              >
-            </div>
-
-            <button type="submit" id="changePasswordBtn">
-              Update Password
+            <button
+              type="button"
+              class="password-open-button"
+              id="passwordDialogOpen"
+              aria-haspopup="dialog"
+              aria-controls="passwordDialog"
+              disabled
+            >
+              Change Password
             </button>
-
-            <p
-              id="passwordMessage"
-              role="status"
-              aria-live="polite"
-            ></p>
-          </form>
+          </div>
         </section>
       </div>
 
@@ -273,6 +261,109 @@
     </section>
   </div>
 
+  <div class="password-dialog-overlay" id="passwordDialog" hidden>
+    <section
+      class="password-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="passwordDialogTitle"
+      aria-describedby="passwordDialogDescription"
+      tabindex="-1"
+    >
+      <header class="password-dialog-header">
+        <div class="security-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <rect x="5" y="10" width="14" height="11" rx="2"></rect>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"></path>
+          </svg>
+        </div>
+        <div>
+          <h2 id="passwordDialogTitle">Change Password</h2>
+          <p id="passwordDialogDescription">Verify your current password before setting a new one.</p>
+        </div>
+        <button
+          type="button"
+          class="password-dialog-close"
+          id="passwordDialogClose"
+          aria-label="Close change password"
+        >&times;</button>
+      </header>
+
+      <form id="passwordForm">
+        <div class="field">
+          <label for="currentPassword">Current password</label>
+          <div class="password-input-wrap">
+            <input
+              id="currentPassword"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Enter your current password"
+              required
+            >
+            <button type="button" class="password-visibility-toggle" aria-controls="currentPassword" aria-label="Show current password" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"></path>
+                <circle cx="12" cy="12" r="2.5"></circle>
+                <path class="eye-slash" d="m4 4 16 16"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="newPassword">New password</label>
+          <div class="password-input-wrap">
+            <input
+              id="newPassword"
+              type="password"
+              minlength="8"
+              autocomplete="new-password"
+              aria-describedby="newPasswordHint"
+              placeholder="Enter a new password"
+              required
+            >
+            <button type="button" class="password-visibility-toggle" aria-controls="newPassword" aria-label="Show new password" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"></path>
+                <circle cx="12" cy="12" r="2.5"></circle>
+                <path class="eye-slash" d="m4 4 16 16"></path>
+              </svg>
+            </button>
+          </div>
+          <p class="password-field-hint" id="newPasswordHint">Use at least 8 characters.</p>
+        </div>
+
+        <div class="field">
+          <label for="confirmPassword">Confirm new password</label>
+          <div class="password-input-wrap">
+            <input
+              id="confirmPassword"
+              type="password"
+              minlength="8"
+              autocomplete="new-password"
+              placeholder="Re-enter your new password"
+              required
+            >
+            <button type="button" class="password-visibility-toggle" aria-controls="confirmPassword" aria-label="Show password confirmation" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z"></path>
+                <circle cx="12" cy="12" r="2.5"></circle>
+                <path class="eye-slash" d="m4 4 16 16"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <p id="passwordMessage" role="status" aria-live="polite" hidden></p>
+
+        <div class="password-dialog-actions">
+          <button type="button" class="password-dialog-cancel" id="passwordDialogCancel">Cancel</button>
+          <button type="submit" id="changePasswordBtn">Update Password</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
   <div class="profile-logout-overlay" id="profileLogoutDialog" hidden>
     <section
       class="profile-logout-dialog"
@@ -321,6 +412,6 @@
   </div>
 
   <!-- Profile, photo crop, and account security logic -->
-  <script src="js/profile.js?v=20261124-profile-photo-backend-v1" defer></script>
+  <script src="js/profile.js?v=20261124-account-info-tooltip-v1" defer></script>
 </body>
 </html>
