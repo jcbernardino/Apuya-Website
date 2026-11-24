@@ -202,8 +202,8 @@
 
 @media (max-width: 600px) {
   .apuya-filter-panel {
-    right: -5px;
-    width: 310px;
+    right: 0;
+    width: min(360px, calc(100vw - 24px));
   }
 
   .apuya-filter-grid {

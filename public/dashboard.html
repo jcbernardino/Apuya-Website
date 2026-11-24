@@ -8,12 +8,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261123-loading-ux-v1" />
-  <link rel="stylesheet" href="css/dashboard.css?v=20261123-dashboard-bars-v1" />
+  <link rel="stylesheet" href="css/dashboard.css?v=20261125-kpi-hover-v2" />
   <link rel="stylesheet" href="css/filters.css">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js?v=20261123-loading-ux-v1"></script>
+  <script src="js/data.js?v=20261125-live-demand-v1"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 <body>
@@ -322,34 +322,49 @@
         <section class="section" aria-labelledby="kpiTitle">
           <h2 class="section-title" id="kpiTitle">KPI Summary</h2>
           <p class="section-sub">Real-time branch health metrics from IMS</p>
-
           <div class="kpi-grid">
-            <article class="kpi-card">
-              <p class="kpi-label">TOTAL SALES</p>
-              <p class="kpi-value">&#8369;1.24M</p>
-              <p class="kpi-change">&#8593; 8.3% vs last week</p>
-              <div class="kpi-bar" aria-hidden="true"><span class="green" style="width:80%"></span></div>
+            <article class="kpi-card kpi-card--live is-loading" tabindex="0" aria-labelledby="itemsSoldLabel" aria-describedby="itemsSoldTooltip" data-kpi="items-sold" aria-busy="true">
+              <div class="kpi-heading">
+                <p class="kpi-label" id="itemsSoldLabel">TOTAL ITEMS SOLD</p>
+              </div>
+              <p class="kpi-value" data-kpi-value aria-label="Loading sold quantities">&mdash;</p>
+              <p class="kpi-change" data-kpi-status role="status" aria-live="polite">Loading&hellip;</p>
+              <button class="kpi-retry" type="button" data-kpi-retry hidden>Retry</button>
+              <div class="kpi-meter" aria-hidden="true"><span class="kpi-meter-fill" data-kpi-meter></span></div>
+              <div class="kpi-tooltip" id="itemsSoldTooltip" role="tooltip"><strong>Items sold</strong><span data-kpi-note>Sum of sold quantities in synced IMS inventory entries.</span></div>
             </article>
 
-            <article class="kpi-card">
-              <p class="kpi-label">STOCK LEVEL</p>
-              <p class="kpi-value">4,820</p>
-              <p class="kpi-change">&#8593; 2.1% vs yesterday</p>
-              <div class="kpi-bar" aria-hidden="true"><span class="green" style="width:66%"></span></div>
+            <article class="kpi-card kpi-card--live is-loading" tabindex="0" aria-labelledby="stockLevelLabel" aria-describedby="stockLevelTooltip" data-kpi="stock-level" aria-busy="true">
+              <div class="kpi-heading">
+                <p class="kpi-label" id="stockLevelLabel">STOCK LEVEL</p>
+              </div>
+              <p class="kpi-value" data-kpi-value aria-label="Loading current stock">&mdash;</p>
+              <p class="kpi-change" data-kpi-status role="status" aria-live="polite">Loading&hellip;</p>
+              <button class="kpi-retry" type="button" data-kpi-retry hidden>Retry</button>
+              <div class="kpi-meter" aria-hidden="true"><span class="kpi-meter-fill" data-kpi-meter></span></div>
+              <div class="kpi-tooltip" id="stockLevelTooltip" role="tooltip"><strong>Stock level</strong><span data-kpi-note>Latest physical count for each branch and product, summed from IMS.</span></div>
             </article>
 
-            <article class="kpi-card">
-              <p class="kpi-label">EMPTIES OUT</p>
-              <p class="kpi-value">312</p>
-              <p class="kpi-change">&#8593; 12% unreturned</p>
-              <div class="kpi-bar" aria-hidden="true"><span class="orange" style="width:46%"></span></div>
+            <article class="kpi-card kpi-card--live is-loading" tabindex="0" aria-labelledby="emptiesOutLabel" aria-describedby="emptiesOutTooltip" data-kpi="empties-out" aria-busy="true">
+              <div class="kpi-heading">
+                <p class="kpi-label" id="emptiesOutLabel">EMPTIES OUT</p>
+              </div>
+              <p class="kpi-value" data-kpi-value aria-label="Loading empty tank movements">&mdash;</p>
+              <p class="kpi-change" data-kpi-status role="status" aria-live="polite">Loading&hellip;</p>
+              <button class="kpi-retry" type="button" data-kpi-retry hidden>Retry</button>
+              <div class="kpi-meter" aria-hidden="true"><span class="kpi-meter-fill" data-kpi-meter></span></div>
+              <div class="kpi-tooltip" id="emptiesOutTooltip" role="tooltip"><strong>Empties out</strong><span data-kpi-note>Empties released minus returns in synced IMS tank movements.</span></div>
             </article>
 
-            <article class="kpi-card">
-              <p class="kpi-label">FORECAST DEMAND</p>
-              <p class="kpi-value">5,100</p>
-              <p class="kpi-change">Next 7 days (&#177;4%)</p>
-              <div class="kpi-bar" aria-hidden="true"><span class="green" style="width:76%"></span></div>
+            <article class="kpi-card kpi-card--live is-loading" tabindex="0" aria-labelledby="forecastDemandLabel" aria-describedby="forecastDemandTooltip" data-kpi="forecast-demand" aria-busy="true">
+              <div class="kpi-heading">
+                <p class="kpi-label" id="forecastDemandLabel">FORECAST DEMAND</p>
+              </div>
+              <p class="kpi-value" data-kpi-value aria-label="Loading forecast demand">&mdash;</p>
+              <p class="kpi-change" data-kpi-status role="status" aria-live="polite">Loading&hellip;</p>
+              <button class="kpi-retry" type="button" data-kpi-retry hidden>Retry</button>
+              <div class="kpi-meter" aria-hidden="true"><span class="kpi-meter-fill" data-kpi-meter></span></div>
+              <div class="kpi-tooltip" id="forecastDemandTooltip" role="tooltip"><strong>Forecast demand</strong><span data-kpi-note>Seven-day linear regression from dated IMS sold quantities in the latest 30 days.</span></div>
             </article>
           </div>
         </section>
@@ -552,8 +567,8 @@
     </div>
   </div>
 
-  <script src="js/portal.js?v=20261123-loading-ux-v1"></script>
-  <script src="js/dashboard.js"></script>
+  <script src="js/portal.js?v=20261125-ims-feed-status-v1"></script>
+  <script src="js/dashboard.js?v=20261125-kpi-hover-v3"></script>
   <script src="js/filters.js"></script>
 </body>
 </html>

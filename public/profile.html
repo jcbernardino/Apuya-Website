@@ -14,7 +14,7 @@
     rel="stylesheet"
   >
 
-  <link rel="stylesheet" href="css/profile.css?v=20261124-responsive-tooltip-v2">
+  <link rel="stylesheet" href="css/profile.css?v=20261124-header-logo-v1">
 
   <!-- Application configuration and authentication -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -36,7 +36,7 @@
       <span class="back-link-label">Back to Dashboard</span>
     </a>
 
-    <div class="brand-name">APUYA: DSS</div>
+    <img class="profile-topbar-logo" src="assets/images/apuya-logo-dss.svg" alt="APUYA DSS logo">
   </header>
 
   <main class="profile-container">
@@ -123,8 +123,15 @@
               aria-label="Account details information"
               aria-describedby="accountInfoNote"
             >
-              <span aria-hidden="true">!</span>
-              <span class="account-info-tooltip" id="accountInfoNote" role="tooltip"></span>
+              <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                <circle cx="10" cy="10" r="7.25"></circle>
+                <path d="M10 9.2v4.1"></path>
+                <circle class="account-info-dot" cx="10" cy="6.35" r="0.55"></circle>
+              </svg>
+              <span class="account-info-tooltip" role="tooltip">
+                <span class="account-info-tooltip-title">Account details</span>
+                <span class="account-info-tooltip-copy" id="accountInfoNote"></span>
+              </span>
             </span>
           </div>
 

@@ -735,17 +735,17 @@ document.addEventListener("DOMContentLoaded", () => {
     modal.innerHTML = `
       <section class="ims-connect-dialog" role="dialog" aria-modal="true" aria-labelledby="imsConnectTitle">
         <header class="ims-connect-header">
-          <h2 id="imsConnectTitle">IMS Sync</h2>
+          <h2 id="imsConnectTitle">IMS Feed Status</h2>
           <button type="button" class="ims-connect-collapse" aria-label="Collapse IMS Sync panel" aria-expanded="true"><svg class="icon"><use href="#icon-chevron-down"></use></svg></button>
         </header>
         <div class="ims-connect-body" id="imsConnectContent">
-          <p class="ims-connect-eyebrow">Available System</p>
-          <button type="button" class="ims-connect-system-row" id="imsConnectRefresh" aria-label="Connect to iMobile Apuya - IMS">
+          <p class="ims-connect-eyebrow">DSS Data Mirror</p>
+          <button type="button" class="ims-connect-system-row" id="imsConnectRefresh" aria-label="Check DSS mirror for IMS updates">
             <span class="ims-connect-system-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><line x1="10" y1="5.5" x2="14" y2="5.5" stroke="currentColor" stroke-width="1.5"></line><circle cx="12" cy="18.5" r=".8" fill="currentColor"></circle></svg></span>
-            <span class="ims-connect-system-copy"><strong>iMobile Apuya - IMS</strong></span>
-            <span class="ims-connect-status is-waiting" id="imsConnectStatus" aria-live="polite">Tap to connect</span>
+            <span class="ims-connect-system-copy"><strong>IMS live feed</strong></span>
+            <span class="ims-connect-status is-waiting" id="imsConnectStatus" aria-live="polite">Check feed</span>
           </button>
-          <p class="ims-connect-detail" id="imsConnectDetail" aria-live="polite">Select iMobile Apuya - IMS to verify the live connection.</p>
+          <p class="ims-connect-detail" id="imsConnectDetail" aria-live="polite">Check whether source events have arrived in DSS. This does not start a sync on the IMS source.</p>
         </div>
       </section>`;
     document.body.appendChild(modal);
@@ -819,7 +819,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!client?.channel || realtimeChannel) return;
       realtimeChannel = client.channel("ims-header-status")
         .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records" }, () => {
-          if (!modal.hidden) void refreshConnection();
+          if (!modal.hidden) void refreshFeedStatus();
         })
         .subscribe();
     }
@@ -838,71 +838,67 @@ document.addEventListener("DOMContentLoaded", () => {
       detail.textContent = message;
     };
 
-    async function refreshConnection() {
-      setConnection("checking", "Checking", "Checking for a recent IMS update…");
+    async function refreshFeedStatus() {
+      setConnection("checking", "Checking", "Checking whether IMS source events have reached the DSS mirror…");
       const dataApi = window.Data;
       if (!dataApi || dataApi.mode !== "supabase" || !dataApi.client) {
-        setConnection("offline", "Unavailable", "The live IMS connection could not be reached. Check your internet and try again.");
+        setConnection("offline", "Unavailable", "The DSS mirror is unavailable. Check your connection and sign-in, then try again.");
         return false;
       }
       try {
         await (dataApi.ready || Promise.resolve());
         const client = dataApi.client;
-        const [mirrorResult, runResult] = await Promise.allSettled([
-          client.from("ims_live_records").select("source_table,source_event_at,received_at")
-            .eq("is_deleted", false).order("source_event_at", { ascending: false }).limit(1),
-          client.from("ims_sync_runs").select("source_name,source_type,started_at")
-            .eq("source_type", "API").order("started_at", { ascending: false }).limit(1)
-        ]);
-        const fulfilled = [mirrorResult, runResult].filter((result) => result.status === "fulfilled");
-        const queryFailed = [mirrorResult, runResult].some(
-          (result) => result.status === "rejected" || result.value.error
+        const sourceLabels = {
+          inventory_entries: "Inventory",
+          tank_transactions: "Tank movements",
+          daily_reports: "Daily reports"
+        };
+        const latestRows = await Promise.all(Object.keys(sourceLabels).map(async (source) => {
+          const { data, error } = await client.from("ims_live_records")
+            .select("source_event_at")
+            .eq("source_table", source)
+            .eq("is_deleted", false)
+            .order("source_event_at", { ascending: false })
+            .limit(1);
+          if (error) throw error;
+          return [source, data?.[0]?.source_event_at || null];
+        }));
+        const latestBySource = new Map(latestRows);
+        const summary = Object.entries(sourceLabels).map(([source, label]) => {
+          const value = latestBySource.get(source);
+          const when = value ? new Date(value).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" }) : "no event received";
+          return `${label}: ${when}`;
+        }).join(" · ");
+        setConnection(
+          latestRows.some(([, value]) => value) ? "connected" : "waiting",
+          latestRows.some(([, value]) => value) ? "Mirror available" : "Waiting for events",
+          `${summary}. This check only reads DSS. If you just saved a source record, check the IMS outbox delivery status.`
         );
-        const mirrorRows = mirrorResult.status === "fulfilled" && !mirrorResult.value.error ? mirrorResult.value.data || [] : [];
-        const runRows = runResult.status === "fulfilled" && !runResult.value.error ? runResult.value.data || [] : [];
-        const latestMirror = mirrorRows[0];
-        const latestRun = runRows[0];
-        if (latestMirror || latestRun) {
-          const stamp = latestMirror?.source_event_at || latestRun?.started_at;
-          const sourceTableNames = {
-            inventory_entries: "Inventory entry",
-            tank_transactions: "Tank movement",
-            daily_reports: "Daily report"
-          };
-          const source = sourceTableNames[latestMirror?.source_table] || "IMS update";
-          const when = stamp ? new Date(stamp).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" }) : "recently";
-          setConnection("connected", "Connected", `Last verified update: ${source} · ${when}.`);
-          return true;
-        } else if (!queryFailed && fulfilled.length === 2) {
-          setConnection("waiting", "Feed ready", "The secure connection is ready and waiting for the first IMS update.");
-        } else {
-          setConnection("offline", "Unavailable", "Could not reach IMS. Check your internet and try connecting again.");
-        }
-        return false;
+        return true;
       } catch (error) {
         console.warn("[APUYA] IMS connection status check failed:", error);
-        setConnection("offline", "Unavailable", "Could not verify the connection. Check your internet connection and try again.");
+        setConnection("offline", "Unavailable", "Could not read the DSS mirror. Check your session, IMS Sync permission, or connection, then try again.");
         return false;
       }
     }
 
-    async function connectToIms() {
+    async function checkDssFeed() {
       if (connecting) return;
       connecting = true;
       const alreadyVerified = statusKind === "connected";
       systemButton.disabled = true;
-      systemButton.setAttribute("aria-label", "Connecting to iMobile Apuya - IMS");
-      setConnection("checking", "Connecting…", "Verifying the live IMS connection…");
-      const connected = await refreshConnection();
-      if (connected) {
+      systemButton.setAttribute("aria-label", "Checking DSS mirror for IMS updates");
+      setConnection("checking", "Checking…", "Reading the latest source events visible in DSS…");
+      const checked = await refreshFeedStatus();
+      if (checked) {
         rememberVerification(true);
         subscribeToImsUpdates();
-        showSuccessToast(alreadyVerified ? "IMS connection verified." : "Successfully linked to IMS.");
+        showSuccessToast(alreadyVerified ? "DSS mirror check completed." : "DSS mirror is reachable.");
       } else {
         rememberVerification(false);
       }
       systemButton.disabled = false;
-      systemButton.setAttribute("aria-label", connected ? "Refresh IMS connection status" : "Retry IMS connection");
+      systemButton.setAttribute("aria-label", checked ? "Recheck DSS mirror" : "Retry DSS mirror check");
       connecting = false;
     }
 
@@ -914,19 +910,19 @@ document.addEventListener("DOMContentLoaded", () => {
       modal.querySelector("#imsConnectContent").hidden = expanded;
     });
     modal.addEventListener("click", (event) => { if (event.target === modal) closeModal(); });
-    systemButton.addEventListener("click", connectToIms);
-    linkBtn.setAttribute("aria-label", "Open IMS connection status");
+    systemButton.addEventListener("click", checkDssFeed);
+    linkBtn.setAttribute("aria-label", "Open IMS feed status");
     linkBtn.removeAttribute("title");
     linkBtn.addEventListener("click", () => {
       modal.hidden = false;
       positionConnectionPanel();
       if (hasRecentVerification()) {
-        void refreshConnection().then((connected) => {
+        void refreshFeedStatus().then((connected) => {
           if (connected) subscribeToImsUpdates();
           else rememberVerification(false);
         });
       } else {
-        setConnection("waiting", "Tap to connect", "Select iMobile Apuya - IMS to verify the live connection.");
+        setConnection("waiting", "Check feed", "Select the feed row to check whether IMS events have reached DSS.");
       }
       modal.querySelector(".ims-connect-collapse").focus();
     });

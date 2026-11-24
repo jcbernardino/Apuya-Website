@@ -79,6 +79,7 @@
 .ims-connection-pill::before { content:"";width:7px;height:7px;border-radius:50%;background:currentColor; }
 .ims-connection-pill.is-pending { background:#fff4dd;color:#a46a08; }
 .ims-connection-pill.is-connected { background:#e7f9ef;color:#16834f; }
+.ims-connection-pill.is-error { background:#fff0f0;color:#b63838; }
 .ims-outline-btn {
   min-height:33px;padding:0 12px;border:1px solid #9bd8d3;border-radius:5px;
   background:#fff;color:#087f78;font-family:inherit;font-size:10px;font-weight:600;cursor:pointer;

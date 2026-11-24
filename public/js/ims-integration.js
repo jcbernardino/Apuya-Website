@@ -1,7 +1,7 @@
 /* =========================================================
    APUYA DSS — IMS INTEGRATION & VALIDATION
    CSV-based exchange bridge + sync monitoring + validation.
-   Live automatic IMS API sync is intentionally not simulated.
+   The source IMS pushes events to the DSS mirror; this page only reads them.
    ========================================================= */
 (() => {
   "use strict";
@@ -39,7 +39,7 @@
     liveRows: [],
     referenceRows: [],
     remote: false,
-    liveConnected: false,
+    liveHasEvents: false,
     realtimeChannel: null,
     remoteUnavailable: false,
     moduleReadError: null,
@@ -198,7 +198,7 @@
     const client = window.Data?.client;
     if (window.Data?.mode !== "supabase" || !client) {
       state.liveRows = [];
-      state.liveConnected = false;
+      state.liveHasEvents = false;
       state.liveFeedAvailable = false;
       state.liveFeedError = null;
       return;
@@ -214,7 +214,19 @@
     state.liveFeedAvailable = true;
     state.liveFeedError = null;
     state.lastCheckedAt = new Date().toISOString();
-    state.liveConnected = state.liveRows.length > 0 || state.runs.some((run) => String(run.source_type || "").toUpperCase() === "API");
+    state.liveHasEvents = state.liveRows.length > 0;
+  }
+
+  async function reloadMonitorData() {
+    const [moduleResult, liveResult] = await Promise.allSettled([loadRemote(), loadLiveRecords()]);
+    if (moduleResult.status === "rejected") state.moduleReadError = moduleResult.reason;
+    if (liveResult.status === "rejected") {
+      state.liveRows = [];
+      state.liveFeedAvailable = false;
+      state.liveFeedError = liveResult.reason;
+      state.liveHasEvents = false;
+    }
+    render();
   }
 
   function connectRealtime() {
@@ -223,20 +235,10 @@
     state.realtimeChannel = client
       .channel("dss-ims-live-feed")
       .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records" }, () => {
-        Promise.all([loadRemote(), loadLiveRecords()]).then(render).catch((error) => {
-          state.liveFeedError = error;
-          state.liveConnected = false;
-          console.warn("[APUYA IMS] Live feed refresh failed:", error);
-          render();
-        });
+        void reloadMonitorData().catch((error) => console.warn("[APUYA IMS] Live feed refresh failed:", error));
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "ims_sync_runs" }, () => {
-        Promise.all([loadRemote(), loadLiveRecords()]).then(render).catch((error) => {
-          state.liveFeedError = error;
-          state.liveConnected = false;
-          console.warn("[APUYA IMS] Sync history refresh failed:", error);
-          render();
-        });
+        void reloadMonitorData().catch((error) => console.warn("[APUYA IMS] Sync history refresh failed:", error));
       })
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
@@ -271,7 +273,7 @@
         state.liveRows = [];
         state.liveFeedAvailable = false;
         state.liveFeedError = liveResult.reason;
-        state.liveConnected = false;
+        state.liveHasEvents = false;
         console.warn("[APUYA IMS] Live feed is not available:", liveResult.reason);
       }
       connectRealtime();
@@ -305,6 +307,30 @@
     return labels[status] || status || "Pending";
   }
 
+  function sourceEventSummary(rows) {
+    const labels = {
+      inventory_entries: "Inventory",
+      tank_transactions: "Tank movements",
+      daily_reports: "Daily reports"
+    };
+    const latestBySource = new Map();
+    (rows || []).forEach((row) => {
+      const source = row.source_table;
+      const timestamp = Date.parse(row.source_event_at || "");
+      if (!labels[source] || !Number.isFinite(timestamp)) return;
+      if (!latestBySource.has(source) || timestamp > latestBySource.get(source).timestamp) {
+        latestBySource.set(source, { timestamp, value: new Date(timestamp) });
+      }
+    });
+    return Object.entries(labels).map(([source, label]) => {
+      const latest = latestBySource.get(source);
+      const value = latest
+        ? `${formatDate(latest.value.toISOString())} ${formatTime(latest.value.toISOString())}`
+        : "no event received";
+      return `${label}: ${value}`;
+    }).join(" · ");
+  }
+
   function showToast(message, type = "success") {
     if (window.Portal?.toast) {
       window.Portal.toast(message);
@@ -322,8 +348,7 @@
   function render() {
     const runs = [...state.runs].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
     const records = [...state.records].sort((a, b) => new Date(b.transaction_date) - new Date(a.transaction_date));
-    const apiRuns = runs.filter((run) => String(run.source_type || "").toUpperCase() === "API");
-    state.liveConnected = state.liveFeedAvailable && (state.liveRows.length > 0 || apiRuns.length > 0);
+    state.liveHasEvents = state.liveRows.length > 0;
     const totalReceived = runs.reduce((sum, run) => sum + Number(run.records_received || 0), 0);
     const successfulRuns = runs.filter((run) => run.status === "success" || run.status === "warning").length;
     const rate = runs.length ? Math.round((successfulRuns / runs.length) * 100) : 0;
@@ -352,12 +377,12 @@
     $("imsSyncCount").textContent = runs.length.toLocaleString("en-PH");
     $("imsDiscrepancyBadge").textContent = `${mismatches} Discrepancy${mismatches === 1 ? "" : "ies"}`;
 
-    if (window.Data?.mode === "supabase" && state.liveConnected) {
-      setModeNote("is-connected", "Live IMS updates have reached this page. The records below come from the secure IMS feed.");
+    if (window.Data?.mode === "supabase" && state.liveFeedAvailable && state.liveHasEvents) {
+      setModeNote("is-connected", "DSS mirror is reachable. Connection details show the latest visible event by category. Check Feed only rereads DSS.");
     } else if (window.Data?.mode === "supabase" && state.liveFeedAvailable) {
-      setModeNote("is-demo", "The live feed is reachable and is waiting for its first IMS update. No sample rows are being shown.");
+      setModeNote("is-demo", "DSS mirror is reachable, but no source events are visible to this account yet. Check the IMS outbox if a saved record is missing.");
     } else if (window.Data?.mode === "supabase") {
-      setModeNote("is-error", "The live IMS feed could not be reached. Use Sync Now to retry.");
+      setModeNote("is-error", "The DSS mirror could not be reached. Use Check Feed to retry the read.");
     } else if (state.remoteUnavailable) {
       setModeNote("is-demo", "Module database tables are not installed yet. Demo data is stored in this browser until the SQL setup is completed.");
     } else {
@@ -380,7 +405,7 @@
           '<td><span class="ims-status ' + esc(run.status) + '">' + esc(statusLabel(run.status)) + '</span></td>' +
           '</tr>';
       }).join("") || '<tr><td colspan="5" class="ims-empty">' +
-        (state.liveFeedAvailable ? "No IMS sync events have arrived yet. New source updates will appear here automatically." : "No sync history is available. Select Sync Now to retry the live feed.") +
+        (state.liveFeedAvailable ? "No IMS sync events have arrived yet. New source updates will appear here automatically." : "No sync history is available. Select Check Feed to retry reading the DSS mirror.") +
         '</td></tr>';
     }
 
@@ -416,22 +441,19 @@
 
     $("imsNoValidation").hidden = Boolean(state.validationReadError) || visibleRecords.length > 0;
     $("imsLastSyncStatus").textContent = latest ? statusLabel(latest.status) : (state.liveFeedAvailable ? "Waiting for IMS" : "Unavailable");
-    $("imsConnectionState").textContent = state.liveConnected ? "IMS connected" : state.liveFeedAvailable ? "Waiting for IMS data" : "Connection unavailable";
-    $("imsConnectionState").className = `ims-connection-pill ${state.liveConnected ? "is-connected" : "is-pending"}`;
+    $("imsConnectionState").textContent = state.liveFeedAvailable ? (state.liveHasEvents ? "DSS mirror available" : "Waiting for source events") : "DSS mirror unavailable";
+    $("imsConnectionState").className = `ims-connection-pill ${state.liveFeedAvailable ? (state.liveHasEvents ? "is-connected" : "is-pending") : "is-error"}`;
     $("imsRefreshStamp").textContent = state.lastCheckedAt ? `Checked ${formatTime(state.lastCheckedAt)}` : latest ? `Updated ${formatTime(latest.started_at)}` : "No live check yet";
     const modalPill = $("imsModalConnectionState");
     const modalMessage = $("imsModalConnectionMessage");
     if (modalPill) {
-      modalPill.textContent = state.liveConnected ? "IMS connected · live updates received" : state.liveFeedAvailable ? "Feed ready · waiting for IMS update" : "Live feed unavailable";
-      modalPill.className = `ims-connection-pill ${state.liveConnected ? "is-connected" : "is-pending"}`;
+      modalPill.textContent = state.liveFeedAvailable ? (state.liveHasEvents ? "DSS mirror available" : "Mirror ready · waiting for source events") : "DSS mirror unavailable";
+      modalPill.className = `ims-connection-pill ${state.liveFeedAvailable ? (state.liveHasEvents ? "is-connected" : "is-pending") : "is-error"}`;
     }
     if (modalMessage) {
-      const latestApiRun = apiRuns[0];
-      modalMessage.textContent = latestApiRun
-        ? `Last verified IMS update: ${formatDate(latestApiRun.started_at)} at ${formatTime(latestApiRun.started_at)}. ${state.liveRows.length.toLocaleString("en-PH")} live record(s) are currently visible to your account.`
-        : state.liveFeedAvailable
-          ? "DSS can read the live feed, but no API sync event has arrived yet. Add or update a record in IMS, then use Sync Now to refresh this view."
-          : "The live feed could not be reached. Check your connection, then use Sync Now to retry.";
+      modalMessage.textContent = state.liveFeedAvailable
+        ? `${sourceEventSummary(state.liveRows)}. These timestamps describe events visible to your account. Check Feed only rereads DSS; it does not start a sync job in IMS. If a saved record is missing, check the IMS outbox delivery status.`
+        : "The DSS mirror could not be read. Check your connection, session, or IMS Sync permission, then select Check Feed to retry.";
     }
     renderBranchFilter();
     renderLiveRecords();
@@ -441,8 +463,8 @@
   function renderConnectionStatus() {
     const pill = $("imsConnectionState");
     if (!pill) return;
-    pill.textContent = state.liveConnected ? "IMS connected" : state.liveFeedAvailable ? "Waiting for IMS data" : "Connection unavailable";
-    pill.className = `ims-connection-pill ${state.liveConnected ? "is-connected" : "is-pending"}`;
+    pill.textContent = state.liveFeedAvailable ? (state.liveHasEvents ? "DSS mirror available" : "Waiting for source events") : "DSS mirror unavailable";
+    pill.className = `ims-connection-pill ${state.liveFeedAvailable ? (state.liveHasEvents ? "is-connected" : "is-pending") : "is-error"}`;
   }
 
   function renderBranchFilter() {
@@ -531,7 +553,7 @@
         <td>${esc(formatDate(summary.date || row.source_event_at))}</td>
         <td>${esc(formatTime(row.source_event_at))}</td>
       </tr>`;
-    }).join("") || `<tr><td colspan="4" class="ims-empty">${state.liveFeedAvailable ? "No live IMS records have arrived yet. New inventory, tank, and report updates will appear here automatically." : "The live IMS feed could not be reached. Use Sync Now to retry."}</td></tr>`;
+    }).join("") || `<tr><td colspan="4" class="ims-empty">${state.liveFeedAvailable ? "No IMS source events are visible for your account yet. Check the source outbox if a saved record is missing." : "The DSS mirror could not be read. Use Check Feed to retry."}</td></tr>`;
     const count = $("imsLiveRecordCount");
     if (count) count.textContent = state.liveRows.length.toLocaleString("en-PH");
   }
@@ -867,10 +889,10 @@
       [$("imsLiveRecordsBody"), 4, "Loading live IMS records"],
       [$("imsTransactionBody"), 8, "Loading validation records"],
     ].forEach(([body, columns, message]) => Portal.beginTableLoad(body, columns, message));
-    const syncButton = $("imsSyncNowBtn");
-    if (syncButton) {
-      syncButton.disabled = true;
-      syncButton.setAttribute("aria-busy", "true");
+    const checkButton = $("imsCheckFeedBtn");
+    if (checkButton) {
+      checkButton.disabled = true;
+      checkButton.setAttribute("aria-busy", "true");
     }
     try {
       if (window.Data?.mode === "supabase") {
@@ -880,7 +902,7 @@
           state.liveRows = [];
           state.liveFeedAvailable = false;
           state.liveFeedError = liveResult.reason;
-          state.liveConnected = false;
+          state.liveHasEvents = false;
         }
         connectRealtime();
       }
@@ -892,27 +914,27 @@
       }
       render();
       if (window.Data?.mode !== "supabase") showToast("Offline demo records refreshed.");
-      else if (state.liveConnected) showToast(`${state.liveRows.length.toLocaleString("en-PH")} live IMS record(s) refreshed.`);
-      else if (state.liveFeedAvailable) showToast("Live feed is reachable and waiting for the next IMS update.");
-      else showToast("Could not reach the live feed. Check your connection and try again.", "error");
+      else if (state.liveFeedAvailable && state.liveRows.length) showToast(`DSS mirror rechecked · ${state.liveRows.length.toLocaleString("en-PH")} visible record(s). This does not start a source sync.`);
+      else if (state.liveFeedAvailable) showToast("DSS mirror is reachable; waiting for IMS source events.");
+      else showToast("Could not read the DSS mirror. Check your connection and try again.", "error");
     } catch (error) {
       console.warn("[APUYA IMS] Refresh could not complete:", error);
       state.liveFeedAvailable = false;
       state.liveFeedError = error;
-      state.liveConnected = false;
+      state.liveHasEvents = false;
       render();
       showToast("Could not refresh live IMS data. Check your connection and try again.", "error");
     } finally {
       state.loading = false;
-      if (syncButton) {
-        syncButton.disabled = false;
-        syncButton.removeAttribute("aria-busy");
+      if (checkButton) {
+        checkButton.disabled = false;
+        checkButton.removeAttribute("aria-busy");
       }
     }
   }
 
   function bindEvents() {
-    $("imsSyncNowBtn").addEventListener("click", refreshData);
+    $("imsCheckFeedBtn").addEventListener("click", refreshData);
     $("imsImportCsvBtn").addEventListener("click", () => $("imsCsvInput").click());
     const chooseDssFile = () => $("dssCsvInput").click();
     $("imsImportDssBtn").addEventListener("click", chooseDssFile);
@@ -957,7 +979,6 @@
     $("imsConnectionModal").addEventListener("click", (event) => {
       if (event.target === $("imsConnectionModal")) $("imsConnectionModal").hidden = true;
     });
-    $("imsLocalRefreshBtn").addEventListener("click", refreshData);
     window.addEventListener("apuya:ims-refresh", refreshData);
   }
 

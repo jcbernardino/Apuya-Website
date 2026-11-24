@@ -1476,6 +1476,155 @@ async verifyCurrentPassword(password) {
     ).toUpperCase();
   }
 
+  async function loadLiveInventoryEntries() {
+    if (mode !== "supabase" || !sb) {
+      throw new Error("Live IMS inventory is unavailable because the Apuya DSS Supabase connection is not configured.");
+    }
+
+    const pageSize = 1000;
+    const records = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await sb
+        .from("ims_live_records")
+        .select("source_record_id,branch,source_event_at,record_data")
+        .eq("source_table", "inventory_entries")
+        .eq("is_deleted", false)
+        .order("source_record_id", { ascending: true })
+        .range(from, from + pageSize - 1);
+
+      if (error) throw error;
+      const page = Array.isArray(data) ? data : [];
+      records.push(...page.map((row) => {
+        const source = row.record_data && typeof row.record_data === "object" ? row.record_data : {};
+        return {
+          source_record_id: row.source_record_id,
+          branch: row.branch,
+          source_event_at: row.source_event_at,
+          product: source.product,
+          entry_date: source.entry_date,
+          sold: source.sold,
+          actual_count: source.actual_count,
+        };
+      }));
+      if (page.length < pageSize) return records;
+    }
+  }
+
+  function forecastLiveDemand(records, options) {
+    const opts = options || {};
+    const now = opts.now instanceof Date && Number.isFinite(opts.now.getTime()) ? opts.now : new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayKey = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+    const lookbackDays = 30;
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - lookbackDays + 1);
+    const startKey = [start.getFullYear(), String(start.getMonth() + 1).padStart(2, "0"), String(start.getDate()).padStart(2, "0")].join("-");
+    const selectedBranch = String(opts.branch || "").trim().toLocaleLowerCase();
+    const daily = new Map();
+    let missingDate = false;
+    let invalidQuantity = false;
+
+    (Array.isArray(records) ? records : []).forEach((row) => {
+      if (selectedBranch && String(row.branch || "").trim().toLocaleLowerCase() !== selectedBranch) return;
+      const match = String(row.entry_date || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+      if (!match) {
+        missingDate = true;
+        return;
+      }
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      if (date.getFullYear() !== Number(match[1]) || date.getMonth() !== Number(match[2]) - 1 || date.getDate() !== Number(match[3])) {
+        missingDate = true;
+        return;
+      }
+      const dayKey = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+      if (dayKey > todayKey || dayKey < startKey) return;
+
+      const raw = row.sold;
+      const quantity = typeof raw === "number"
+        ? (Number.isFinite(raw) && raw >= 0 ? raw : null)
+        : (typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw.trim()) ? Number(raw) : null);
+      if (quantity === null || !Number.isFinite(quantity)) {
+        invalidQuantity = true;
+        return;
+      }
+      daily.set(dayKey, (daily.get(dayKey) || 0) + quantity);
+    });
+
+    const observations = Array.from(daily, ([date, value]) => ({ date, value }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (missingDate || invalidQuantity) {
+      return {
+        state: "invalid",
+        reason: missingDate ? "Some IMS sales entries have no valid date." : "Some IMS sales entries have an invalid sold quantity.",
+        observations,
+        startDate: startKey,
+        endDate: todayKey,
+      };
+    }
+    if (observations.length < 3) {
+      return {
+        state: "insufficient",
+        reason: "At least three distinct dated IMS sales days are needed to estimate demand.",
+        observations,
+        startDate: startKey,
+        endDate: todayKey,
+      };
+    }
+
+    const startTime = Date.parse(startKey + "T00:00:00Z");
+    const xValues = observations.map((point) => (Date.parse(point.date + "T00:00:00Z") - startTime) / 86400000);
+    const yValues = observations.map((point) => point.value);
+    const n = observations.length;
+    const meanX = xValues.reduce((sum, value) => sum + value, 0) / n;
+    const meanY = yValues.reduce((sum, value) => sum + value, 0) / n;
+    const sumXX = xValues.reduce((sum, value) => sum + (value - meanX) ** 2, 0);
+    if (!sumXX) {
+      return { state: "insufficient", reason: "IMS sales history does not span enough dates to estimate a trend.", observations, startDate: startKey, endDate: todayKey };
+    }
+
+    const slope = xValues.reduce((sum, value, index) => sum + (value - meanX) * (yValues[index] - meanY), 0) / sumXX;
+    const intercept = meanY - slope * meanX;
+    const todayX = (Date.parse(todayKey + "T00:00:00Z") - startTime) / 86400000;
+    const predictedDays = Array.from({ length: 7 }, (_, index) => {
+      const x = todayX + index + 1;
+      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + index + 1);
+      return {
+        date: [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-"),
+        value: Math.max(0, intercept + slope * x),
+        x,
+      };
+    });
+    const total = predictedDays.reduce((sum, point) => sum + point.value, 0);
+    const residualSumSquares = xValues.reduce((sum, value, index) => sum + (yValues[index] - (intercept + slope * value)) ** 2, 0);
+    let margin = null;
+    if (n >= 4) {
+      const residualVariance = residualSumSquares / (n - 2);
+      const tCritical95 = [null, null, null, null, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042];
+      const t95 = tCritical95[n] || 2.04;
+      const horizon = predictedDays.length;
+      const futureXSum = predictedDays.reduce((sum, point) => sum + point.x, 0);
+      const varianceOfSum = residualVariance * (
+        horizon + (horizon * horizon / n) + ((futureXSum - horizon * meanX) ** 2 / sumXX)
+      );
+      margin = t95 * Math.sqrt(varianceOfSum);
+    }
+
+    return {
+      state: "ready",
+      total: Math.round(total * 100) / 100,
+      predictedToday: Math.max(0, intercept + slope * todayX),
+      margin: margin === null ? null : Math.round(margin * 100) / 100,
+      marginPercent: margin !== null && total > 0 ? Math.round((margin / total) * 100) : null,
+      historyDays: n,
+      startDate: observations[0].date,
+      endDate: observations[observations.length - 1].date,
+      windowStart: startKey,
+      windowEnd: todayKey,
+      observations,
+      predictedDays: predictedDays.map(({ date, value }) => ({ date, value: Math.round(value * 100) / 100 })),
+      trend: slope,
+    };
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     if (root.classList.contains("auth-pending")) {
       const status = document.createElement("div");
@@ -1522,6 +1671,10 @@ async verifyCurrentPassword(password) {
   return {
     mode: mode,
     client: sb,
+    ims: {
+      loadInventoryEntries: loadLiveInventoryEntries,
+      forecastDemand: forecastLiveDemand,
+    },
     inventory: make("inventory"),
     tanks: make("tanks"),
     trips: make("trips"),
