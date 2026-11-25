@@ -1,118 +1,207 @@
 // APUYA: DSS - Strategic Analytics & DSS page.
-// Live recommendations use the authenticated IMS mirror through data.js.
-// The forecast table/chart and clustering visuals on this page still use sample inputs.
-// Depletion dates and chart labels are anchored to the user's current local date.
+// Demand forecasts and recommendations use the authenticated Apuya DSS IMS mirror through data.js.
+// The clustering map remains a schematic; it is not a source of inventory or sold-quantity data.
 //
 // Shared shell behavior (sidebar, toasts, dialogs, search) is in portal.js.
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-
 /* ------------------------------------------------------------------
-   Demand forecasting: average confidence chip
+   Live IMS demand table and historical/forecast chart
    ------------------------------------------------------------------ */
-function initConfidence() {
-  const chip = document.getElementById("confChip");
-  const cells = document.querySelectorAll("#forecastTable [data-confidence]");
-  if (!chip || cells.length === 0) return;
-
-  const values = Array.from(cells).map((c) => Number(c.getAttribute("data-confidence")));
-  const avg = values.reduce((sum, v) => sum + v, 0) / values.length;
-  chip.textContent = "Confidence: Avg " + Math.round(avg) + "%";
-}
-
-/* ------------------------------------------------------------------
-   Historical vs forecasted demand chart (plain SVG, no library)
-   ------------------------------------------------------------------ */
-const TODAY_INDEX = 4;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const CHART_DAY_OFFSETS = [-5, -4, -3, -2, 0, 2, 4, 6];
-
-function localDayStart(date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function chartDateLabels(now) {
-  const today = localDayStart(now);
-  return CHART_DAY_OFFSETS.map((offset) => {
-    if (offset === 0) return "Today";
-    const date = new Date(today);
-    date.setDate(date.getDate() + offset);
-    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  });
-}
-
-function quantityFromCell(cell) {
-  const match = String(cell && cell.textContent || "").match(/\d[\d,]*(?:\.\d+)?/);
-  return match ? Number(match[0].replace(/,/g, "")) : NaN;
-}
-
-function updateForecastDepletionDates(now) {
-  const today = localDayStart(now);
-  document.querySelectorAll("#forecastTable tbody tr").forEach((row) => {
-    const stock = quantityFromCell(row.cells[2]);
-    const demandPerWeek = quantityFromCell(row.cells[3]);
-    const dateCell = row.cells[4];
-    if (!dateCell) return;
-
-    if (!Number.isFinite(stock) || stock < 0 || !Number.isFinite(demandPerWeek) || demandPerWeek <= 0) {
-      dateCell.textContent = "Unavailable";
-      dateCell.removeAttribute("data-estimated-depletion");
-      return;
-    }
-
-    const depletionTime = new Date(now.getTime() + (stock / (demandPerWeek / 7)) * DAY_MS);
-    if (!Number.isFinite(depletionTime.getTime())) {
-      dateCell.textContent = "Unavailable";
-      dateCell.removeAttribute("data-estimated-depletion");
-      return;
-    }
-    const depletionDay = localDayStart(depletionTime);
-    const daysUntil = Math.round((depletionDay.getTime() - today.getTime()) / DAY_MS);
-    const dateLabel = depletionDay.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    const relativeLabel = daysUntil <= 0 ? "Today" : daysUntil === 1 ? "Tomorrow" : "";
-
-    dateCell.textContent = relativeLabel ? dateLabel + " (" + relativeLabel + ")" : dateLabel;
-    dateCell.dataset.estimatedDepletion = [
-      depletionDay.getFullYear(),
-      String(depletionDay.getMonth() + 1).padStart(2, "0"),
-      String(depletionDay.getDate()).padStart(2, "0"),
-    ].join("-");
-  });
-}
-
-// Observation positions (in x-axis label units) shared by every branch series.
-const HIST_X = [0, 0.65, 1, 1.4, 2, 2.4, 3, 3.4, 4];
-const FORECAST_X = [4, 5, 6, 7];
-
-function makeSeries(label, hist, forecast) {
-  return {
-    label: label,
-    actual: hist.map((y, i) => [HIST_X[i], y]),
-    forecast: forecast.map((y, i) => [FORECAST_X[i], y]),
-  };
-}
-
-const SERIES = {
-  all: makeSeries("All Branches", [20, 37, 29, 35, 51, 40, 56, 63, 74], [74, 72, 68, 62]),
-  daet: makeSeries("Daet", [30, 44, 38, 47, 60, 55, 70, 78, 88], [88, 91, 94, 96]),
-  "san-lorenzo-ruiz": makeSeries("San Lorenzo Ruiz", [22, 30, 27, 33, 41, 37, 46, 50, 56], [56, 58, 59, 60]),
-  pambuhan: makeSeries("Pambuhan", [18, 22, 20, 26, 30, 28, 34, 38, 42], [42, 50, 72, 90]),
-  basud: makeSeries("Basud", [40, 42, 39, 43, 41, 44, 42, 43, 44], [44, 44, 43, 43]),
-  magang: makeSeries("Magang", [50, 48, 49, 46, 45, 47, 44, 42, 41], [41, 40, 39, 38]),
-};
+const TODAY_INDEX = 6;
+const demandNumberFormat = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 2 });
+const forecastUnitFormat = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 0 });
 
 function svgEl(name, attrs, text) {
   const el = document.createElementNS(SVG_NS, name);
-  Object.keys(attrs || {}).forEach((k) => el.setAttribute(k, attrs[k]));
+  Object.keys(attrs || {}).forEach((key) => el.setAttribute(key, attrs[key]));
   if (text !== undefined) el.textContent = text;
   return el;
 }
 
-function renderChart(key, now) {
+function formatDemand(value) {
+  return Number.isFinite(Number(value)) ? demandNumberFormat.format(Number(value)) : "—";
+}
+
+function formatForecastUnits(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? forecastUnitFormat.format(Math.round(Math.max(0, amount))) : "—";
+}
+
+function formatForecastTotal(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? forecastUnitFormat.format(Math.ceil(Math.max(0, amount))) : "—";
+}
+
+let analyticsCustomForecastRange = null;
+
+function localAnalyticsDateKey(date) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
+
+function addAnalyticsDays(date, count) {
+  const result = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  result.setDate(result.getDate() + count);
+  return result;
+}
+
+function selectedAnalyticsForecastRange() {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const control = document.getElementById("dateRange");
+  let start = addAnalyticsDays(today, -29);
+  let end = today;
+
+  if (control && control.value === "today") {
+    start = today;
+  } else if (control && control.value === "7d") {
+    start = addAnalyticsDays(today, -6);
+  } else if (control && control.value === "30d") {
+    start = addAnalyticsDays(today, -29);
+  } else if (control && control.value === "month") {
+    start = new Date(today.getFullYear(), today.getMonth(), 1);
+  } else if (control && control.value === "custom-applied" && analyticsCustomForecastRange) {
+    start = analyticsCustomForecastRange.start;
+    end = analyticsCustomForecastRange.end;
+  }
+
+  return { startDate: localAnalyticsDateKey(start), endDate: localAnalyticsDateKey(end) };
+}
+
+function setChartState(message, options) {
   const host = document.getElementById("demandChart");
-  const series = SERIES[key] || SERIES.all;
   if (!host) return;
-  const xLabels = chartDateLabels(now || new Date());
+  const settings = options || {};
+  const state = document.createElement("div");
+  state.className = "chart-state" + (settings.error ? " is-error" : "") + (settings.loading ? " is-loading" : "");
+  state.setAttribute("role", settings.error ? "alert" : "status");
+  if (settings.loading) {
+    const spinner = document.createElement("span");
+    spinner.className = "apuya-loading-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    state.append(spinner, document.createTextNode(message));
+  } else {
+    state.textContent = message;
+  }
+  host.setAttribute("aria-busy", String(Boolean(settings.loading)));
+  host.replaceChildren(state);
+}
+
+function updateBranchOptions(forecast) {
+  const select = document.getElementById("branchSelect");
+  if (!select) return;
+  const previous = select.value;
+  const branches = forecast && forecast.chartSeries && Array.isArray(forecast.chartSeries.branches)
+    ? forecast.chartSeries.branches.map((entry) => entry.branch).filter(Boolean)
+    : [];
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(new Option("All Branches", "all"));
+  branches.forEach((branch) => fragment.appendChild(new Option(branch, branch)));
+  select.replaceChildren(fragment);
+  select.value = branches.some((branch) => branch.toLocaleLowerCase() === String(previous).toLocaleLowerCase()) ? previous : "all";
+}
+
+function renderForecastTable(forecast) {
+  const body = document.getElementById("forecastBody");
+  if (!body) return;
+  const rows = forecast && Array.isArray(forecast.rows) ? forecast.rows : [];
+  const fragment = document.createDocumentFragment();
+
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 7;
+    td.className = "muted ta-center";
+    td.setAttribute("role", "status");
+    const aggregate = forecast && forecast.chartSeries && forecast.chartSeries.all;
+    td.textContent = aggregate && aggregate.state === "invalid"
+      ? aggregate.reason || "IMS inventory contains invalid dates or sold quantities. Check the source records and sync again."
+      : "No dated IMS sold quantities are available in the forecast window.";
+    tr.appendChild(td);
+    fragment.appendChild(tr);
+  }
+
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    tr.dataset.filterItem = "";
+    const values = [
+      row.product || "—",
+      row.branch || "—",
+      row.currentStock === null || row.currentStock === undefined ? "—" : formatDemand(row.currentStock) + " units",
+      row.forecastDemand7 === null || row.forecastDemand7 === undefined ? "—" : formatForecastTotal(row.forecastDemand7) + " units",
+      row.depletionDate || "—",
+      Number.isFinite(Number(row.observedDays)) ? Number(row.observedDays) + " / " + Number(forecast.historyDays || 30) + " days" : "—",
+    ];
+    values.forEach((value, index) => {
+      const td = document.createElement("td");
+      td.textContent = value;
+      if (index === 2 && row.latestDate) {
+        td.title = "Latest stock snapshot in the selected period, dated " + row.latestDate + ".";
+      }
+      if (index === 3 && row.status && row.status.tone) td.className = "tone-" + row.status.tone;
+      if (index === 4 && row.status && row.status.tone) td.className = "tone-" + row.status.tone;
+      tr.appendChild(td);
+    });
+    const statusCell = document.createElement("td");
+    const badge = document.createElement("span");
+    const tone = row.status && row.status.tone === "red" ? "red" : row.status && row.status.tone === "green" ? "green" : "orange";
+    badge.className = "badge badge-" + tone;
+    badge.textContent = row.status && row.status.label ? row.status.label : "Collecting data";
+    statusCell.appendChild(badge);
+    tr.appendChild(statusCell);
+    fragment.appendChild(tr);
+  });
+
+  body.replaceChildren(fragment);
+  const search = document.getElementById("pageSearch");
+  if (search) search.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function chartSeriesForBranch(forecast, branch) {
+  const chartSeries = forecast && forecast.chartSeries;
+  if (!chartSeries) return null;
+  if (!branch || branch === "all") return chartSeries.all || null;
+  const match = (chartSeries.branches || []).find((entry) => entry.branch.toLocaleLowerCase() === branch.toLocaleLowerCase());
+  return match ? match.forecast : null;
+}
+
+function renderChart(branch, forecast) {
+  const host = document.getElementById("demandChart");
+  if (!host) return;
+  const selected = branch || "all";
+  const series = chartSeriesForBranch(forecast, selected);
+  if (!series) {
+    setChartState("No IMS sold-quantity history is available for this branch.");
+    return;
+  }
+  if (series.state === "invalid") {
+    setChartState(series.reason || "IMS sold-quantity entries contain invalid dates or values. Check the source records and sync again.", { error: true });
+    return;
+  }
+  if (series.state !== "ready") {
+    setChartState(series.reason || "At least three distinct dated sold-quantity days are needed to show a forecast.");
+    return;
+  }
+
+  const dateKeys = forecast.chartDateKeys || [];
+  const labels = forecast.chartLabels || [];
+  if (dateKeys.length !== 14 || labels.length !== 14 || !Array.isArray(series.predictedDays) || series.predictedDays.length !== 7) {
+    setChartState("The live forecast response is incomplete. Retry the IMS refresh.", { error: true });
+    return;
+  }
+  const indexByDate = new Map(dateKeys.map((date, index) => [date, index]));
+  const actual = (series.observations || [])
+    .filter((point) => indexByDate.has(point.date) && indexByDate.get(point.date) <= TODAY_INDEX)
+    .map((point) => [indexByDate.get(point.date), Number(point.value)])
+    .filter((point) => Number.isFinite(point[1]));
+  const rangeEndObservation = actual.find((point) => point[0] === TODAY_INDEX);
+  const projected = [[TODAY_INDEX, rangeEndObservation ? rangeEndObservation[1] : Number(series.predictedToday)]]
+    .concat(series.predictedDays.map((point) => [indexByDate.get(point.date), Number(point.value)]))
+    .filter((point) => Number.isFinite(point[0]) && Number.isFinite(point[1]));
+  if (projected.length < 2) {
+    setChartState("There are not enough valid future IMS dates to draw this forecast.");
+    return;
+  }
 
   const W = 1000;
   const H = 340;
@@ -121,63 +210,64 @@ function renderChart(key, now) {
   const T = 58;
   const B = 278;
   const xPad = 28;
-  const step = (R - L - 2 * xPad) / (xLabels.length - 1);
-  const X = (i) => L + xPad + i * step;
-  const Y = (v) => B - (v / 100) * (B - T);
-  const pt = (p) => X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1);
-
+  const X = (index) => L + xPad + index * ((R - L - 2 * xPad) / (labels.length - 1));
+  const values = actual.concat(projected).map((point) => Math.max(0, point[1]));
+  const observedMax = Math.max(0, ...values);
+  const rawStep = Math.max(1, observedMax * 1.1 / 5);
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const normalizedStep = rawStep / magnitude;
+  const stepSize = (normalizedStep <= 1 ? 1 : normalizedStep <= 2 ? 2 : normalizedStep <= 5 ? 5 : 10) * magnitude;
+  const yMax = Math.max(stepSize, Math.ceil((observedMax * 1.1 || stepSize) / stepSize) * stepSize);
+  const Y = (value) => B - (Math.max(0, value) / yMax) * (B - T);
   const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "group" });
-  const first = series.actual[0][1];
-  const today = series.actual[series.actual.length - 1][1];
-  const last = series.forecast[series.forecast.length - 1][1];
-  svg.setAttribute(
-    "aria-label",
-    "Historical versus forecasted demand for " + series.label + ". Actual demand goes from " + first +
-      " on " + xLabels[0] + " to " + today + " today. The forecast reaches " + last + " by " + xLabels[xLabels.length - 1] + "."
-  );
+  const branchLabel = selected === "all" ? "All Branches" : selected;
+  const latestActual = actual.length ? actual[actual.length - 1] : null;
+  const rangeEndLabel = labels[TODAY_INDEX] || "the selected period end";
+  svg.setAttribute("aria-label", "Historical versus forecasted demand for " + branchLabel + ". " +
+    (latestActual ? "Latest recorded actual in this chart is " + formatDemand(latestActual[1]) + " units on " + labels[latestActual[0]] + ". " : "No recorded actual appears in the seven days ending " + rangeEndLabel + ". ") +
+    "The seven-day projection starts after " + rangeEndLabel + " and is based on " + series.historyDays + " distinct dated days with recorded sold quantities in the selected date range.");
 
-  // Horizontal grid + y-axis labels
-  [0, 20, 40, 60, 80, 100].forEach((v) => {
-    svg.appendChild(svgEl("line", { class: "ch-grid", x1: L, x2: R, y1: Y(v), y2: Y(v) }));
-    svg.appendChild(svgEl("text", { class: "ch-axis-text", x: L - 10, y: Y(v) + 4, "text-anchor": "end" }, String(v)));
+  const tickCount = Math.round(yMax / stepSize);
+  for (let index = 0; index <= tickCount; index += 1) {
+    const value = index * stepSize;
+    svg.appendChild(svgEl("line", { class: "ch-grid", x1: L, x2: R, y1: Y(value), y2: Y(value) }));
+    svg.appendChild(svgEl("text", { class: "ch-axis-text", x: L - 10, y: Y(value) + 4, "text-anchor": "end" }, formatDemand(value)));
+  }
+
+  labels.forEach((label, index) => {
+    svg.appendChild(svgEl("text", {
+      class: "ch-axis-text", x: X(index), y: B + 22, "text-anchor": "middle", "font-weight": index === TODAY_INDEX ? 700 : 400,
+    }, label));
   });
-
-  // x-axis labels
-  xLabels.forEach((label, i) => {
-    svg.appendChild(
-      svgEl("text", { class: "ch-axis-text", x: X(i), y: B + 22, "text-anchor": "middle", "font-weight": i === TODAY_INDEX ? 700 : 400 }, label)
-    );
-  });
-
-  // "Today" divider and zone labels
   svg.appendChild(svgEl("line", { class: "ch-today", x1: X(TODAY_INDEX), x2: X(TODAY_INDEX), y1: 16, y2: B }));
   svg.appendChild(svgEl("text", { class: "ch-zone-text", x: (L + X(TODAY_INDEX)) / 2, y: 40, "text-anchor": "middle" }, "HISTORICAL (Actual)"));
   svg.appendChild(svgEl("text", { class: "ch-zone-text", x: (X(TODAY_INDEX) + R) / 2, y: 40, "text-anchor": "middle" }, "FORECAST (Projected)"));
 
-  // Lines
-  svg.appendChild(svgEl("path", { class: "ch-forecast", d: "M" + series.forecast.map(pt).join(" L") }));
-  svg.appendChild(svgEl("path", { class: "ch-actual", pathLength: 1, d: "M" + series.actual.map(pt).join(" L") }));
+  const pathForPoints = (points, splitGaps) => {
+    let path = "";
+    points.forEach((point, index) => {
+      const start = index === 0 || (splitGaps && point[0] - points[index - 1][0] > 1);
+      path += (start ? "M" : " L") + X(point[0]).toFixed(1) + " " + Y(point[1]).toFixed(1);
+    });
+    return path;
+  };
+  svg.appendChild(svgEl("path", { class: "ch-forecast", d: pathForPoints(projected, false) }));
+  if (actual.length) svg.appendChild(svgEl("path", { class: "ch-actual", pathLength: 1, d: pathForPoints(actual, true) }));
 
-  // Points are keyboard-focusable and report their value when selected.
-  const dots = svgEl("g", { class: "ch-dots" });
-  const detail = document.getElementById("chartPointDetail");
-  const peakActual = series.actual.reduce((peak, point) => point[1] > peak[1] ? point : peak);
-  const peakForecast = series.forecast.slice(1).reduce((peak, point) => point[1] > peak[1] ? point : peak);
-  const peaks = [
-    { point: peakActual, type: "actual" },
-    { point: peakForecast, type: "forecast" },
-  ];
-  const peakCallouts = peaks.map(({ point, type }) => {
+  const futureProjected = projected.slice(1);
+  const peakActual = actual.length ? actual.reduce((peak, point) => point[1] > peak[1] ? point : peak) : null;
+  const peakForecast = futureProjected.reduce((peak, point) => point[1] > peak[1] ? point : peak);
+  const details = document.getElementById("chartPointDetail");
+  const defaultDetail = "Only dated IMS sold quantities are plotted. Forecast uses " + series.historyDays + " distinct observed days; daily forecast points are rounded to whole units, and seven-day totals are rounded up for planning.";
+  if (details) details.textContent = defaultDetail;
+  const peakEntries = (peakActual ? [{ point: peakActual, type: "actual" }] : []).concat([{ point: peakForecast, type: "forecast" }]);
+  const peakCallouts = peakEntries.map(({ point, type }) => {
     const labelWidth = 164;
     const labelHeight = 42;
     const pointX = X(point[0]);
     const pointY = Y(point[1]);
-    const labelX = type === "actual"
-      ? Math.max(8, pointX - labelWidth - 12)
-      : Math.min(W - labelWidth - 8, pointX + 14);
-    const labelY = pointY < 104
-      ? Math.min(H - labelHeight - 8, pointY + 16)
-      : Math.max(50, pointY - labelHeight - 16);
+    const labelX = type === "actual" ? Math.max(8, pointX - labelWidth - 12) : Math.min(W - labelWidth - 8, pointX + 14);
+    const labelY = pointY < 104 ? Math.min(H - labelHeight - 8, pointY + 16) : Math.max(50, pointY - labelHeight - 16);
     return { point, type, pointX, pointY, labelX, labelY, labelWidth, labelHeight };
   });
   const connectors = svgEl("g", { class: "ch-peak-connectors", "aria-hidden": "true" });
@@ -187,8 +277,6 @@ function renderChart(key, now) {
     const dx = pointX - anchorX;
     const dy = pointY - anchorY;
     const length = Math.max(1, Math.hypot(dx, dy));
-    const unitX = dx / length;
-    const unitY = dy / length;
     const endX = pointX - (dx / length) * 10;
     const endY = pointY - (dy / length) * 10;
     const wing = 4;
@@ -198,173 +286,307 @@ function renderChart(key, now) {
     }));
     connectors.appendChild(svgEl("polygon", {
       class: "ch-peak-arrow ch-peak-arrow-" + type,
-      points: [
-        pointX + "," + pointY,
-        (endX - unitY * wing).toFixed(1) + "," + (endY + unitX * wing).toFixed(1),
-        (endX + unitY * wing).toFixed(1) + "," + (endY - unitX * wing).toFixed(1),
-      ].join(" "),
+      points: [pointX + "," + pointY, (endX - dy / length * wing).toFixed(1) + "," + (endY + dx / length * wing).toFixed(1),
+        (endX + dy / length * wing).toFixed(1) + "," + (endY - dx / length * wing).toFixed(1)].join(" "),
     }));
   });
   svg.appendChild(connectors);
 
-  svg.setAttribute(
-    "aria-label",
-    svg.getAttribute("aria-label") + " Peak actual demand is " + peakActual[1] + " units on " +
-      xLabels[Math.round(peakActual[0])] + ". Peak forecast demand after today is " + peakForecast[1] +
-      " units on " + xLabels[Math.round(peakForecast[0])] + "."
-  );
-  if (detail) detail.textContent = "Actual and forecast peaks are highlighted on the chart.";
-
-  peaks.forEach(({ point, type }) => {
-    dots.appendChild(svgEl("circle", {
-      class: "ch-peak-halo ch-peak-halo-" + type,
-      cx: X(point[0]),
-      cy: Y(point[1]),
-      r: 10,
-      "aria-hidden": "true",
-    }));
-  });
-
-  const addPoint = (p, type, isPeak) => {
+  const dots = svgEl("g", { class: "ch-dots" });
+  peakCallouts.forEach(({ type, point }) => dots.appendChild(svgEl("circle", {
+    class: "ch-peak-halo ch-peak-halo-" + type, cx: X(point[0]), cy: Y(point[1]), r: 10, "aria-hidden": "true",
+  })));
+  const allPoints = actual.map((point) => ({ point, type: "actual" })).concat(futureProjected.map((point) => ({ point, type: "forecast" })));
+  allPoints.forEach(({ point, type }) => {
+    const isPeak = (type === "actual" && peakActual === point) || (type === "forecast" && peakForecast === point);
     const name = type === "actual" ? "Actual" : "Forecast";
-    const c = svgEl("circle", {
+    const pointValue = type === "actual" ? formatDemand(point[1]) : formatForecastUnits(point[1]);
+    const dateLabel = labels[Math.round(point[0])];
+    const circle = svgEl("circle", {
       class: "ch-point ch-dot-" + type + (isPeak ? " is-peak" : ""),
-      cx: X(p[0]),
-      cy: Y(p[1]),
-      r: isPeak ? 6.5 : 5,
-      tabindex: 0,
-      role: "button",
-      "aria-label": name + " demand: " + p[1] + " units on " + xLabels[Math.round(p[0])],
+      cx: X(point[0]), cy: Y(point[1]), r: isPeak ? 6.5 : 5, tabindex: 0, role: "button",
+      "aria-label": name + " demand: " + pointValue + " units on " + dateLabel,
       "aria-pressed": "false",
     });
-    const showPointTooltip = () => {
-      svg.querySelectorAll(".ch-hover-tooltip").forEach((tooltip) => tooltip.remove());
-      const tooltipWidth = 172;
-      const tooltipHeight = 40;
-      const pointX = X(p[0]);
-      const pointY = Y(p[1]);
-      const tooltipX = Math.max(8, Math.min(W - tooltipWidth - 8, pointX - tooltipWidth / 2));
-      const tooltipY = pointY > tooltipHeight + 22 ? pointY - tooltipHeight - 18 : pointY + 18;
+    const hideTip = () => svg.querySelectorAll(".ch-hover-tooltip").forEach((tip) => tip.remove());
+    const showTip = () => {
+      hideTip();
+      const width = 176;
+      const height = 40;
+      const x = X(point[0]);
+      const y = Y(point[1]);
+      const left = Math.max(8, Math.min(W - width - 8, x - width / 2));
+      const top = y > height + 22 ? y - height - 18 : y + 18;
       const tip = svgEl("g", { class: "ch-hover-tooltip ch-hover-tooltip-" + type, "aria-hidden": "true", "pointer-events": "none" });
-      const arrowTipY = tooltipY < pointY ? tooltipY + tooltipHeight + 1 : tooltipY - 1;
-      const arrowBaseY = tooltipY < pointY ? tooltipY + tooltipHeight + 7 : tooltipY - 7;
-      tip.appendChild(svgEl("path", {
-        class: "ch-hover-tooltip-arrow",
-        d: "M" + (pointX - 5) + " " + arrowBaseY + " L" + pointX + " " + arrowTipY + " L" + (pointX + 5) + " " + arrowBaseY,
-      }));
-      tip.appendChild(svgEl("rect", { class: "ch-hover-tooltip-card", x: tooltipX, y: tooltipY, width: tooltipWidth, height: tooltipHeight, rx: 8 }));
-      tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-title", x: tooltipX + 12, y: tooltipY + 16 }, name + " demand"));
-      tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-value", x: tooltipX + 12, y: tooltipY + 32 }, p[1] + " units  ·  " + xLabels[Math.round(p[0])]));
+      const tipY = top < y ? top + height + 1 : top - 1;
+      const baseY = top < y ? top + height + 7 : top - 7;
+      tip.appendChild(svgEl("path", { class: "ch-hover-tooltip-arrow", d: "M" + (x - 5) + " " + baseY + " L" + x + " " + tipY + " L" + (x + 5) + " " + baseY }));
+      tip.appendChild(svgEl("rect", { class: "ch-hover-tooltip-card", x: left, y: top, width, height, rx: 8 }));
+      tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-title", x: left + 12, y: top + 16 }, name + " demand"));
+      tip.appendChild(svgEl("text", { class: "ch-hover-tooltip-value", x: left + 12, y: top + 32 }, pointValue + " units · " + dateLabel));
       svg.appendChild(tip);
+      if (details) details.textContent = name + " demand: " + pointValue + " units on " + dateLabel + ".";
     };
-    const hidePointTooltip = () => svg.querySelectorAll(".ch-hover-tooltip").forEach((tooltip) => tooltip.remove());
-    const showPointDetail = () => {
-      showPointTooltip();
-      if (detail) detail.textContent = name + " demand: " + p[1] + " units on " + xLabels[Math.round(p[0])] + ".";
+    const restoreDetail = () => {
+      hideTip();
+      if (details) details.textContent = svg.querySelector(".ch-point.is-selected")?.getAttribute("aria-label") || defaultDetail;
     };
-    const restorePointDetail = () => {
-      hidePointTooltip();
-      if (!detail) return;
-      const selected = svg.querySelector(".ch-point.is-selected");
-      detail.textContent = selected
-        ? selected.getAttribute("aria-label") + "."
-        : "Actual and forecast peaks are highlighted on the chart.";
-    };
-    if (!isPeak) {
-      c.addEventListener("pointerenter", showPointDetail);
-      c.addEventListener("pointerleave", restorePointDetail);
-      c.addEventListener("focus", showPointDetail);
-      c.addEventListener("blur", restorePointDetail);
-    }
+    circle.addEventListener("pointerenter", showTip);
+    circle.addEventListener("pointerleave", restoreDetail);
+    circle.addEventListener("focus", showTip);
+    circle.addEventListener("blur", restoreDetail);
     const selectPoint = () => {
-      hidePointTooltip();
-      const wasSelected = c.classList.contains("is-selected");
-      svg.querySelectorAll(".ch-point.is-selected").forEach((point) => {
-        point.classList.remove("is-selected");
-        point.setAttribute("aria-pressed", "false");
+      hideTip();
+      const wasSelected = circle.classList.contains("is-selected");
+      svg.querySelectorAll(".ch-point.is-selected").forEach((item) => {
+        item.classList.remove("is-selected");
+        item.setAttribute("aria-pressed", "false");
       });
       if (!wasSelected) {
-        c.classList.add("is-selected");
-        c.setAttribute("aria-pressed", "true");
-        if (detail) detail.textContent = name + " demand: " + p[1] + " units on " + xLabels[Math.round(p[0])] + ".";
-      } else if (detail) {
-        detail.textContent = "Actual and forecast peaks are highlighted on the chart.";
-      }
+        circle.classList.add("is-selected");
+        circle.setAttribute("aria-pressed", "true");
+        if (details) details.textContent = circle.getAttribute("aria-label") + ".";
+      } else if (details) details.textContent = defaultDetail;
     };
-    c.addEventListener("click", () => {
-      selectPoint();
-      c.blur();
-    });
-    c.addEventListener("keydown", (event) => {
+    circle.addEventListener("click", selectPoint);
+    circle.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         selectPoint();
       }
     });
-    dots.appendChild(c);
-  };
-  series.actual.forEach((p) => addPoint(p, "actual", p === peakActual));
-  series.forecast.slice(1).forEach((p) => addPoint(p, "forecast", p === peakForecast));
+    dots.appendChild(circle);
+  });
   svg.appendChild(dots);
 
   peakCallouts.forEach(({ point, type, labelX, labelY, labelWidth, labelHeight }) => {
     const label = svgEl("g", { class: "ch-peak-callout ch-peak-callout-" + type, "aria-hidden": "true" });
     label.appendChild(svgEl("rect", { x: labelX, y: labelY, width: labelWidth, height: labelHeight, rx: 8 }));
     label.appendChild(svgEl("text", { class: "ch-peak-title", x: labelX + 11, y: labelY + 15 }, (type === "actual" ? "Actual" : "Forecast") + " peak"));
-    label.appendChild(svgEl("text", { class: "ch-peak-value", x: labelX + 11, y: labelY + 32 }, point[1] + " units · " + xLabels[Math.round(point[0])]));
+    label.appendChild(svgEl("text", { class: "ch-peak-value", x: labelX + 11, y: labelY + 32 }, formatForecastUnits(point[1]) + " units · " + labels[Math.round(point[0])]));
     svg.appendChild(label);
   });
 
+  host.setAttribute("aria-busy", "false");
   host.replaceChildren(svg);
 }
 
-function initChart() {
+function initLiveDemandForecast() {
+  const body = document.getElementById("forecastBody");
+  const chart = document.getElementById("demandChart");
   const select = document.getElementById("branchSelect");
-  if (select) select.addEventListener("change", () => renderChart(select.value, new Date()));
-}
+  const status = document.getElementById("forecastSyncState");
+  const retry = document.getElementById("retryDemandForecast");
+  const chip = document.getElementById("confChip");
+  const dateRange = document.getElementById("dateRange");
+  if (!body || !chart || !select || !status || !retry) return;
 
-function initCurrentDateRefresh() {
-  let lastRenderedDay = "";
-  const refresh = () => {
-    const now = new Date();
-    const dayKey = [now.getFullYear(), now.getMonth(), now.getDate()].join("-");
-    if (dayKey === lastRenderedDay) return;
-    lastRenderedDay = dayKey;
+  const data = window.Data;
+  let latestForecast = null;
+  let loadVersion = 0;
+  let realtimeStatus = "CONNECTING";
+  let lastCheckedDay = new Date().toDateString();
+  let forecastStateMessage = "";
+  let connectionMessage = "";
+  let syncErrorMessage = "";
+  let latestForecastRangeKey = "";
+  let stopUpdates = () => {};
 
-    updateForecastDepletionDates(now);
-    const branch = document.getElementById("branchSelect");
-    renderChart(branch ? branch.value : "all", now);
+  const setStatus = (message, options) => {
+    const settings = options || {};
+    status.replaceChildren();
+    if (message && settings.retry) {
+      status.appendChild(document.createTextNode(message + " "));
+      retry.hidden = false;
+    } else {
+      status.textContent = message || "";
+      retry.hidden = true;
+    }
+    status.hidden = !message;
+    status.classList.toggle("is-error", Boolean(settings.error));
+    status.setAttribute("role", settings.error ? "alert" : "status");
   };
 
-  refresh();
-  window.setInterval(refresh, 60 * 1000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refresh();
+  const renderStatus = () => {
+    if (syncErrorMessage) {
+      const staleNote = latestForecast ? " Showing the last successful snapshot; data may be out of date." : "";
+      setStatus(syncErrorMessage + staleNote, { error: true, retry: true });
+      return;
+    }
+    setStatus([forecastStateMessage, connectionMessage].filter(Boolean).join(" "));
+  };
+
+  const setLoading = () => {
+    body.innerHTML = '<tr><td class="muted ta-center" colspan="7" role="status">Loading live IMS forecast&hellip;</td></tr>';
+    chart.setAttribute("aria-busy", "true");
+    setChartState("Loading dated IMS sold-quantity history…", { loading: true });
+    syncErrorMessage = "";
+    forecastStateMessage = "Loading forecast from the Apuya DSS IMS mirror…";
+    renderStatus();
+    if (chip) chip.textContent = "Loading IMS";
+  };
+
+  const render = (forecast) => {
+    latestForecast = forecast;
+    updateBranchOptions(forecast);
+    renderForecastTable(forecast);
+    renderChart(select.value, forecast);
+    const invalidRows = (forecast.rows || []).filter((row) => row.forecastState === "invalid").length;
+    const insufficientRows = (forecast.rows || []).filter((row) => row.forecastState === "insufficient").length;
+    const aggregate = forecast.chartSeries && forecast.chartSeries.all;
+    if (aggregate && aggregate.state === "invalid") {
+      forecastStateMessage = aggregate.reason || "IMS records contain invalid dates or sold quantities. Check the source records and sync again.";
+    } else if (!forecast.rows || !forecast.rows.length) {
+      forecastStateMessage = "No dated IMS sold-quantity entries are available in the selected date range. Sync inventory entries from IMS to build a forecast.";
+    } else if (invalidRows) {
+      forecastStateMessage = invalidRows + " product/branch series contain invalid source dates or sold quantities. Check those IMS records and sync again.";
+    } else if (insufficientRows) {
+      forecastStateMessage = insufficientRows + " product/branch series need at least three distinct dated sold-quantity days before a forecast can be calculated.";
+    } else {
+      forecastStateMessage = "";
+    }
+    syncErrorMessage = "";
+    renderStatus();
+    updateForecastChip(forecast);
+  };
+
+  const updateForecastChip = (forecast) => {
+    if (!chip) return;
+    const checked = new Date(forecast && forecast.updatedAt || Date.now());
+    const updatedAt = checked.toLocaleString("en-PH");
+    if (realtimeStatus === "SUBSCRIBED") {
+      chip.textContent = "IMS · Live";
+      chip.title = "Realtime database updates are connected. Last queried from the Apuya DSS IMS mirror: " + updatedAt;
+    } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED", "DISCONNECTED"].includes(realtimeStatus)) {
+      chip.textContent = "IMS · Polling";
+      chip.title = "Realtime is disconnected; the IMS mirror is checked every 30 seconds. Last successful query: " + updatedAt;
+    } else {
+      chip.textContent = "IMS · Updated " + checked.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
+      chip.title = "Realtime status: " + realtimeStatus + ". Last queried from the Apuya DSS IMS mirror: " + updatedAt;
+    }
+  };
+
+  const reportError = (error) => {
+    const message = String(error && error.message || error || "");
+    let friendly = "Could not load live demand data from IMS. Check the connection and retry.";
+    if (!data || data.mode !== "supabase") friendly = "The Apuya DSS database is not connected. Configure the DSS Supabase connection, then retry.";
+    else if (/forecast period of 365 days|valid start and end dates|start date must be on or before|future dates cannot/i.test(message)) friendly = message;
+    else if (/session|auth|jwt|token/i.test(message)) friendly = "Your sign-in session may have expired. Sign in again, then retry.";
+    else if (/sign-in and access check/i.test(message)) friendly = "The sign-in and access check did not finish. Reload the page or sign in again, then retry.";
+    else if (/permission|row-level security|42501|not authorized/i.test(message)) friendly = "Your account cannot read synced IMS inventory. Ask the administrator to check IMS Sync access.";
+    else if (/ims_live_records|schema cache|does not exist|column|PGRST/i.test(message)) friendly = "The DSS IMS mirror is unavailable or its schema is incomplete. Check the Apuya DSS database setup.";
+    else if (/fetch|network|offline|timeout/i.test(message)) friendly = "Could not reach the Apuya DSS database. Check your connection and retry.";
+    syncErrorMessage = friendly;
+    if (latestForecast) {
+      renderChart(select.value, latestForecast);
+    } else {
+      renderForecastTable({ rows: [] });
+      const row = body.querySelector("td");
+      if (row) {
+        row.textContent = friendly;
+        row.setAttribute("role", "alert");
+      }
+      setChartState(friendly, { error: true });
+    }
+    renderStatus();
+    if (chip) {
+      chip.textContent = "IMS · Unavailable";
+      chip.title = friendly;
+    }
+    retry.disabled = false;
+    retry.textContent = "Retry";
+  };
+
+  const finishRetry = () => {
+    retry.disabled = false;
+    retry.textContent = "Retry";
+  };
+
+  const load = async () => {
+    const version = ++loadVersion;
+    const range = selectedAnalyticsForecastRange();
+    const rangeKey = range.startDate + ".." + range.endDate;
+    if (rangeKey !== latestForecastRangeKey) {
+      latestForecast = null;
+      latestForecastRangeKey = rangeKey;
+      document.dispatchEvent(new CustomEvent("apuya:forecast-range-change", { detail: range }));
+    }
+    retry.disabled = true;
+    retry.textContent = "Retrying…";
+    if (!latestForecast) setLoading();
+    try {
+      if (!data || data.mode !== "supabase") throw new Error("Apuya DSS Supabase is not configured.");
+      const forecast = await data.demandForecast.list(range);
+      if (version !== loadVersion) return;
+      render(forecast);
+    } catch (error) {
+      if (version === loadVersion) reportError(error);
+    } finally {
+      if (version === loadVersion) finishRetry();
+    }
+  };
+
+  select.addEventListener("change", () => {
+    if (latestForecast) renderChart(select.value, latestForecast);
   });
+  if (dateRange) {
+    dateRange.addEventListener("change", () => {
+      if (dateRange.value === "custom" || dateRange.value === "custom-applied") return;
+      analyticsCustomForecastRange = null;
+      void load();
+    });
+    document.addEventListener("daterange:change", (event) => {
+      const detail = event.detail || {};
+      if (!(detail.start instanceof Date) || !(detail.end instanceof Date)) return;
+      analyticsCustomForecastRange = { start: detail.start, end: detail.end };
+      void load();
+    });
+  }
+  retry.addEventListener("click", () => { void load(); });
+  stopUpdates = data && data.demandForecast && typeof data.demandForecast.subscribe === "function"
+    ? data.demandForecast.subscribe((forecast, error) => {
+        if (error) reportError(error);
+        else if (forecast) {
+          loadVersion += 1;
+          render(forecast);
+          finishRetry();
+        }
+      }, (state) => {
+        realtimeStatus = state;
+        if (state === "SUBSCRIBED") {
+          connectionMessage = "";
+          updateForecastChip(latestForecast);
+          renderStatus();
+        } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED", "DISCONNECTED"].includes(state)) {
+          connectionMessage = "Realtime is reconnecting; the page will check the IMS mirror every 30 seconds in the meantime.";
+          updateForecastChip(latestForecast);
+          renderStatus();
+        }
+      })
+    : () => {};
+
+  const dayTimer = window.setInterval(() => {
+    const day = new Date().toDateString();
+    if (day !== lastCheckedDay) {
+      lastCheckedDay = day;
+      void load();
+    }
+  }, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void load();
+  });
+  window.addEventListener("pagehide", () => {
+    stopUpdates();
+    window.clearInterval(dayTimer);
+  }, { once: true });
+  void load();
 }
 
 /* ------------------------------------------------------------------
-   Delivery clustering: table <-> schematic map <-> CL buttons
+   Delivery map and verified cluster results
    ------------------------------------------------------------------ */
-// Schematic positions only (not GPS). Cluster data itself is read from the table.
-const CLUSTER_POS = {
-  "CL-1": { x: 150, y: 62 },
-  "CL-2": { x: 350, y: 95 },
-  "CL-3": { x: 230, y: 140 },
-  "CL-4": { x: 150, y: 212 },
-};
-
-// Approximate real-world positions (Camarines Norte) for the OpenStreetMap view.
-// Sample placement until real branch GPS coordinates come from the IMS.
-const CLUSTER_GEO = {
-  "CL-1": [14.29, 122.75], // North CN
-  "CL-2": [14.11, 123.01], // East CN
-  "CL-3": [14.13, 122.9], // Central CN
-  "CL-4": [14.03, 122.97], // South CN
-};
-
-// Starting view = https://www.openstreetmap.org/#map=6/11.14/122.06
-const OSM_HOME = { lat: 11.14, lng: 122.06, zoom: 6 };
+// Keep the map centered on Daet until saved trip routes provide bounds.
+const OSM_HOME = { lat: 14.1122, lng: 122.9553, zoom: 10 };
 
 const PRIORITY_COLORS = {
   red: { fill: "#fee4e5", stroke: "#e30404", dot: "#c4161c" },
@@ -404,7 +626,19 @@ function initClusters() {
   };
   const buttons = Array.from(document.querySelectorAll(".cl-btn"));
   const clusters = readClusters();
-  if (!host || clusters.length === 0) return;
+  if (!host) return;
+  const clusterButtons = document.querySelector(".cl-btns");
+  if (clusterButtons) clusterButtons.hidden = clusters.length === 0;
+  if (clusters.length === 0 && details.panel) {
+    details.panel.classList.add("is-empty");
+    details.code.textContent = "CL";
+    details.name.textContent = "No cluster data";
+    details.message.textContent = "Verified branch coordinates and cluster results are not stored in the database yet.";
+    details.branches.textContent = "—";
+    details.priority.textContent = "—";
+    details.efficiency.textContent = "—";
+    if (caption) caption.textContent = "No verified delivery-cluster results are stored yet.";
+  }
 
   const mapCard = document.getElementById("clusterMapCard");
   const fullscreenButton = document.getElementById("clusterMapFullscreen");
@@ -487,7 +721,7 @@ function initClusters() {
     map.on("mouseout blur", () => map.scrollWheelZoom.disable());
 
     clusters.forEach((c) => {
-      const geo = CLUSTER_GEO[c.id];
+      const geo = c.geo;
       if (!geo) return;
       const colors = PRIORITY_COLORS[c.tone];
       points.push(geo);
@@ -530,17 +764,22 @@ function initClusters() {
       '<button type="button" class="map-action" data-act="all">Show all clusters</button>' +
       '<button type="button" class="map-action" data-act="vehicles" disabled>Show vehicles</button>' +
       '<button type="button" class="map-action" data-act="home">Reset view</button>';
+    const showAllClustersButton = bar.querySelector('[data-act="all"]');
+    showAllClustersButton.disabled = points.length === 0;
+    if (!points.length) showAllClustersButton.title = "No verified delivery clusters are available.";
     if (controlsHost) controlsHost.appendChild(bar);
-    const priorityLegend = document.createElement("div");
-    priorityLegend.className = "cluster-priority-legend";
-    priorityLegend.setAttribute("aria-label", "Cluster priority legend");
-    priorityLegend.innerHTML =
-      '<strong class="map-legend-title">Cluster priority</strong>' +
-      '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-high"></i>High</span>' +
-      '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-medium"></i>Medium</span>' +
-      '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-low"></i>Low / Flex</span>';
-    if (controlsHost) controlsHost.appendChild(priorityLegend);
-    bar.querySelector('[data-act="all"]').addEventListener("click", () => {
+    if (clusters.length) {
+      const priorityLegend = document.createElement("div");
+      priorityLegend.className = "cluster-priority-legend";
+      priorityLegend.setAttribute("aria-label", "Cluster priority legend");
+      priorityLegend.innerHTML =
+        '<strong class="map-legend-title">Cluster priority</strong>' +
+        '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-high"></i>High</span>' +
+        '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-medium"></i>Medium</span>' +
+        '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-low"></i>Low / Flex</span>';
+      if (controlsHost) controlsHost.appendChild(priorityLegend);
+    }
+    showAllClustersButton.addEventListener("click", () => {
       if (points.length) map.flyToBounds(points, clusterViewOptions);
     });
     bar.querySelector('[data-act="home"]').addEventListener("click", () => {
@@ -620,6 +859,8 @@ function recommendationSlug(value) {
 }
 
 function buildLiveRecommendations(forecast) {
+  const today = localAnalyticsDateKey(new Date());
+  if (forecast && forecast.windowEnd && forecast.windowEnd < today) return [];
   const rows = forecast && Array.isArray(forecast.rows) ? forecast.rows : [];
   return rows
     .filter((row) =>
@@ -818,10 +1059,16 @@ function initRecommendations() {
     decisions = new Map();
     panel.querySelectorAll(".rec-card").forEach((card) => card.remove());
     noMatchMessage.hidden = true;
+    const forecastState = forecast && forecast.chartSeries && forecast.chartSeries.all && forecast.chartSeries.all.state;
     const hasHistory = forecast && Number(forecast.recordsUsed) > 0;
-    emptyMessage.textContent = hasHistory
-      ? "No restock or hold recommendation is indicated by the current IMS records. More dated inventory history may be needed."
-      : "No synced IMS inventory entries are available yet. Sync inventory data to generate recommendations.";
+    const isHistoricalRange = forecast && forecast.windowEnd && forecast.windowEnd < localAnalyticsDateKey(new Date());
+    emptyMessage.textContent = isHistoricalRange
+      ? "Operational recommendations use current IMS stock. Choose a date range ending today before reviewing actions."
+      : forecastState === "invalid"
+      ? "IMS inventory records contain invalid dates or sold quantities. Correct the source data and sync again before generating recommendations."
+      : hasHistory
+        ? "No restock or hold recommendation is indicated by the current IMS records. More dated inventory history may be needed."
+        : "No synced IMS inventory entries are available yet. Sync inventory data to generate recommendations.";
     emptyMessage.hidden = false;
     pendingChip.textContent = "0 Pending Approval";
     panel.setAttribute("aria-busy", "false");
@@ -858,7 +1105,7 @@ function initRecommendations() {
       await data.ready;
       if (!data.user) throw new Error("Your sign-in session has expired.");
 
-      const forecast = await data.demandForecast.list();
+      const forecast = await data.demandForecast.list(selectedAnalyticsForecastRange());
       if (version !== refreshVersion) return;
       const candidates = buildLiveRecommendations(forecast);
       if (!candidates.length) {
@@ -881,20 +1128,22 @@ function initRecommendations() {
     } catch (error) {
       if (version === refreshVersion) showError(error);
     } finally {
-      retryButton.disabled = false;
+      if (version === refreshVersion) retryButton.disabled = false;
     }
   }
 
   async function refreshDecisionStates() {
     if (!hasLoaded || !recommendations.length) return;
+    const version = refreshVersion;
     try {
       const storedDecisions = await data.recommendations.list(recommendations.map((item) => item.key));
+      if (version !== refreshVersion) return;
       decisions = new Map(storedDecisions.map((entry) => [entry.recommendation_key, entry]));
       setMessage("", { busy: false });
       retryButton.hidden = true;
       renderCards();
     } catch (error) {
-      showError(error);
+      if (version === refreshVersion) showError(error);
     }
   }
 
@@ -902,6 +1151,7 @@ function initRecommendations() {
     const item = recommendations.find((candidate) => candidate.key === button.dataset.key);
     if (!item || busyKeys.has(item.key) || decisions.has(item.key)) return;
 
+    const actionVersion = refreshVersion;
     const nextStatus = item.type === "hold" ? "on_hold" : "approved";
     busyKeys.add(item.key);
     renderCards();
@@ -913,6 +1163,10 @@ function initRecommendations() {
         confirmText: item.type === "hold" ? "Confirm hold" : "Approve",
       });
       if (!accepted) return;
+      if (actionVersion !== refreshVersion || !recommendations.some((candidate) => candidate.key === item.key)) {
+        Portal.toast("This recommendation changed while confirmation was open. Review the latest data and try again.");
+        return;
+      }
 
       const result = await data.recommendations.setStatus(item, nextStatus);
       decisions.set(item.key, result);
@@ -937,6 +1191,14 @@ function initRecommendations() {
     if (button) await handleRecommendationAction(button);
   });
 
+  document.addEventListener("apuya:forecast-range-change", () => {
+    hasLoaded = false;
+    recommendations = [];
+    decisions = new Map();
+    panel.querySelectorAll(".rec-card").forEach((card) => card.remove());
+    void loadLiveRecommendations();
+  });
+
   document.addEventListener("apuya:filters-applied", () => {
     if (!hasLoaded || !recommendations.length) return;
     const visible = Array.from(panel.querySelectorAll(".rec-card")).some((card) => !card.hidden);
@@ -955,6 +1217,10 @@ function initRecommendations() {
 
   async function loadLiveRecommendationsFromForecast(forecast) {
     const version = ++refreshVersion;
+    if (hasLoaded) {
+      panel.setAttribute("aria-busy", "true");
+      panel.querySelectorAll(".rec-btn").forEach((button) => { button.disabled = true; });
+    }
     try {
       const candidates = buildLiveRecommendations(forecast);
       if (!candidates.length) {
@@ -998,9 +1264,7 @@ function focusRecFromHash() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  initConfidence();
-  initChart();
-  initCurrentDateRefresh();
+  initLiveDemandForecast();
   initClusters();
   initRecommendations();
   focusRecFromHash();

@@ -40,6 +40,10 @@
     const countChip = document.getElementById("deliveryCount");
     let tripsLoadState = "loading";
     let tripsLoading = false;
+    let tripsRefreshQueued = false;
+    let tripsRealtimeStatus = "CONNECTING";
+    let tripsPollTimer = null;
+    let stopTripUpdates = () => {};
     const errBox = document.getElementById("dlError");
     const fRider = document.getElementById("dlRider");
     const fType = document.getElementById("dlType");
@@ -82,6 +86,18 @@
     function showError(msg) {
       errBox.textContent = msg;
       errBox.hidden = !msg;
+    }
+
+    function startTripsFallbackPolling() {
+      if (tripsPollTimer) return;
+      tripsPollTimer = window.setInterval(() => {
+        if (!document.hidden) void loadDeliveryTrips();
+      }, 30000);
+    }
+
+    function stopTripsFallbackPolling() {
+      window.clearInterval(tripsPollTimer);
+      tripsPollTimer = null;
     }
 
     /* ---------------- map legend ---------------- */
@@ -340,6 +356,8 @@
           list.setAttribute("aria-busy", "true");
         } else if (tripsLoadState === "error") {
           empty.innerHTML = 'Could not load delivery records. <button class="apuya-table-retry" type="button" data-delivery-retry>Retry</button>';
+        } else if (tripsLoadState === "disconnected") {
+          empty.textContent = "Connect the Apuya DSS database to view delivery records.";
         } else {
           empty.textContent = "No deliveries yet. Add one using the form.";
         }
@@ -538,6 +556,9 @@
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       showError("");
+      if (!window.Data || Data.mode !== "supabase" || !Data.client) {
+        return showError("The Apuya DSS database is not connected. Delivery records cannot be saved offline.");
+      }
 
       const rider = fRider.value.trim();
       const make = fMake.value.trim();
@@ -605,21 +626,41 @@
     });
 
     async function loadDeliveryTrips() {
-      if (tripsLoading) return;
+      if (tripsLoading) {
+        tripsRefreshQueued = true;
+        return;
+      }
       tripsLoading = true;
+      if (!window.Data || Data.mode !== "supabase" || !Data.client) {
+        trips = [];
+        tripsLoadState = "disconnected";
+        tripsRefreshQueued = false;
+        tripsLoading = false;
+        showError("The Apuya DSS database is not connected. Delivery data is unavailable until the connection is restored.");
+        form.querySelectorAll("input, select, button[type='submit']").forEach((control) => { control.disabled = true; });
+        render();
+        return;
+      }
       tripsLoadState = "loading";
       if (!trips.length) render();
       try {
         trips = await Data.trips.list();
         tripsLoadState = "ready";
-        trips.forEach(drawTrip);
+        showError("");
+        redrawAll();
       } catch (err) {
-        tripsLoadState = "error";
+        tripsLoadState = trips.length ? "ready" : "error";
+        showError("Could not refresh delivery records. Check the connection and retry.");
+        if (tripsRealtimeStatus !== "SUBSCRIBED") startTripsFallbackPolling();
         console.warn("[APUYA] Could not load deliveries:", err);
       } finally {
         tripsLoading = false;
+        render();
+        if (tripsRefreshQueued) {
+          tripsRefreshQueued = false;
+          void loadDeliveryTrips();
+        }
       }
-      render();
     }
 
     list.addEventListener("click", (event) => {
@@ -632,17 +673,28 @@
     loadRoutes();
 
     // Live updates: riders, approvals and pickups from other devices / tabs.
-    Data.trips.subscribe(async () => {
-      try {
-        trips = await Data.trips.list();
-        tripsLoadState = "ready";
-        redrawAll();
-        render();
-      } catch (err) {
-        console.error("[APUYA] refresh failed:", err);
-        if (!trips.length) { tripsLoadState = "error"; render(); }
-      }
+    if (Data.mode === "supabase" && Data.client) {
+      stopTripUpdates = Data.trips.subscribe(() => { void loadDeliveryTrips(); }, (status) => {
+        tripsRealtimeStatus = status;
+        if (status === "SUBSCRIBED") {
+          stopTripsFallbackPolling();
+          showError("");
+          void loadDeliveryTrips(); // Reconcile changes that may have arrived during a disconnect.
+        } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+          showError("Live trip sync is reconnecting. Checking the DSS database every 30 seconds meanwhile.");
+          void loadDeliveryTrips();
+          startTripsFallbackPolling();
+        }
+      });
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && tripsPollTimer) void loadDeliveryTrips();
     });
+    window.addEventListener("pagehide", () => {
+      stopTripsFallbackPolling();
+      stopTripUpdates();
+    }, { once: true });
 
     // Arrived from the Trip table ("View on map"): zoom to that trip.
     const wanted = new URLSearchParams(window.location.search).get("trip");

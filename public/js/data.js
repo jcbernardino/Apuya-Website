@@ -404,7 +404,7 @@ window.Data = (function () {
         if (error) throw error;
         touch();
       },
-      subscribe(cb) {
+      subscribe(cb, onStatus) {
         if (!sb) return () => {};
         let timer = null;
         const channel = sb
@@ -415,7 +415,11 @@ window.Data = (function () {
               if (Date.now() - lastWrite > 1500) cb();
             }, 300);
           })
-          .subscribe();
+          .subscribe((status) => {
+            if (typeof onStatus === "function") {
+              try { onStatus(status); } catch (error) { console.error("[APUYA] " + name + " realtime status callback failed:", error); }
+            }
+          });
         return () => sb.removeChannel(channel);
       },
     };
@@ -551,7 +555,7 @@ window.Data = (function () {
     return () => sb.removeChannel(channel);
   }
 
-  const FORECAST_HISTORY_DAYS = 14;
+  const FORECAST_HISTORY_DAYS = 30;
   const FORECAST_HORIZON_DAYS = 7;
 
   function localDayKey(date) {
@@ -565,49 +569,66 @@ window.Data = (function () {
     return localDayKey(date);
   }
 
+  function isForecastDateKey(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return false;
+    const date = new Date(value + "T12:00:00");
+    return Number.isFinite(date.getTime()) && localDayKey(date) === value;
+  }
+
+  function resolveDemandForecastRange(options) {
+    const supplied = options && typeof options === "object" ? options : {};
+    const today = isForecastDateKey(supplied.todayKey) ? String(supplied.todayKey) : localDayKey(new Date());
+    const endDate = supplied.endDate == null ? today : String(supplied.endDate);
+    const startDate = supplied.startDate == null
+      ? addDays(endDate, -(FORECAST_HISTORY_DAYS - 1))
+      : String(supplied.startDate);
+    if (!isForecastDateKey(startDate) || !isForecastDateKey(endDate)) {
+      throw new Error("Choose valid start and end dates for the demand forecast.");
+    }
+    if (endDate > today) throw new Error("Future dates cannot be used for demand forecasts.");
+    if (startDate > endDate) throw new Error("The forecast start date must be on or before its end date.");
+    const historyDays = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
+    if (historyDays > 365) throw new Error("Choose a demand forecast period of 365 days or less.");
+    return { startDate, endDate, historyDays };
+  }
+
   function forecastDateLabel(dayKey) {
     return new Date(dayKey + "T12:00:00").toLocaleDateString("en-PH", { month: "short", day: "numeric" });
   }
 
-  function projectDemand(values) {
-    const count = values.length;
-    const meanX = (count - 1) / 2;
-    const meanY = values.reduce((sum, value) => sum + value, 0) / count;
-    const denominator = values.reduce((sum, _, index) => sum + (index - meanX) ** 2, 0);
-    const slope = denominator
-      ? values.reduce((sum, value, index) => sum + (index - meanX) * (value - meanY), 0) / denominator
-      : 0;
-    const intercept = meanY - slope * meanX;
-    return Array.from({ length: FORECAST_HORIZON_DAYS }, (_, index) =>
-      Math.max(0, Math.round(intercept + slope * (count + index)))
-    );
+  function parseForecastQuantity(value) {
+    if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+    if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value.trim())) return null;
+    const quantity = Number(value);
+    return Number.isFinite(quantity) && quantity >= 0 ? quantity : null;
   }
 
-  function calculateDemandForecast(records) {
-    const today = localDayKey(new Date());
-    const firstDay = addDays(today, -(FORECAST_HISTORY_DAYS - 1));
-    const historyDays = Array.from({ length: FORECAST_HISTORY_DAYS }, (_, index) => addDays(firstDay, index));
+  function inventoryForecastRecord(row) {
+    return row && row.record_data && typeof row.record_data === "object" ? row.record_data : row || {};
+  }
+
+  function calculateDemandForecast(records, range) {
+    const periodEnd = range.endDate;
+    const firstDay = range.startDate;
     const groups = new Map();
     let recordsUsed = 0;
     let latestSourceAt = "";
 
     records.forEach((row) => {
-      const record = row.record_data || {};
+      const record = inventoryForecastRecord(row);
       const branch = String(record.branch_name || row.branch || "").trim();
       const product = String(record.product || "").trim();
-      const day = String(record.entry_date || row.source_event_at || "").slice(0, 10);
-      const sold = Number(record.sold);
-      if (!branch || !product || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < firstDay || day > today || !Number.isFinite(sold) || sold < 0) return;
+      const day = String(record.entry_date || row.entry_date || "").slice(0, 10);
+      const sold = parseForecastQuantity(record.sold);
+      if (!branch || !product || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < firstDay || day > periodEnd) return;
 
       const key = branch.toLocaleLowerCase() + "|" + product.toLocaleLowerCase();
       let group = groups.get(key);
       if (!group) {
-        group = { branch, product, soldByDay: new Map(), observedDays: new Set(), latestDay: "", latestAt: 0, currentStock: null };
+        group = { branch, product, latestDay: "", latestAt: 0, currentStock: null };
         groups.set(key, group);
       }
-      group.soldByDay.set(day, (group.soldByDay.get(day) || 0) + sold);
-      group.observedDays.add(day);
-      recordsUsed += 1;
+      if (sold !== null) recordsUsed += 1;
 
       const sourceAt = String(row.source_event_at || record.updated_at || record.created_at || day);
       const sourceTime = Date.parse(sourceAt) || new Date(day + "T00:00:00").getTime();
@@ -624,18 +645,25 @@ window.Data = (function () {
     });
 
     const rows = Array.from(groups.values()).map((group) => {
-      const history = historyDays.map((day) => group.soldByDay.get(day) || 0);
-      const forecastDaily = projectDemand(history);
-      const forecastDemand7 = forecastDaily.reduce((sum, value) => sum + value, 0);
+      const model = forecastLiveDemand(records, {
+        branch: group.branch,
+        product: group.product,
+        startDate: firstDay,
+        endDate: periodEnd,
+      });
+      const forecastDaily = model.state === "ready" ? model.predictedDays.map((point) => point.value) : [];
+      const forecastDemand7 = model.state === "ready" ? model.total : null;
       let remaining = group.currentStock;
-      let depletionDate = remaining === null ? "Stock data unavailable" : "Beyond 7 days";
+      let depletionDate = remaining === null
+        ? "Stock data unavailable"
+        : model.state !== "ready" ? "Insufficient sold-quantity history" : "Beyond 7 days";
       let depletionInDays = null;
-      if (remaining !== null) {
+      if (remaining !== null && model.state === "ready") {
         forecastDaily.some((demand, index) => {
           remaining -= demand;
           if (demand > 0 && remaining <= 0) {
             depletionInDays = index + 1;
-            depletionDate = forecastDateLabel(addDays(today, index + 1));
+            depletionDate = forecastDateLabel(addDays(periodEnd, index + 1));
             return true;
           }
           return false;
@@ -644,7 +672,8 @@ window.Data = (function () {
       if (group.currentStock === 0) depletionDate = "Out of stock";
 
       let status;
-      if (group.currentStock === null || group.observedDays.size < 3) status = { label: "Collecting data", tone: "orange" };
+      if (model.state === "invalid") status = { label: "Check source data", tone: "orange" };
+      else if (group.currentStock === null || model.state !== "ready") status = { label: "Collecting data", tone: "orange" };
       else if (group.currentStock <= 0 || (depletionInDays !== null && depletionInDays <= 3)) status = { label: "Critical", tone: "red" };
       else if (depletionInDays !== null || forecastDemand7 >= group.currentStock) status = { label: "Watch", tone: "orange" };
       else status = { label: "Good", tone: "green" };
@@ -655,79 +684,210 @@ window.Data = (function () {
         currentStock: group.currentStock,
         forecastDemand7,
         depletionDate,
-        observedDays: group.observedDays.size,
+        observedDays: model.observations.length,
         latestDate: group.latestDay,
         status,
-        history7: history.slice(-7),
         forecastDaily,
+        forecastState: model.state,
       };
     }).sort((a, b) => a.branch.localeCompare(b.branch) || a.product.localeCompare(b.product));
 
-    const chartDates = Array.from({ length: 7 }, (_, index) => addDays(today, index - 6))
-      .concat(Array.from({ length: FORECAST_HORIZON_DAYS }, (_, index) => addDays(today, index + 1)));
+    const chartDateKeys = Array.from({ length: 7 }, (_, index) => addDays(periodEnd, index - 6))
+      .concat(Array.from({ length: FORECAST_HORIZON_DAYS }, (_, index) => addDays(periodEnd, index + 1)));
+    const branchNames = Array.from(new Set(records.map((row) => {
+      const record = inventoryForecastRecord(row);
+      return String(record.branch_name || row.branch || "").trim();
+    }).filter(Boolean))).sort((a, b) => a.localeCompare(b));
     return {
       rows,
       recordsUsed,
       latestSourceAt,
-      historyDays: FORECAST_HISTORY_DAYS,
-      chartLabels: chartDates.map(forecastDateLabel),
+      historyDays: range.historyDays,
+      windowStart: firstDay,
+      windowEnd: periodEnd,
+      chartDateKeys,
+      chartLabels: chartDateKeys.map((day, index) => index === 6 && periodEnd === localDayKey(new Date()) ? "Today" : forecastDateLabel(day)),
+      chartSeries: {
+        all: forecastLiveDemand(records, { startDate: firstDay, endDate: periodEnd }),
+        branches: branchNames.map((branch) => ({ branch, forecast: forecastLiveDemand(records, { branch, startDate: firstDay, endDate: periodEnd }) })),
+      },
       updatedAt: new Date().toISOString(),
     };
   }
 
+  let demandForecastChannel = null;
+  let demandForecastDebounce = null;
+  let demandForecastPoll = null;
+  let demandForecastRefreshPromise = null;
+  let demandForecastRefreshQueued = false;
+  let demandForecastSnapshot = null;
+  let demandForecastSnapshotRangeKey = "";
+  let activeDemandForecastRange = null;
+  const demandForecastListPromises = new Map();
+  const demandForecastSubscribers = new Set();
+
+  function demandForecastRangeKey(range) {
+    return range.startDate + ".." + range.endDate;
+  }
+
+  function notifyDemandForecastStatus(status) {
+    demandForecastSubscribers.forEach((subscriber) => {
+      if (typeof subscriber.onStatus !== "function") return;
+      try { subscriber.onStatus(status); } catch (error) { console.error("[APUYA] demand forecast status callback failed:", error); }
+    });
+  }
+
+  function notifyDemandForecastResult(forecast, error) {
+    demandForecastSubscribers.forEach((subscriber) => {
+      try { subscriber.callback(forecast, error); } catch (callbackError) { console.error("[APUYA] demand forecast callback failed:", callbackError); }
+    });
+  }
+
+  async function refreshDemandForecastSubscribers() {
+    if (!demandForecastSubscribers.size || mode !== "supabase") return;
+    if (demandForecastRefreshPromise) {
+      demandForecastRefreshQueued = true;
+      return demandForecastRefreshPromise;
+    }
+
+    demandForecastRefreshPromise = (async () => {
+      do {
+        demandForecastRefreshQueued = false;
+        const range = resolveDemandForecastRange(activeDemandForecastRange || {});
+        const rangeKey = demandForecastRangeKey(range);
+        try {
+          const forecast = await demandForecast.list(range);
+          if (demandForecastRangeKey(resolveDemandForecastRange(activeDemandForecastRange || {})) === rangeKey) {
+            demandForecastSnapshot = forecast;
+            demandForecastSnapshotRangeKey = rangeKey;
+            notifyDemandForecastResult(forecast, null);
+          } else {
+            demandForecastRefreshQueued = true;
+          }
+        } catch (error) {
+          if (demandForecastRangeKey(resolveDemandForecastRange(activeDemandForecastRange || {})) === rangeKey) {
+            notifyDemandForecastResult(null, error);
+          } else {
+            demandForecastRefreshQueued = true;
+          }
+        }
+      } while (demandForecastRefreshQueued && demandForecastSubscribers.size);
+    })();
+
+    try { await demandForecastRefreshPromise; }
+    finally { demandForecastRefreshPromise = null; }
+  }
+
+  function startDemandForecastSubscription() {
+    if (demandForecastChannel || mode !== "supabase" || !sb) return;
+    demandForecastChannel = sb
+      .channel("rt-demand-forecast")
+      .on("postgres_changes", {
+        event: "*", schema: "public", table: "ims_live_records", filter: "source_table=eq.inventory_entries",
+      }, () => {
+        window.clearTimeout(demandForecastDebounce);
+        demandForecastDebounce = window.setTimeout(() => { void refreshDemandForecastSubscribers(); }, 250);
+      })
+      .subscribe((status) => {
+        if (!demandForecastSubscribers.size) return;
+        notifyDemandForecastStatus(status);
+        if (status === "SUBSCRIBED") {
+          window.clearInterval(demandForecastPoll);
+          demandForecastPoll = null;
+          // Refresh after each connection so events missed during a reconnect are recovered.
+          void refreshDemandForecastSubscribers();
+        } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status) && !demandForecastPoll) {
+          // Poll while Realtime is disconnected; Realtime remains the immediate update path.
+          void refreshDemandForecastSubscribers();
+          demandForecastPoll = window.setInterval(() => { void refreshDemandForecastSubscribers(); }, 30000);
+        }
+      });
+  }
+
+  function stopDemandForecastSubscriptionIfIdle() {
+    if (demandForecastSubscribers.size || !demandForecastChannel) return;
+    window.clearTimeout(demandForecastDebounce);
+    window.clearInterval(demandForecastPoll);
+    demandForecastDebounce = null;
+    demandForecastPoll = null;
+    sb.removeChannel(demandForecastChannel);
+    demandForecastChannel = null;
+    demandForecastRefreshQueued = false;
+  }
+
   const demandForecast = {
-    async list() {
-      if (mode !== "supabase") return calculateDemandForecast([]);
-      const today = localDayKey(new Date());
-      const firstDay = addDays(today, -(FORECAST_HISTORY_DAYS - 1));
-      const { data, error } = await needClient()
-        .from("ims_live_records")
-        .select("source_event_at,branch,record_data")
-        .eq("source_table", "inventory_entries")
-        .eq("is_deleted", false)
-        .gte("record_data->>entry_date", firstDay)
-        .lte("record_data->>entry_date", today)
-        .order("source_event_at", { ascending: false })
-        .limit(5000);
-      if (error) throw error;
-      return calculateDemandForecast(Array.isArray(data) ? data : []);
+    async list(options) {
+      const range = resolveDemandForecastRange(options || activeDemandForecastRange || {});
+      const rangeKey = demandForecastRangeKey(range);
+      activeDemandForecastRange = range;
+      // The initial page load and the first Realtime SUBSCRIBED event can land
+      // together. Share that request, while refreshDemandForecastSubscribers()
+      // still queues one fresh query if a database event arrives mid-request.
+      if (!demandForecastListPromises.has(rangeKey)) {
+        const request = loadDemandForecastList(range);
+        demandForecastListPromises.set(rangeKey, request);
+      }
+      const request = demandForecastListPromises.get(rangeKey);
+      try {
+        return await request;
+      } finally {
+        if (demandForecastListPromises.get(rangeKey) === request) demandForecastListPromises.delete(rangeKey);
+      }
     },
 
     subscribe(callback, onStatus) {
-      if (mode !== "supabase" || !sb) return () => {};
-      let debounceTimer = null;
-      let pollTimer = null;
-      let stopped = false;
-      const refresh = async () => {
-        try { callback(await demandForecast.list(), null); }
-        catch (error) { callback(null, error); }
-      };
-      const channel = sb
-        .channel("rt-demand-forecast-" + Math.random().toString(36).slice(2, 8))
-        .on("postgres_changes", {
-          event: "*", schema: "public", table: "ims_live_records", filter: "source_table=eq.inventory_entries",
-        }, () => {
-          window.clearTimeout(debounceTimer);
-          debounceTimer = window.setTimeout(refresh, 250);
-        })
-        .subscribe((status) => {
-          if (stopped) return;
-          if (onStatus) onStatus(status);
-          if (status === "SUBSCRIBED") {
-            window.clearInterval(pollTimer);
-            pollTimer = null;
-          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status) && !pollTimer) {
-            pollTimer = window.setInterval(refresh, 30000);
-          }
-        });
+      if (typeof callback !== "function" || mode !== "supabase" || !sb) {
+        if (typeof onStatus === "function") onStatus("DISCONNECTED");
+        return () => {};
+      }
+      const subscriber = { callback, onStatus };
+      demandForecastSubscribers.add(subscriber);
+      startDemandForecastSubscription();
+      if (demandForecastSnapshot && demandForecastSnapshotRangeKey === demandForecastRangeKey(resolveDemandForecastRange(activeDemandForecastRange || {}))) {
+        callback(demandForecastSnapshot, null);
+      }
       return () => {
-        stopped = true;
-        window.clearTimeout(debounceTimer);
-        window.clearInterval(pollTimer);
-        sb.removeChannel(channel);
+        demandForecastSubscribers.delete(subscriber);
+        stopDemandForecastSubscriptionIfIdle();
       };
     },
   };
+
+  async function loadDemandForecastList(range) {
+      if (mode !== "supabase") throw new Error("Live IMS forecasts require a connected Apuya DSS database.");
+      if (root.hasAttribute("data-protected")) {
+        let accessTimer;
+        try {
+          await Promise.race([
+            ready,
+            new Promise((_, reject) => {
+              accessTimer = window.setTimeout(() => reject(new Error("The sign-in and access check did not finish.")), 20000);
+            }),
+          ]);
+        } finally {
+          window.clearTimeout(accessTimer);
+        }
+        if (!currentUser) throw new Error("Your signed-in session has expired.");
+      }
+      const pageSize = 1000;
+      const records = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await needClient()
+          .from("ims_live_records")
+          .select("source_event_at,branch,record_data")
+          .eq("source_table", "inventory_entries")
+          .eq("is_deleted", false)
+          .gte("record_data->>entry_date", range.startDate)
+          .lte("record_data->>entry_date", range.endDate)
+          .order("source_event_at", { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        const page = Array.isArray(data) ? data : [];
+        records.push(...page);
+        if (page.length < pageSize) break;
+      }
+      return calculateDemandForecast(records, range);
+  }
 
   const recommendationActions = {
     async list(keys) {
@@ -1374,8 +1534,15 @@ async verifyCurrentPassword(password) {
     },
     rememberAvatarUrl(url) {
       if (!currentUser) return;
-      currentUser = { ...currentUser, avatarUrl: String(url || "") };
+      currentUser = {
+        ...currentUser,
+        avatarUrl: String(url || ""),
+        avatarError: "",
+        avatarResolved: true,
+      };
       saveNavigationContext();
+      const avatar = document.querySelector(".sidebar-user .avatar");
+      if (avatar) renderSidebarAvatar(avatar, currentUser.name, currentUser.avatarUrl);
     },
     async token() {
       const s = await auth.session();
@@ -1441,8 +1608,13 @@ async verifyCurrentPassword(password) {
         branch: data.branch || "",
         avatarUrl,
         avatarError,
+        avatarResolved: true,
         isSuspended: Boolean(data.is_suspended),
       };
+    },
+
+    createAvatarPlaceholder() {
+      return createAvatarPlaceholder();
     },
 
     async refreshAvatarUrl() {
@@ -1735,6 +1907,175 @@ async verifyCurrentPassword(password) {
     ).toUpperCase();
   }
 
+  function createAvatarPlaceholder() {
+    const svgNamespace = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(svgNamespace, "svg");
+    icon.classList.add("default-avatar-icon");
+    icon.setAttribute("viewBox", "0 0 48 48");
+    icon.setAttribute("aria-hidden", "true");
+    icon.setAttribute("focusable", "false");
+
+    const background = document.createElementNS(svgNamespace, "circle");
+    background.setAttribute("cx", "24");
+    background.setAttribute("cy", "24");
+    background.setAttribute("r", "24");
+    background.setAttribute("fill", "#e2f7f5");
+
+    const head = document.createElementNS(svgNamespace, "circle");
+    head.setAttribute("cx", "24");
+    head.setAttribute("cy", "17");
+    head.setAttribute("r", "7");
+    head.setAttribute("fill", "#168f88");
+
+    const shoulders = document.createElementNS(svgNamespace, "path");
+    shoulders.setAttribute("d", "M8 44c1-8.5 7.2-14 16-14s15 5.5 16 14");
+    shoulders.setAttribute("fill", "#168f88");
+
+    icon.append(background, head, shoulders);
+    return icon;
+  }
+
+  const sidebarAvatarRequests = new WeakMap();
+
+  function setSidebarAvatarStatus(avatar, message) {
+    const sidebarUser = avatar.closest(".sidebar-user");
+    if (!sidebarUser) return;
+
+    let status = sidebarUser.querySelector(".sidebar-avatar-status");
+    if (message && !status) {
+      status = document.createElement("span");
+      status.className = "sr-only sidebar-avatar-status";
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      sidebarUser.appendChild(status);
+    }
+    if (status) status.textContent = message || "";
+  }
+
+  function setSidebarAvatarLoading(avatar) {
+    if (!avatar) return;
+    avatar.replaceChildren(createAvatarPlaceholder());
+    avatar.dataset.avatarState = "loading";
+    avatar.setAttribute("aria-busy", "true");
+    avatar.title = "Loading profile photo…";
+    if (avatar.classList.contains("profile-avatar-link")) {
+      avatar.setAttribute("aria-label", "Open user profile. Loading profile photo.");
+    }
+    setSidebarAvatarStatus(avatar, "Loading profile photo.");
+  }
+
+  function renderSidebarAvatar(avatar, name, photoUrl, errorMessage, retryWithFreshUrl) {
+    if (!avatar) return;
+
+    const request = {};
+    sidebarAvatarRequests.set(avatar, request);
+    const isCurrentRequest = () =>
+      avatar.isConnected && sidebarAvatarRequests.get(avatar) === request;
+
+    const showDefaultAvatar = (message) => {
+      if (!isCurrentRequest()) return;
+      avatar.replaceChildren(createAvatarPlaceholder());
+      avatar.dataset.avatarState = message ? "error" : "empty";
+      if (avatar.classList.contains("profile-avatar-link")) {
+        avatar.setAttribute(
+          "aria-label",
+          message ? "Open user profile. " + message : "Open user profile"
+        );
+      }
+      avatar.title = message || "Open user profile";
+      avatar.removeAttribute("aria-busy");
+      setSidebarAvatarStatus(avatar, message);
+    };
+
+    if (!photoUrl) {
+      showDefaultAvatar(errorMessage || "");
+      return;
+    }
+
+    avatar.dataset.avatarState = "loading";
+    avatar.setAttribute("aria-busy", "true");
+    avatar.title = "Loading profile photo…";
+    setSidebarAvatarStatus(avatar, "Loading profile photo.");
+
+    const image = new Image();
+    image.className = "sidebar-avatar-image";
+    image.alt = "";
+    image.decoding = "async";
+    image.loading = "eager";
+    if ("fetchPriority" in image) image.fetchPriority = "high";
+
+    image.addEventListener("load", () => {
+      if (!isCurrentRequest()) return;
+      avatar.replaceChildren(image);
+      avatar.dataset.avatarState = "loaded";
+      avatar.setAttribute("aria-label", "Open user profile");
+      avatar.title = "Open user profile";
+      avatar.removeAttribute("aria-busy");
+      setSidebarAvatarStatus(avatar, "");
+    }, { once: true });
+
+    image.addEventListener("error", () => {
+      if (!isCurrentRequest()) return;
+      if (retryWithFreshUrl) {
+        avatar.setAttribute("aria-busy", "true");
+        auth.refreshAvatarUrl().catch(() => {
+          showDefaultAvatar(
+            "Your saved profile photo could not be loaded. Open My Profile to retry."
+          );
+        });
+        return;
+      }
+      showDefaultAvatar(
+        errorMessage || "Your saved profile photo could not be loaded. Open My Profile to retry."
+      );
+    }, { once: true });
+
+    image.src = photoUrl;
+    if (image.complete && image.naturalWidth > 0) {
+      image.dispatchEvent(new Event("load"));
+    }
+  }
+
+  async function hydrateSidebarAvatar(avatar, userId, name) {
+    if (!avatar || mode !== "supabase") return;
+
+    setSidebarAvatarLoading(avatar);
+    try {
+      const session = await auth.session();
+      if (!session || !session.user || session.user.id !== userId) {
+        throw new Error("Your signed-in session could not be verified.");
+      }
+
+      const profile = await auth.profile(session);
+      if (!profile || profile.id !== userId) {
+        throw new Error("Your profile could not be verified.");
+      }
+      if (currentUser && currentUser.id !== userId) return;
+
+      currentUser = {
+        ...currentUser,
+        avatarUrl: profile.avatarUrl,
+        avatarError: profile.avatarError,
+        avatarResolved: true,
+      };
+
+      if (profile.avatarError) {
+        renderSidebarAvatar(avatar, name, "", profile.avatarError);
+        return;
+      }
+
+      renderSidebarAvatar(avatar, name, profile.avatarUrl, "", Boolean(profile.avatarUrl));
+    } catch (error) {
+      if (currentUser && currentUser.id !== userId) return;
+      renderSidebarAvatar(
+        avatar,
+        name,
+        "",
+        "Your saved profile photo could not be checked. Open My Profile to retry."
+      );
+    }
+  }
+
   async function loadLiveInventoryEntries() {
     if (mode !== "supabase" || !sb) {
       throw new Error("Live IMS inventory is unavailable because the Apuya DSS Supabase connection is not configured.");
@@ -1763,6 +2104,14 @@ async verifyCurrentPassword(password) {
           entry_date: source.entry_date,
           sold: source.sold,
           actual_count: source.actual_count,
+          safety_threshold: source.safety_threshold,
+          beginning_stock: source.beginning_stock,
+          added_stock: source.added_stock,
+          refill_stock: source.refill_stock,
+          full_in: source.full_in,
+          full_out: source.full_out,
+          empties: source.empties,
+          defective: source.defective,
         };
       }));
       if (page.length < pageSize) return records;
@@ -1773,18 +2122,33 @@ async verifyCurrentPassword(password) {
     const opts = options || {};
     const now = opts.now instanceof Date && Number.isFinite(opts.now.getTime()) ? opts.now : new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const todayKey = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
-    const lookbackDays = 30;
-    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - lookbackDays + 1);
-    const startKey = [start.getFullYear(), String(start.getMonth() + 1).padStart(2, "0"), String(start.getDate()).padStart(2, "0")].join("-");
+    const currentDayKey = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+    let startKey;
+    let endKey;
+    try {
+      const range = resolveDemandForecastRange({
+        startDate: opts.startDate,
+        endDate: opts.endDate == null ? currentDayKey : opts.endDate,
+        todayKey: currentDayKey,
+      });
+      startKey = range.startDate;
+      endKey = range.endDate;
+    } catch (error) {
+      return { state: "invalid", reason: error.message, observations: [], startDate: "", endDate: "" };
+    }
     const selectedBranch = String(opts.branch || "").trim().toLocaleLowerCase();
+    const selectedProduct = String(opts.product || "").trim().toLocaleLowerCase();
     const daily = new Map();
     let missingDate = false;
     let invalidQuantity = false;
 
     (Array.isArray(records) ? records : []).forEach((row) => {
-      if (selectedBranch && String(row.branch || "").trim().toLocaleLowerCase() !== selectedBranch) return;
-      const match = String(row.entry_date || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+      const record = inventoryForecastRecord(row);
+      const branch = String(record.branch_name || row.branch || "").trim();
+      const product = String(record.product || row.product || "").trim();
+      if (selectedBranch && branch.toLocaleLowerCase() !== selectedBranch) return;
+      if (selectedProduct && product.toLocaleLowerCase() !== selectedProduct) return;
+      const match = String(record.entry_date || row.entry_date || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
       if (!match) {
         missingDate = true;
         return;
@@ -1795,13 +2159,11 @@ async verifyCurrentPassword(password) {
         return;
       }
       const dayKey = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-      if (dayKey > todayKey || dayKey < startKey) return;
+      if (dayKey > endKey || dayKey < startKey) return;
 
-      const raw = row.sold;
-      const quantity = typeof raw === "number"
-        ? (Number.isFinite(raw) && raw >= 0 ? raw : null)
-        : (typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw.trim()) ? Number(raw) : null);
-      if (quantity === null || !Number.isFinite(quantity)) {
+      const raw = record.sold !== undefined ? record.sold : row.sold;
+      const quantity = parseForecastQuantity(raw);
+      if (quantity === null) {
         invalidQuantity = true;
         return;
       }
@@ -1813,19 +2175,19 @@ async verifyCurrentPassword(password) {
     if (missingDate || invalidQuantity) {
       return {
         state: "invalid",
-        reason: missingDate ? "Some IMS sales entries have no valid date." : "Some IMS sales entries have an invalid sold quantity.",
+        reason: missingDate ? "Some IMS sold-quantity entries have no valid date." : "Some IMS entries have an invalid sold quantity.",
         observations,
         startDate: startKey,
-        endDate: todayKey,
+        endDate: endKey,
       };
     }
     if (observations.length < 3) {
       return {
         state: "insufficient",
-        reason: "At least three distinct dated IMS sales days are needed to estimate demand.",
+        reason: "At least three distinct dated days with IMS sold quantities are needed to estimate demand.",
         observations,
         startDate: startKey,
-        endDate: todayKey,
+        endDate: endKey,
       };
     }
 
@@ -1837,17 +2199,16 @@ async verifyCurrentPassword(password) {
     const meanY = yValues.reduce((sum, value) => sum + value, 0) / n;
     const sumXX = xValues.reduce((sum, value) => sum + (value - meanX) ** 2, 0);
     if (!sumXX) {
-      return { state: "insufficient", reason: "IMS sales history does not span enough dates to estimate a trend.", observations, startDate: startKey, endDate: todayKey };
+      return { state: "insufficient", reason: "IMS sold-quantity history does not span enough dates to estimate a trend.", observations, startDate: startKey, endDate: endKey };
     }
 
     const slope = xValues.reduce((sum, value, index) => sum + (value - meanX) * (yValues[index] - meanY), 0) / sumXX;
     const intercept = meanY - slope * meanX;
-    const todayX = (Date.parse(todayKey + "T00:00:00Z") - startTime) / 86400000;
+    const periodEndX = (Date.parse(endKey + "T00:00:00Z") - startTime) / 86400000;
     const predictedDays = Array.from({ length: 7 }, (_, index) => {
-      const x = todayX + index + 1;
-      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + index + 1);
+      const x = periodEndX + index + 1;
       return {
-        date: [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-"),
+        date: addDays(endKey, index + 1),
         value: Math.max(0, intercept + slope * x),
         x,
       };
@@ -1870,14 +2231,14 @@ async verifyCurrentPassword(password) {
     return {
       state: "ready",
       total: Math.round(total * 100) / 100,
-      predictedToday: Math.max(0, intercept + slope * todayX),
+      predictedToday: Math.max(0, intercept + slope * periodEndX),
       margin: margin === null ? null : Math.round(margin * 100) / 100,
       marginPercent: margin !== null && total > 0 ? Math.round((margin / total) * 100) : null,
       historyDays: n,
       startDate: observations[0].date,
       endDate: observations[observations.length - 1].date,
       windowStart: startKey,
-      windowEnd: todayKey,
+      windowEnd: endKey,
       observations,
       predictedDays: predictedDays.map(({ date, value }) => ({ date, value: Math.round(value * 100) / 100 })),
       trend: slope,
@@ -1896,6 +2257,9 @@ async verifyCurrentPassword(password) {
       document.body.appendChild(status);
     }
 
+    const initialAvatar = document.querySelector(".sidebar-user .avatar");
+    if (initialAvatar && mode === "supabase") setSidebarAvatarLoading(initialAvatar);
+
     // Signed-in user shown in the sidebar.
     ready.then(() => {
       if (!currentUser) return;
@@ -1911,7 +2275,21 @@ async verifyCurrentPassword(password) {
           ROLE_LABEL[currentUser.role] || currentUser.role;
       }
 
-      if (avatar) avatar.textContent = initials(currentUser.name);
+      if (avatar) {
+        if (mode === "supabase" && currentUser.avatarResolved) {
+          renderSidebarAvatar(
+            avatar,
+            currentUser.name,
+            currentUser.avatarUrl,
+            currentUser.avatarError,
+            Boolean(currentUser.avatarUrl)
+          );
+        } else if (mode === "supabase") {
+          void hydrateSidebarAvatar(avatar, currentUser.id, currentUser.name);
+        } else {
+          renderSidebarAvatar(avatar, currentUser.name, "");
+        }
+      }
     });
 
     // Offline demo notice on app pages.

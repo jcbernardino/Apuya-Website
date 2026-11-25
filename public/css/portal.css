@@ -165,13 +165,13 @@ svg.icon {
     display: none;
 
     position: absolute;
-    left: 50%;
+    left: calc(50% - 22px);
     top: 50%;
     transform: translate(-50%, -50%);
 
-    width: 280px !important;
-    height: 80px !important;
-    max-width: calc(100% - 50px);
+    width: 230px !important;
+    height: 70px !important;
+    max-width: calc(100% - 70px);
 
     object-fit: contain;
     object-position: center center;
@@ -307,6 +307,7 @@ svg.icon {
 }
 
 .avatar {
+  position: relative;
   width: 48px;
   height: 48px;
   flex: 0 0 48px;
@@ -318,6 +319,46 @@ svg.icon {
   font-weight: 700;
   font-size: 14px;
   flex-shrink: 0;
+}
+
+.avatar > .default-avatar-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.profile-avatar-link {
+  overflow: hidden;
+  text-decoration: none;
+}
+
+.sidebar-avatar-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.avatar[data-avatar-state="loading"] {
+  animation: avatar-photo-loading-pulse 1.15s ease-in-out infinite;
+}
+
+@keyframes avatar-photo-loading-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.72);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar[data-avatar-state="loading"] {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55);
+  }
 }
 
 .user-meta {

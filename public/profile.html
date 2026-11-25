@@ -14,14 +14,14 @@
     rel="stylesheet"
   >
 
-  <link rel="stylesheet" href="css/profile.css?v=20261124-header-logo-v1">
+  <link rel="stylesheet" href="css/profile.css?v=20261126-profile-avatar-loading-v2">
 
   <!-- Application configuration and authentication -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <script src="js/config.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/access.js?v=20261120-role-access-sync" defer></script>
-  <script src="js/data.js?v=20261124-avatar-backend-v6" defer></script>
+  <script src="js/data.js?v=20261126-sidebar-avatar-loading-v2" defer></script>
 </head>
 
 <body>
@@ -52,11 +52,19 @@
           type="button"
           class="profile-avatar"
           id="profileAvatar"
-          aria-label="Choose or change profile photo"
+          aria-label="Loading profile photo"
           aria-describedby="profilePhotoHint"
+          aria-busy="true"
+          data-avatar-state="loading"
           disabled
         >
-          <span class="profile-avatar-content" id="profileAvatarContent">--</span>
+          <span class="profile-avatar-content" id="profileAvatarContent">
+            <svg class="default-avatar-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+              <circle cx="24" cy="24" r="24" fill="#e2f7f5"></circle>
+              <circle cx="24" cy="17" r="7" fill="#168f88"></circle>
+              <path d="M8 44c1-8.5 7.2-14 16-14s15 5.5 16 14" fill="#168f88"></path>
+            </svg>
+          </span>
           <span class="profile-avatar-edit" aria-hidden="true">
             <svg viewBox="0 0 24 24" focusable="false">
               <path d="m14 5 5 5M4 20l4.2-.8L19 8.4 15.6 5 4.8 15.8 4 20Z"></path>
@@ -419,6 +427,6 @@
   </div>
 
   <!-- Profile, photo crop, and account security logic -->
-  <script src="js/profile.js?v=20261124-account-info-tooltip-v1" defer></script>
+  <script src="js/profile.js?v=20261126-profile-avatar-loading-v1" defer></script>
 </body>
 </html>

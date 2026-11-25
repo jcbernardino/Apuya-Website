@@ -181,55 +181,98 @@ document.addEventListener("DOMContentLoaded", async function () {
     profilePhotoRetryButton.disabled = !enabled || !profilePhotoRetryAction;
   }
 
-  function getInitials(name) {
-    const parts = String(name || "")
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
+  let avatarRenderVersion = 0;
 
-    if (!parts.length) return "--";
-
-    return (
-      parts[0][0] +
-      (parts.length > 1 ? parts[1][0] : "")
-    ).toUpperCase();
+  function showDefaultAvatar(message = "") {
+    avatarContent.replaceChildren(window.Data.auth.createAvatarPlaceholder());
+    avatar.dataset.avatarState = message ? "error" : "empty";
+    avatar.removeAttribute("aria-busy");
+    avatar.setAttribute(
+      "aria-label",
+      message ? "Profile photo unavailable. " + message : "Choose or change profile photo"
+    );
+    avatar.title = message || "No profile photo is set. Choose or change profile photo.";
   }
 
   function showAvatar(url, name, allowRefresh = true) {
-    avatarContent.replaceChildren();
+    const renderVersion = ++avatarRenderVersion;
+    const isCurrentRender = () => renderVersion === avatarRenderVersion;
+    const accessibleLabel = name
+      ? "Choose or change profile photo for " + name
+      : "Choose or change profile photo";
 
     if (!url) {
-      avatarContent.textContent = getInitials(name);
-      return;
+      showDefaultAvatar();
+      return Promise.resolve(false);
     }
 
-    const image = document.createElement("img");
-    image.src = url;
-    image.alt = "Profile picture";
+    const image = new Image();
     image.className = "profile-avatar-image";
+    image.alt = "";
+    image.decoding = "async";
+    image.loading = "eager";
+    if ("fetchPriority" in image) image.fetchPriority = "high";
+    avatar.dataset.avatarState = "loading";
+    avatar.setAttribute("aria-busy", "true");
+    avatar.setAttribute("aria-label", "Loading profile photo");
+    avatar.title = "Loading profile photo…";
 
-    image.addEventListener("error", async function () {
-      if (allowRefresh) {
-        try {
-          const refreshedUrl = await window.Data.auth.refreshAvatarUrl();
-          if (refreshedUrl) {
-            showAvatar(refreshedUrl, name, false);
-            return;
-          }
-        } catch (error) {
-          // Show a retry action below after falling back to the account initials.
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (loaded) => {
+        if (settled) return;
+        settled = true;
+        resolve(loaded);
+      };
+
+      image.addEventListener("load", () => {
+        if (!isCurrentRender()) {
+          finish(false);
+          return;
         }
+        avatarContent.replaceChildren(image);
+        avatar.dataset.avatarState = "loaded";
+        avatar.removeAttribute("aria-busy");
+        avatar.setAttribute("aria-label", accessibleLabel);
+        avatar.title = accessibleLabel;
+        finish(true);
+      }, { once: true });
+
+      image.addEventListener("error", async () => {
+        if (!isCurrentRender()) {
+          finish(false);
+          return;
+        }
+
+        let refreshError = null;
+        if (allowRefresh) {
+          try {
+            const refreshedUrl = await window.Data.auth.refreshAvatarUrl();
+            if (refreshedUrl && isCurrentRender()) {
+              finish(await showAvatar(refreshedUrl, name, false));
+              return;
+            }
+          } catch (error) {
+            refreshError = error;
+          }
+        }
+
+        if (isCurrentRender()) {
+          const message = refreshError && refreshError.profilePhotoError
+            ? refreshError.message
+            : "The saved profile photo couldn't be loaded. Check your connection and retry.";
+          showDefaultAvatar(message);
+          showProfilePhotoMessage(message, "error");
+          showProfilePhotoRetry("Retry loading photo", retrySavedProfilePhoto);
+        }
+        finish(false);
+      }, { once: true });
+
+      image.src = url;
+      if (image.complete && image.naturalWidth > 0) {
+        image.dispatchEvent(new Event("load"));
       }
-
-      avatarContent.textContent = getInitials(name);
-      showProfilePhotoMessage(
-        "The saved profile photo couldn't be loaded. Check your connection and retry.",
-        "error"
-      );
-      showProfilePhotoRetry("Retry loading photo", retrySavedProfilePhoto);
-    }, { once: true });
-
-    avatarContent.appendChild(image);
+    });
   }
 
   async function loadProfile() {
@@ -271,7 +314,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       ? "Your account details are read-only here. As Business Owner, you have full access to all modules, branches, staff accounts, and system settings."
       : "Your account information is read-only on this page. Contact the Business Owner if your name, role, or branch assignment needs to be corrected.";
 
-    showAvatar(profile.avatarUrl, name);
+    void showAvatar(profile.avatarUrl, name);
     profileLoaded = true;
     passwordDialogOpen.disabled = false;
     setPhotoControlsEnabled(true);
@@ -303,7 +346,10 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   async function retrySavedProfilePhoto() {
     const freshUrl = await window.Data.auth.refreshAvatarUrl();
-    showAvatar(freshUrl, $("fullName").value, false);
+    const loaded = await showAvatar(freshUrl, $("fullName").value, false);
+    if (!loaded) {
+      throw new Error("The saved profile photo is still unavailable. Check your connection and retry.");
+    }
     hideProfilePhotoRetry();
     showProfilePhotoMessage("Profile photo loaded.", "success");
   }
@@ -495,7 +541,6 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     const previousImage = avatarContent.querySelector("img");
     const previousSrc = previousImage ? previousImage.src : "";
-    const previousText = avatarContent.textContent;
 
     const allowedTypes = [
       "image/jpeg",
@@ -536,8 +581,17 @@ document.addEventListener("DOMContentLoaded", async function () {
         throw new Error("The upload did not return a profile image URL.");
       }
 
+      showProfilePhotoMessage("Photo saved. Loading your profile image...", "loading");
       window.Data.auth.rememberAvatarUrl(avatarUrl);
-      showAvatar(avatarUrl, $("fullName").value);
+      const avatarLoaded = await showAvatar(avatarUrl, $("fullName").value);
+      if (!avatarLoaded) {
+        showProfilePhotoMessage(
+          "Your photo was saved, but it couldn't be displayed yet. Use Retry to load it again.",
+          "error"
+        );
+        showProfilePhotoRetry("Retry loading photo", retrySavedProfilePhoto);
+        return;
+      }
 
       if (result.cleanupPending) {
         showProfilePhotoMessage(
@@ -561,9 +615,9 @@ document.addEventListener("DOMContentLoaded", async function () {
       }
 
       if (previousSrc) {
-        showAvatar(previousSrc, $("fullName").value);
-      } else if (previousText) {
-        avatarContent.textContent = previousText;
+        void showAvatar(previousSrc, $("fullName").value, false);
+      } else {
+        showDefaultAvatar();
       }
     } finally {
       uploadInProgress = false;
@@ -906,6 +960,13 @@ document.addEventListener("DOMContentLoaded", async function () {
     await loadProfile();
   } catch (error) {
     console.error("[APUYA Profile]", error);
+
+    showDefaultAvatar("Your profile could not be loaded. Reload the page or sign in again.");
+    showProfilePhotoMessage(
+      "Your profile photo couldn't be checked. Reload the page or sign in again to retry.",
+      "error"
+    );
+    showProfilePhotoRetry("Retry profile loading", () => window.location.reload());
 
     $("profileNameHeading").textContent = "Profile unavailable";
     $("profileRoleHeading").textContent =

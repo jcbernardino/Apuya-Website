@@ -17,7 +17,7 @@
   >
 
   <!-- Shared Admin design system -->
-  <link rel="stylesheet" href="css/portal.css">
+  <link rel="stylesheet" href="css/portal.css?v=20261126-sidebar-avatar-loading-v3">
   <link rel="stylesheet" href="css/filters.css">
 
   <!-- Branch Manager page-specific styles -->
@@ -25,7 +25,7 @@
 
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js?v=20261120-role-access-sync"></script>
+  <script src="js/data.js?v=20261126-sidebar-avatar-loading-v2"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 
@@ -87,7 +87,7 @@
       </div>
 
       <div class="sidebar-user">
-        <div class="avatar" id="sidebarAvatar">BM</div>
+        <div class="avatar" id="sidebarAvatar" aria-busy="true" data-avatar-state="loading"><svg class="default-avatar-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="24" fill="#e2f7f5"></circle><circle cx="24" cy="17" r="7" fill="#168f88"></circle><path d="M8 44c1-8.5 7.2-14 16-14s15 5.5 16 14" fill="#168f88"></path></svg></div>
 
         <div class="sidebar-user-info">
           <strong id="sidebarUserName">Branch Manager</strong>

@@ -735,14 +735,14 @@ document.addEventListener("DOMContentLoaded", () => {
     modal.innerHTML = `
       <section class="ims-connect-dialog" role="dialog" aria-modal="true" aria-labelledby="imsConnectTitle">
         <header class="ims-connect-header">
-          <h2 id="imsConnectTitle">IMS Feed Status</h2>
+          <h2 id="imsConnectTitle">IMS Sync</h2>
           <button type="button" class="ims-connect-collapse" aria-label="Collapse IMS Sync panel" aria-expanded="true"><svg class="icon"><use href="#icon-chevron-down"></use></svg></button>
         </header>
         <div class="ims-connect-body" id="imsConnectContent">
-          <p class="ims-connect-eyebrow">DSS Data Mirror</p>
-          <button type="button" class="ims-connect-system-row" id="imsConnectRefresh" aria-label="Check DSS mirror for IMS updates">
+          <p class="ims-connect-eyebrow">Available System</p>
+          <button type="button" class="ims-connect-system-row" id="imsConnectRefresh" aria-label="Check iWeb Apuya - IMS for updates">
             <span class="ims-connect-system-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><line x1="10" y1="5.5" x2="14" y2="5.5" stroke="currentColor" stroke-width="1.5"></line><circle cx="12" cy="18.5" r=".8" fill="currentColor"></circle></svg></span>
-            <span class="ims-connect-system-copy"><strong>IMS live feed</strong></span>
+            <span class="ims-connect-system-copy"><strong>iWeb Apuya - IMS</strong></span>
             <span class="ims-connect-status is-waiting" id="imsConnectStatus" aria-live="polite">Check feed</span>
           </button>
           <p class="ims-connect-detail" id="imsConnectDetail" aria-live="polite">Check whether source events have arrived in DSS. This does not start a sync on the IMS source.</p>
@@ -842,7 +842,7 @@ document.addEventListener("DOMContentLoaded", () => {
       setConnection("checking", "Checking", "Checking whether IMS source events have reached the DSS mirror…");
       const dataApi = window.Data;
       if (!dataApi || dataApi.mode !== "supabase" || !dataApi.client) {
-        setConnection("offline", "Unavailable", "The DSS mirror is unavailable. Check your connection and sign-in, then try again.");
+        setConnection("offline", "Not connected", "The DSS mirror could not be reached. Check your connection and sign-in, then retry.");
         return false;
       }
       try {
@@ -869,15 +869,15 @@ document.addEventListener("DOMContentLoaded", () => {
           const when = value ? new Date(value).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" }) : "no event received";
           return `${label}: ${when}`;
         }).join(" · ");
-        setConnection(
-          latestRows.some(([, value]) => value) ? "connected" : "waiting",
-          latestRows.some(([, value]) => value) ? "Mirror available" : "Waiting for events",
-          `${summary}. This check only reads DSS. If you just saved a source record, check the IMS outbox delivery status.`
-        );
+        const hasEvents = latestRows.some(([, value]) => value);
+        const detailMessage = hasEvents
+          ? `${summary}. The DSS mirror is reachable. This check only reads DSS; check the IMS outbox for source sync delivery status.`
+          : `The DSS mirror is reachable, but no IMS source events have arrived yet. ${summary}. Check the IMS outbox after saving a source record.`;
+        setConnection("connected", "Connected", detailMessage);
         return true;
       } catch (error) {
         console.warn("[APUYA] IMS connection status check failed:", error);
-        setConnection("offline", "Unavailable", "Could not read the DSS mirror. Check your session, IMS Sync permission, or connection, then try again.");
+        setConnection("offline", "Not connected", "Could not read the DSS mirror. Check your session, IMS Sync permission, or connection, then retry.");
         return false;
       }
     }
@@ -887,18 +887,18 @@ document.addEventListener("DOMContentLoaded", () => {
       connecting = true;
       const alreadyVerified = statusKind === "connected";
       systemButton.disabled = true;
-      systemButton.setAttribute("aria-label", "Checking DSS mirror for IMS updates");
+      systemButton.setAttribute("aria-label", "Checking iWeb Apuya - IMS for updates");
       setConnection("checking", "Checking…", "Reading the latest source events visible in DSS…");
       const checked = await refreshFeedStatus();
       if (checked) {
         rememberVerification(true);
         subscribeToImsUpdates();
-        showSuccessToast(alreadyVerified ? "DSS mirror check completed." : "DSS mirror is reachable.");
+        showSuccessToast(alreadyVerified ? "IMS Sync connection checked." : "Connected to the DSS mirror.");
       } else {
         rememberVerification(false);
       }
       systemButton.disabled = false;
-      systemButton.setAttribute("aria-label", checked ? "Recheck DSS mirror" : "Retry DSS mirror check");
+      systemButton.setAttribute("aria-label", checked ? "Recheck iWeb Apuya - IMS" : "Retry iWeb Apuya - IMS check");
       connecting = false;
     }
 
@@ -911,7 +911,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     modal.addEventListener("click", (event) => { if (event.target === modal) closeModal(); });
     systemButton.addEventListener("click", checkDssFeed);
-    linkBtn.setAttribute("aria-label", "Open IMS feed status");
+    linkBtn.setAttribute("aria-label", "Open IMS Sync");
     linkBtn.removeAttribute("title");
     linkBtn.addEventListener("click", () => {
       modal.hidden = false;
@@ -1171,6 +1171,15 @@ document.addEventListener("DOMContentLoaded", () => {
         const finish = end || start;
         if (start > today || finish > today || finish < start) {
           showError("Choose a valid date range on or before today.");
+          return;
+        }
+        const maxDays = Number(dateRange.dataset.maxDays);
+        const selectedDays = Math.floor((
+          Date.UTC(finish.getFullYear(), finish.getMonth(), finish.getDate()) -
+          Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())
+        ) / 86400000) + 1;
+        if (Number.isFinite(maxDays) && maxDays > 0 && selectedDays > maxDays) {
+          showError("Choose a date range of " + maxDays + " days or less.");
           return;
         }
         applied = { start, end: finish };
