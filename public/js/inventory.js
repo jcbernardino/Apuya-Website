@@ -19,6 +19,10 @@
   let inventory = [];
   let tanks = [];
   let trips = [];
+  let imsInventoryEntries = [];
+  let imsInventoryError = null;
+  let imsInventoryLoading = false;
+  let imsInventoryRealtime = "Connecting";
 
   function fail(err, what) {
     console.error("[APUYA] " + what + ":", err);
@@ -227,6 +231,153 @@
     c.colSpan = colspan;
     tr.appendChild(c);
     return tr;
+  }
+
+  /* ---------------- live, read-only IMS inventory feed ---------------- */
+  function installImsInventorySection() {
+    const existing = document.getElementById("imsInventorySection");
+    if (existing) return existing;
+
+    const section = el("section", "section mt ims-inventory-section");
+    section.id = "imsInventorySection";
+    section.setAttribute("aria-labelledby", "imsInventoryTitle");
+
+    const heading = el("div", "section-head");
+    const title = el("h2", "section-title", "IMS Inventory Entries");
+    title.id = "imsInventoryTitle";
+    const actions = el("div", "head-actions");
+    actions.appendChild(badge("Live IMS · Read only", "badge-teal"));
+    const refresh = el("button", "btn-add ims-inventory-refresh");
+    refresh.type = "button";
+    refresh.id = "imsInventoryRefreshBtn";
+    refresh.innerHTML = ICON("refresh", 14) + " Refresh IMS Entries";
+    refresh.addEventListener("click", () => { void refreshImsInventory(true); });
+    actions.appendChild(refresh);
+    heading.append(title, actions);
+
+    const card = el("section", "card");
+    const status = el("p", "ims-inventory-status");
+    status.id = "imsInventoryStatus";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    const wrap = el("div", "table-wrap ims-inventory-table-wrap");
+    wrap.setAttribute("data-filter-group", "");
+    const table = el("table", "data-table");
+    const caption = el("caption", "sr-only", "Read-only live inventory entries synchronized from iMobileApuya IMS");
+    const thead = el("thead");
+    const headerRow = el("tr");
+    ["Product", "Branch", "Entry date", "Beginning", "Added", "Refill", "Full in", "Full out", "Empties", "Sold", "Defective", "Actual count", "Last updated"].forEach((label) => {
+      const th = el("th", null, label);
+      th.scope = "col";
+      headerRow.appendChild(th);
+    });
+    thead.appendChild(headerRow);
+    const body = el("tbody");
+    body.id = "imsInventoryBody";
+    body.setAttribute("aria-busy", "true");
+    body.appendChild(emptyRow(13, "Loading IMS inventory entries…"));
+    table.append(caption, thead, body);
+    wrap.appendChild(table);
+    card.append(status, wrap);
+    section.append(heading, card);
+
+    const mainInventory = document.querySelector('main.content > section[aria-labelledby="invTitle"]');
+    if (mainInventory) mainInventory.insertAdjacentElement("afterend", section);
+    return section;
+  }
+
+  function formatImsEntryDate(value) {
+    const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return value || "—";
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+      .toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function formatImsTimestamp(value) {
+    const date = value ? new Date(value) : null;
+    return date && Number.isFinite(date.getTime())
+      ? date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
+      : "—";
+  }
+
+  function renderImsInventory() {
+    const body = document.getElementById("imsInventoryBody");
+    const status = document.getElementById("imsInventoryStatus");
+    const refresh = document.getElementById("imsInventoryRefreshBtn");
+    if (!body || !status) return;
+
+    body.replaceChildren();
+    body.setAttribute("aria-busy", String(imsInventoryLoading));
+    if (refresh) refresh.disabled = imsInventoryLoading;
+
+    if (imsInventoryError) {
+      const accessError = [401, 403].includes(Number(imsInventoryError.status)) || imsInventoryError.code === "42501";
+      status.textContent = accessError
+        ? "This account does not have permission to read the IMS inventory feed. Ask the DSS owner to enable IMS Sync access."
+        : "Unable to load the live IMS inventory feed. Use Refresh IMS Entries to retry.";
+      body.appendChild(emptyRow(13, accessError ? "IMS inventory access is not enabled for this account." : "IMS inventory could not be loaded."));
+      return;
+    }
+
+    if (imsInventoryLoading && imsInventoryEntries.length === 0) {
+      status.textContent = "Loading the latest inventory entries from IMS…";
+      body.appendChild(emptyRow(13, "Loading IMS inventory entries…"));
+      return;
+    }
+
+    const connection = imsInventoryRealtime === "SUBSCRIBED"
+      ? "Realtime connected"
+      : imsInventoryRealtime === "CHANNEL_ERROR" || imsInventoryRealtime === "TIMED_OUT" || imsInventoryRealtime === "CLOSED"
+        ? "Realtime unavailable · checking every 30 seconds"
+        : "Checking live connection";
+    status.textContent = imsInventoryEntries.length + " IMS inventory entr" + (imsInventoryEntries.length === 1 ? "y" : "ies") + " loaded · " + connection + ". Changes are read-only here; edit source entries in IMS.";
+
+    if (imsInventoryEntries.length === 0) {
+      body.appendChild(emptyRow(13, "No inventory entries have been received from IMS yet."));
+      return;
+    }
+
+    imsInventoryEntries.forEach((entry) => {
+      const tr = el("tr");
+      tr.dataset.filterItem = "";
+      tr.dataset.branch = entry.branch || "";
+      tr.dataset.date = entry.entry_date || entry.source_event_at || "";
+      const counts = [
+        entry.beginning_stock, entry.added_stock, entry.refill_stock,
+        entry.full_in, entry.full_out, entry.empties, entry.sold,
+        entry.defective, entry.actual_count,
+      ];
+      tr.append(
+        td(entry.product || "—", "strong"),
+        td(entry.branch || "—"),
+        td(formatImsEntryDate(entry.entry_date)),
+        ...counts.map((value) => td(value == null ? "0" : num(value))),
+        td(formatImsTimestamp(entry.source_event_at), "muted")
+      );
+      body.appendChild(tr);
+    });
+
+    if (window.ApuyaFilters) window.ApuyaFilters.apply();
+  }
+
+  async function refreshImsInventory(showFailureToast) {
+    imsInventoryLoading = true;
+    imsInventoryError = null;
+    renderImsInventory();
+    try {
+      const rows = await Data.ims.loadInventoryEntries();
+      imsInventoryEntries = Array.isArray(rows) ? rows : [];
+      imsInventoryError = null;
+    } catch (error) {
+      imsInventoryError = error;
+      console.warn("[APUYA] Could not load live IMS inventory:", error);
+      if (showFailureToast) {
+        Portal.toast("Couldn't refresh IMS inventory. Check the connection or account permission and try again.", 5200);
+      }
+    } finally {
+      imsInventoryLoading = false;
+      renderImsInventory();
+    }
   }
 
   /* ---------------- inventory ---------------- */
@@ -879,13 +1030,30 @@
 
     // Only load what this role may use (the database enforces the same rule).
     const can = (f) => !window.Access || Access.can(f);
+    const canReadImsInventory = can("ims_sync");
+    if (canReadImsInventory) installImsInventorySection();
     const jobs = [refreshInventory()];
+    if (canReadImsInventory) jobs.push(refreshImsInventory(false));
     if (can("tank_tracking")) jobs.push(refreshTanks());
     if (can("trip_accountability")) jobs.push(refreshTrips());
     await Promise.all(jobs);
 
     // Live updates from other devices / tabs.
     Data.inventory.subscribe(refreshInventory);
+    if (canReadImsInventory && typeof Data.ims.subscribeInventoryEntries === "function") {
+      Data.ims.subscribeInventoryEntries((rows, error) => {
+        if (error) {
+          imsInventoryError = error;
+        } else {
+          imsInventoryEntries = Array.isArray(rows) ? rows : [];
+          imsInventoryError = null;
+        }
+        renderImsInventory();
+      }, (status) => {
+        imsInventoryRealtime = status;
+        renderImsInventory();
+      });
+    }
     if (can("tank_tracking")) Data.tanks.subscribe(refreshTanks);
     if (can("trip_accountability")) Data.trips.subscribe(refreshTrips);
   });

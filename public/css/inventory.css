@@ -272,6 +272,22 @@
 .stock-variance.matched { color: var(--green-ink); }
 .stock-variance.unrecorded { color: var(--muted); font-weight: 500; }
 
+/* Read-only records mirrored from the source IMS inventory table. */
+.ims-inventory-section .card { min-width: 0; }
+.ims-inventory-status {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ims-inventory-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.ims-inventory-table-wrap .data-table { min-width: 1180px; }
+.ims-inventory-refresh:disabled { cursor: wait; opacity: .7; }
+
 @media (max-width: 720px) {
   .stock-trace-filters { grid-template-columns: 1fr 1fr; }
   .stock-trace-count { grid-column: 1 / -1; margin: 0; }

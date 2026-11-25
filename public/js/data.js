@@ -1761,12 +1761,68 @@ async verifyCurrentPassword(password) {
           source_event_at: row.source_event_at,
           product: source.product,
           entry_date: source.entry_date,
+          beginning_stock: source.beginning_stock,
+          added_stock: source.added_stock,
+          refill_stock: source.refill_stock,
+          full_in: source.full_in,
+          full_out: source.full_out,
+          empties: source.empties,
           sold: source.sold,
+          defective: source.defective,
           actual_count: source.actual_count,
+          notes: source.notes,
+          created_at: source.created_at,
+          updated_at: source.updated_at,
         };
       }));
       if (page.length < pageSize) return records;
     }
+  }
+
+  function subscribeLiveInventoryEntries(callback, onStatus) {
+    if (mode !== "supabase" || !sb) return () => {};
+
+    let stopped = false;
+    let debounceTimer = null;
+    let pollTimer = null;
+    const refresh = async () => {
+      try {
+        callback(await loadLiveInventoryEntries(), null);
+      } catch (error) {
+        callback(null, error);
+      }
+    };
+    const startPolling = () => {
+      if (!pollTimer && !stopped) pollTimer = window.setInterval(refresh, 30000);
+    };
+    const channel = sb
+      .channel("rt-ims-inventory-" + Math.random().toString(36).slice(2, 9))
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "ims_live_records",
+        filter: "source_table=eq.inventory_entries",
+      }, () => {
+        window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(refresh, 250);
+      })
+      .subscribe((status) => {
+        if (stopped) return;
+        if (onStatus) onStatus(status);
+        if (status === "SUBSCRIBED") {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+        } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+          startPolling();
+        }
+      });
+
+    return () => {
+      stopped = true;
+      window.clearTimeout(debounceTimer);
+      window.clearInterval(pollTimer);
+      void sb.removeChannel(channel);
+    };
   }
 
   function forecastLiveDemand(records, options) {
@@ -1932,6 +1988,7 @@ async verifyCurrentPassword(password) {
     client: sb,
     ims: {
       loadInventoryEntries: loadLiveInventoryEntries,
+      subscribeInventoryEntries: subscribeLiveInventoryEntries,
       forecastDemand: forecastLiveDemand,
     },
     inventory: make("inventory"),
