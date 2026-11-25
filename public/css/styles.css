@@ -51,7 +51,7 @@ body::before {
 
 /* Four second splash sequence. The tiles and final image use the same logo PNG. */
 .apuya-splash-intro {
-  --splash-logo-image: url("../assets/images/apuya-logo-dss.svg");
+  --splash-logo-image: url("../assets/images/apuya-dss-logo.png");
   --splash-logo-complete: 2650ms;
   --splash-logo-shadow: drop-shadow(0 0 1px #132329) drop-shadow(0 1px 1px #132329b0);
   isolation: isolate;
@@ -124,7 +124,7 @@ html.splash-logo-handoff::view-transition-new(apuya-splash-logo) {
       content: "";
       position: absolute;
       top: 49%;
-      left: 9.5%;
+      left: 82.3%;
       width: 15%;
       aspect-ratio: 1;
       border-radius: 50%;
@@ -141,7 +141,7 @@ html.splash-logo-handoff::view-transition-new(apuya-splash-logo) {
     }
 
     .splash-intro-letters {
-      --splash-unit: calc(100cqw / 2172);
+      --splash-unit: calc(100cqw / 818);
       position: absolute;
       inset: 0;
       display: block;
@@ -182,8 +182,6 @@ html.splash-logo-handoff::view-transition-new(apuya-splash-logo) {
     }
 
     .splash-intro-glyph--tagline {
-      --y: 493;
-      --h: 58;
       animation: splash-tagline-land 100ms ease-out calc(2210ms + var(--letter) * 4.5ms) both;
     }
   }
