@@ -858,6 +858,13 @@
 }
 
 /* ---------------- AI recommendations ---------------- */
+.rec-data-note {
+  margin-top: 4px;
+  max-width: 72ch;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
 .recs-panel {
   padding: 10px 12px 10px 10px;
   background: var(--card);
@@ -917,6 +924,16 @@
   font-size: 11.5px;
   font-weight: 500;
   color: var(--green-ink);
+}
+
+.rec-source {
+  margin: 4px 0 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.rec-retry {
+  align-self: center;
 }
 
 .rec-btn {

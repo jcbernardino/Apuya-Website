@@ -602,7 +602,7 @@ window.Data = (function () {
       const key = branch.toLocaleLowerCase() + "|" + product.toLocaleLowerCase();
       let group = groups.get(key);
       if (!group) {
-        group = { branch, product, soldByDay: new Map(), observedDays: new Set(), latestDay: "", latestAt: 0, currentStock: 0 };
+        group = { branch, product, soldByDay: new Map(), observedDays: new Set(), latestDay: "", latestAt: 0, currentStock: null };
         groups.set(key, group);
       }
       group.soldByDay.set(day, (group.soldByDay.get(day) || 0) + sold);
@@ -614,7 +614,11 @@ window.Data = (function () {
       if (day > group.latestDay || (day === group.latestDay && sourceTime > group.latestAt)) {
         group.latestDay = day;
         group.latestAt = sourceTime;
-        group.currentStock = Math.max(0, Number(record.actual_count) || 0);
+        const rawStock = record.actual_count;
+        const parsedStock = typeof rawStock === "number"
+          ? (Number.isFinite(rawStock) && rawStock >= 0 ? rawStock : null)
+          : (typeof rawStock === "string" && /^\d+(?:\.\d+)?$/.test(rawStock.trim()) ? Number(rawStock) : null);
+        group.currentStock = parsedStock;
       }
       if (sourceAt > latestSourceAt) latestSourceAt = sourceAt;
     });
@@ -624,22 +628,24 @@ window.Data = (function () {
       const forecastDaily = projectDemand(history);
       const forecastDemand7 = forecastDaily.reduce((sum, value) => sum + value, 0);
       let remaining = group.currentStock;
-      let depletionDate = "Beyond 7 days";
+      let depletionDate = remaining === null ? "Stock data unavailable" : "Beyond 7 days";
       let depletionInDays = null;
-      forecastDaily.some((demand, index) => {
-        remaining -= demand;
-        if (demand > 0 && remaining <= 0) {
-          depletionInDays = index + 1;
-          depletionDate = forecastDateLabel(addDays(today, index + 1));
-          return true;
-        }
-        return false;
-      });
-      if (group.currentStock <= 0) depletionDate = "Out of stock";
+      if (remaining !== null) {
+        forecastDaily.some((demand, index) => {
+          remaining -= demand;
+          if (demand > 0 && remaining <= 0) {
+            depletionInDays = index + 1;
+            depletionDate = forecastDateLabel(addDays(today, index + 1));
+            return true;
+          }
+          return false;
+        });
+      }
+      if (group.currentStock === 0) depletionDate = "Out of stock";
 
       let status;
-      if (group.currentStock <= 0 || (depletionInDays !== null && depletionInDays <= 3)) status = { label: "Critical", tone: "red" };
-      else if (group.observedDays.size < 3) status = { label: "Collecting data", tone: "orange" };
+      if (group.currentStock === null || group.observedDays.size < 3) status = { label: "Collecting data", tone: "orange" };
+      else if (group.currentStock <= 0 || (depletionInDays !== null && depletionInDays <= 3)) status = { label: "Critical", tone: "red" };
       else if (depletionInDays !== null || forecastDemand7 >= group.currentStock) status = { label: "Watch", tone: "orange" };
       else status = { label: "Good", tone: "green" };
 
@@ -714,6 +720,87 @@ window.Data = (function () {
             pollTimer = window.setInterval(refresh, 30000);
           }
         });
+      return () => {
+        stopped = true;
+        window.clearTimeout(debounceTimer);
+        window.clearInterval(pollTimer);
+        sb.removeChannel(channel);
+      };
+    },
+  };
+
+  const recommendationActions = {
+    async list(keys) {
+      if (mode !== "supabase") {
+        throw new Error("Operational recommendations require a connected Apuya DSS database.");
+      }
+
+      const recommendationKeys = Array.from(new Set((keys || []).filter((key) => typeof key === "string" && key)));
+      if (!recommendationKeys.length) return [];
+
+      const rows = [];
+      for (let offset = 0; offset < recommendationKeys.length; offset += 500) {
+        const batch = recommendationKeys.slice(offset, offset + 500);
+        const { data, error } = await needClient()
+          .from("dss_recommendation_actions")
+          .select("recommendation_key,status")
+          .in("recommendation_key", batch);
+        if (error) throw error;
+        if (Array.isArray(data)) rows.push(...data);
+      }
+      return rows;
+    },
+
+    async setStatus(recommendation, status) {
+      if (mode !== "supabase") {
+        throw new Error("Saving recommendation decisions requires a connected Apuya DSS database.");
+      }
+      if (!recommendation || !["approved", "on_hold"].includes(status)) {
+        throw new Error("Choose a valid recommendation decision and try again.");
+      }
+
+      const { data, error } = await needClient().rpc("set_dss_recommendation_status", {
+        p_recommendation_key: recommendation.key,
+        p_branch: recommendation.branch,
+        p_product: recommendation.product,
+        p_recommendation_type: recommendation.type,
+        p_status: status,
+      });
+      if (error) throw error;
+      if (!data || data.recommendation_key !== recommendation.key || data.status !== status) {
+        throw new Error("The database did not confirm this recommendation decision. Retry the action.");
+      }
+      return data;
+    },
+
+    subscribe(callback, onStatus) {
+      if (mode !== "supabase" || !sb) return () => {};
+
+      let debounceTimer = null;
+      let pollTimer = null;
+      let stopped = false;
+      const refresh = () => {
+        if (stopped || document.hidden) return;
+        Promise.resolve().then(callback).catch(() => {});
+      };
+      const scheduleRefresh = () => {
+        window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(refresh, 250);
+      };
+      const channel = sb
+        .channel("rt-recommendation-actions-" + Math.random().toString(36).slice(2, 8))
+        .on("postgres_changes", { event: "*", schema: "public", table: "dss_recommendation_actions" }, scheduleRefresh)
+        .subscribe((status) => {
+          if (stopped) return;
+          if (onStatus) onStatus(status);
+          if (status === "SUBSCRIBED") {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status) && !pollTimer) {
+            pollTimer = window.setInterval(refresh, 30000);
+          }
+        });
+
       return () => {
         stopped = true;
         window.clearTimeout(debounceTimer);
@@ -1854,6 +1941,7 @@ async verifyCurrentPassword(password) {
     activity: activity,
     users: users,
     demandForecast: demandForecast,
+    recommendations: recommendationActions,
     ROLES: ROLES,
     FEATURES: FEATURES,
     log: activity.log,

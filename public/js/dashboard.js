@@ -88,6 +88,20 @@
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
   }
 
+  function normalizedBranchName(value) {
+    return String(value || "").trim().replace(/[\s_]+/g, " ").toLocaleLowerCase();
+  }
+
+  function displayBranchName(value) {
+    return String(value || "")
+      .trim()
+      .replace(/[\s_]+/g, " ")
+      .split(" ")
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toLocaleUpperCase() + word.slice(1).toLocaleLowerCase())
+      .join(" ");
+  }
+
   function uniqueLatestRows(rows, source) {
     const byId = new Map();
     rows.forEach((row) => {
@@ -269,6 +283,7 @@
     const stockCard = cards.get("stock-level");
     const tanksCard = cards.get("empties-out");
     const forecastCard = cards.get("forecast-demand");
+    const branchSoldTableBody = document.getElementById("branchSoldTableBody");
     if (!salesCard || !stockCard || !tanksCard || !forecastCard) return;
 
     const dateSelect = document.getElementById("dateRange");
@@ -350,6 +365,113 @@
       render(stockCard, "loading", "—", message, "Summing the latest physical count for each IMS branch and product.", "units in stock");
       render(tanksCard, "loading", "—", message, "Calculating released empties minus returned empties from IMS.", "empty tanks outstanding");
       render(forecastCard, "loading", "—", message, "Fitting a seven-day linear regression to recent dated IMS sold quantities.", "items expected over the next seven days");
+      showBranchSoldTableMessage("Loading sold quantities from IMS…", true);
+    }
+
+    function showBranchSoldTableMessage(message, isLoading) {
+      if (!branchSoldTableBody) return;
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.className = "muted ta-center";
+      cell.colSpan = 4;
+      cell.textContent = message;
+      row.appendChild(cell);
+      branchSoldTableBody.replaceChildren(row);
+      branchSoldTableBody.setAttribute("aria-busy", String(Boolean(isLoading)));
+    }
+
+    function renderBranchSoldTable(rows, filters, range, todayKey) {
+      if (!branchSoldTableBody) return;
+      const selectedBranch = normalizedBranchName(filters.branch);
+      const totalsByBranch = new Map();
+      let hasUndated = false;
+      let hasInvalid = false;
+
+      rows.forEach((row) => {
+        const branch = String(row.branch || "").trim();
+        const branchKey = normalizedBranchName(branch);
+        if (selectedBranch && branchKey !== selectedBranch) return;
+
+        const businessDate = parseBusinessDate(row.entry_date);
+        if (!businessDate) {
+          hasUndated = true;
+          return;
+        }
+        if (businessDate > todayKey || (range && !rangeContains(range, businessDate))) return;
+
+        const sold = normalizedQuantity(row.sold);
+        if (!branchKey || sold === null) {
+          hasInvalid = true;
+          return;
+        }
+        const current = totalsByBranch.get(branchKey) || { branch: displayBranchName(branch), total: 0 };
+        current.total += sold;
+        totalsByBranch.set(branchKey, current);
+      });
+
+      if (hasUndated || hasInvalid) {
+        const issue = hasUndated ? "invalid dates" : "invalid sold quantities or branch names";
+        showBranchSoldTableMessage("Cannot compare branches: some matching IMS records have " + issue + ".");
+        return;
+      }
+
+      const branches = Array.from(totalsByBranch.values())
+        .sort((a, b) => b.total - a.total || a.branch.localeCompare(b.branch));
+      if (!branches.length) {
+        showBranchSoldTableMessage("No IMS sold quantities are available for this branch and date range.");
+        return;
+      }
+
+      const totalSold = branches.reduce((sum, branch) => sum + branch.total, 0);
+      const averageSold = totalSold / branches.length;
+      const highestSold = branches[0].total;
+      const fragment = document.createDocumentFragment();
+      let rank = 0;
+      let previousTotal = null;
+      branches.forEach(({ branch, total }, index) => {
+        const row = document.createElement("tr");
+        row.dataset.filterItem = "";
+        row.dataset.branch = normalizedBranchName(branch);
+
+        const branchCell = document.createElement("td");
+        branchCell.textContent = branch;
+        const soldCell = document.createElement("td");
+        soldCell.className = "strong";
+        soldCell.textContent = numberFormat.format(total);
+        if (previousTotal === null || total !== previousTotal) rank = index + 1;
+        const rankCell = document.createElement("td");
+        rankCell.className = "muted";
+        rankCell.textContent = "#" + rank;
+
+        let status = "Watch";
+        let statusClass = "badge-orange";
+        if (total <= 0) {
+          status = "Action";
+          statusClass = "badge-red";
+        } else if (total === highestSold) {
+          status = "Top";
+          statusClass = "badge-green";
+        } else if (total > averageSold) {
+          status = "Good";
+          statusClass = "badge-green";
+        } else if (Math.abs(total - averageSold) < 0.000001) {
+          status = "Fair";
+          statusClass = "badge-orange";
+        }
+        const statusCell = document.createElement("td");
+        statusCell.className = "ta-center";
+        const badge = document.createElement("span");
+        badge.className = "badge " + statusClass;
+        badge.textContent = status;
+        statusCell.appendChild(badge);
+
+        row.append(branchCell, soldCell, rankCell, statusCell);
+        fragment.appendChild(row);
+        previousTotal = total;
+      });
+
+      branchSoldTableBody.replaceChildren(fragment);
+      branchSoldTableBody.setAttribute("aria-busy", "false");
     }
 
     function renderSales(rows, filters, range, todayKey) {
@@ -472,11 +594,13 @@
           renderSales(rows, filters, range, todayKey);
           renderStock(rows, filters, todayKey);
           renderForecast(rows, filters);
+          renderBranchSoldTable(rows, filters, range, todayKey);
         } else {
           const message = statusTextForError(inventoryResult.reason, "sales, stock and forecast");
           render(salesCard, "error", "—", "Data unavailable", message, "items sold");
           render(stockCard, "error", "—", "Data unavailable", message, "units in stock");
           render(forecastCard, "error", "—", "Data unavailable", message, "items expected over the next seven days");
+          showBranchSoldTableMessage("Could not load branch sold quantities from IMS. " + message);
         }
         if (tankResult.status === "fulfilled") renderTanks(tankResult.value, filters);
         else render(tanksCard, "error", "—", "Data unavailable", statusTextForError(tankResult.reason, "tank movements"), "empty tanks outstanding");
@@ -487,6 +611,7 @@
         render(stockCard, "error", "—", "Data unavailable", message, "units in stock");
         render(tanksCard, "error", "—", "Data unavailable", message, "empty tanks outstanding");
         render(forecastCard, "error", "—", "Data unavailable", message, "items expected over the next seven days");
+        showBranchSoldTableMessage("Could not load branch sold quantities from IMS. " + message);
       } finally {
         loading = false;
         requestStarted = false;

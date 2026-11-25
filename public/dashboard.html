@@ -415,54 +415,19 @@
             <div class="card-head">
               <h3 class="card-title" id="cmpTitle">Comparative Branch Table</h3>
             </div>
-            <div class="scroll card-scroll table-wrap" data-filter-group>
+            <div class="scroll card-scroll table-wrap" data-filter-group data-filter-managed="dashboard-ims-sold">
               <table class="data-table compact">
-                <caption class="sr-only">Branch sales, inventory turnover, rank and status</caption>
+                <caption class="sr-only">Items sold by branch from synced IMS inventory records. Rank and status are derived from sold quantities.</caption>
                 <thead>
                   <tr>
                     <th scope="col">Branch</th>
-                    <th scope="col">Sales</th>
-                    <th scope="col">Turnover</th>
+                    <th scope="col">Items Sold</th>
                     <th scope="col">Rank</th>
                     <th scope="col" class="ta-center">Status</th>
                   </tr>
                 </thead>
-                <tbody>
-                  <tr data-filter-item>
-                    <td>Daet</td>
-                    <td class="strong">&#8369;420K</td>
-                    <td>94%</td>
-                    <td class="muted">#1</td>
-                    <td class="ta-center"><span class="badge badge-green">Top</span></td>
-                  </tr>
-                  <tr data-filter-item>
-                    <td>Basud</td>
-                    <td class="strong">&#8369;310K</td>
-                    <td>81%</td>
-                    <td class="muted">#2</td>
-                    <td class="ta-center"><span class="badge badge-green">Good</span></td>
-                  </tr>
-                  <tr data-filter-item>
-                    <td>San Lorenzo Ruiz</td>
-                    <td class="strong">&#8369;280K</td>
-                    <td>75%</td>
-                    <td class="muted">#3</td>
-                    <td class="ta-center"><span class="badge badge-green">Fair</span></td>
-                  </tr>
-                  <tr data-filter-item>
-                    <td>San Roque</td>
-                    <td class="strong">&#8369;140K</td>
-                    <td>58%</td>
-                    <td class="muted">#4</td>
-                    <td class="ta-center"><span class="badge badge-orange">Watch</span></td>
-                  </tr>
-                  <tr data-filter-item>
-                    <td>Magang</td>
-                    <td class="strong">&#8369;90K</td>
-                    <td>41%</td>
-                    <td class="muted">#5</td>
-                    <td class="ta-center"><span class="badge badge-red">Action</span></td>
-                  </tr>
+                <tbody id="branchSoldTableBody" aria-live="polite" aria-busy="true">
+                  <tr><td class="muted ta-center" colspan="4">Loading sold quantities from IMS&hellip;</td></tr>
                 </tbody>
               </table>
               <p class="empty-note" hidden>No branches match your search.</p>

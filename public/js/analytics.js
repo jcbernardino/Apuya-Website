@@ -1,6 +1,6 @@
 // APUYA: DSS - Strategic Analytics & DSS page.
-// Demand, cluster and recommendation values are still sample inputs. The IMS bridge
-// mirrors inventory-entry sold counts, but this forecast is not wired to that history yet.
+// Live recommendations use the authenticated IMS mirror through data.js.
+// The forecast table/chart and clustering visuals on this page still use sample inputs.
 // Depletion dates and chart labels are anchored to the user's current local date.
 //
 // Shared shell behavior (sidebar, toasts, dialogs, search) is in portal.js.
@@ -608,77 +608,380 @@ function initClusters() {
 }
 
 /* ------------------------------------------------------------------
-   AI recommendations: owner approval flow
+   Operational recommendations from live IMS history
    ------------------------------------------------------------------ */
-const REC_STORAGE_KEY = "apuya.dss.recommendations.v1";
-
-function loadRecState() {
-  try {
-    return JSON.parse(window.sessionStorage.getItem(REC_STORAGE_KEY)) || {};
-  } catch (err) {
-    return {};
-  }
+function recommendationSlug(value) {
+  return String(value || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
 }
 
-function saveRecState(state) {
-  try {
-    window.sessionStorage.setItem(REC_STORAGE_KEY, JSON.stringify(state));
-  } catch (err) {
-    /* storage unavailable: approvals just won't survive a reload */
-  }
+function buildLiveRecommendations(forecast) {
+  const rows = forecast && Array.isArray(forecast.rows) ? forecast.rows : [];
+  return rows
+    .filter((row) =>
+      row &&
+      String(row.branch || "").trim() &&
+      String(row.product || "").trim() &&
+      recommendationSlug(row.branch) &&
+      recommendationSlug(row.product) &&
+      row.currentStock !== null && row.currentStock !== "" &&
+      Number.isFinite(Number(row.currentStock)) &&
+      Number(row.currentStock) >= 0 &&
+      row.forecastDemand7 !== null && row.forecastDemand7 !== "" &&
+      Number.isFinite(Number(row.forecastDemand7)) &&
+      Number(row.forecastDemand7) > 0 &&
+      Number(row.observedDays) >= 3 &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(row.latestDate || ""))
+    )
+    .map((row) => {
+      const stock = Math.floor(Number(row.currentStock));
+      const demand = Math.ceil(Number(row.forecastDemand7));
+      const quantity = Math.max(0, demand - stock);
+      const type = quantity > 0 ? "restock" : "hold";
+      const branch = String(row.branch).trim();
+      const product = String(row.product).trim();
+      const key = [
+        "v1",
+        recommendationSlug(branch),
+        recommendationSlug(product),
+        type,
+        row.latestDate,
+        stock,
+        demand,
+        Number(row.observedDays),
+      ].join(":");
+
+      return {
+        key,
+        type,
+        branch,
+        product,
+        stock,
+        demand,
+        quantity,
+        observedDays: Number(row.observedDays),
+        latestDate: row.latestDate,
+        severity: quantity > 0 && row.status && row.status.label === "Critical" ? "Critical" : quantity > 0 ? "Projected shortfall" : "Stock covers forecast",
+        title: (quantity > 0 ? "Restock" : "Hold current stock") + " — " + branch + " (" + product + ")",
+        description:
+          "Synced IMS stock is " + stock + " units; projected demand for the next 7 days is " + demand +
+          " units. The forecast uses " + Number(row.observedDays) + " recorded days.",
+        action: quantity > 0
+          ? "Recommended: replenish +" + quantity + " units to cover the projected 7-day demand."
+          : "Recommended: hold current stock; it covers the projected 7-day demand.",
+      };
+    })
+    .sort((a, b) => Number(b.quantity > 0) - Number(a.quantity > 0) || a.branch.localeCompare(b.branch) || a.product.localeCompare(b.product));
 }
 
-const CHECK_ICON =
-  '<svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-check"></use></svg>';
+function recommendationErrorMessage(error) {
+  if (!window.Data || window.Data.mode !== "supabase") {
+    return "Apuya DSS is not connected to Supabase. Connect the database before loading recommendations.";
+  }
+
+  const message = String(error && error.message || error || "");
+  if (/session|auth|jwt|token/i.test(message)) {
+    return "Your sign-in session may have expired. Sign in again, then retry.";
+  }
+  if (/failed to fetch|network|timeout|timed out|offline/i.test(message)) {
+    return "Could not reach Supabase. Check the connection and retry.";
+  }
+  if (/dss_recommendation_actions|set_dss_recommendation_status|schema cache|permission denied|row-level security|42501|42p01|42883/i.test(message)) {
+    return "The DSS recommendation database setup is missing or your account lacks access. Apply the recommendation migration and check Decision Recommendations permission, then retry.";
+  }
+  return "Could not load live recommendations from IMS. Check the database connection and retry.";
+}
 
 function initRecommendations() {
-  const cards = Array.from(document.querySelectorAll(".rec-card"));
+  const panel = document.getElementById("recommendationsPanel");
+  const stateMessage = document.getElementById("recommendationState");
+  const emptyMessage = document.getElementById("recommendationsEmpty");
+  const noMatchMessage = document.getElementById("recommendationsNoMatch");
+  const retryButton = document.getElementById("retryRecommendations");
   const pendingChip = document.getElementById("pendingCount");
-  const state = loadRecState();
+  if (!panel || !stateMessage || !pendingChip) return;
 
-  function render() {
-    let pending = 0;
-    cards.forEach((card) => {
-      const id = card.getAttribute("data-rec");
-      const btn = card.querySelector(".rec-btn");
-      const done = state[id] === "done";
-      card.classList.toggle("is-done", done);
-      btn.disabled = done;
-      if (done) {
-        btn.innerHTML = CHECK_ICON + "<span>" + card.getAttribute("data-done-label") + "</span>";
-      } else {
-        btn.textContent = card.getAttribute("data-label");
-        pending += 1;
-      }
-    });
-    if (pendingChip) pendingChip.textContent = pending + " Pending Approval";
+  const data = window.Data;
+  let recommendations = [];
+  let decisions = new Map();
+  let busyKeys = new Set();
+  let hasLoaded = false;
+  let focusedHash = false;
+  let refreshVersion = 0;
+  let stopSourceUpdates = () => {};
+  let stopDecisionUpdates = () => {};
+
+  function updatePendingCount() {
+    const pending = recommendations.filter((item) => !decisions.has(item.key)).length;
+    pendingChip.textContent = pending + " Pending Approval";
   }
 
-  cards.forEach((card) => {
-    card.querySelector(".rec-btn").addEventListener("click", async () => {
-      const id = card.getAttribute("data-rec");
-      const isHold = card.getAttribute("data-kind") === "hold";
-      const title = card.querySelector(".rec-title").textContent;
-      const detail = card.querySelector(".rec-action").textContent;
+  function setMessage(message, options) {
+    const settings = options || {};
+    stateMessage.replaceChildren();
+    if (message && settings.busy) {
+      const loading = document.createElement("span");
+      loading.className = "apuya-loading-message";
+      const spinner = document.createElement("span");
+      spinner.className = "apuya-loading-spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      loading.append(spinner, document.createTextNode(message));
+      stateMessage.appendChild(loading);
+    } else {
+      stateMessage.textContent = message;
+    }
+    stateMessage.hidden = !message;
+    retryButton.hidden = !settings.retry;
+    panel.setAttribute("aria-busy", String(Boolean(settings.busy)));
+    if (settings.error) stateMessage.setAttribute("role", "alert");
+    else stateMessage.setAttribute("role", "status");
+  }
 
-      const ok = await Portal.confirm({
-        title: isHold ? "Confirm hold?" : "Approve recommendation?",
-        body: isHold
-          ? "No restock will be scheduled for this cycle."
-          : "This tells the branch team to go ahead with the suggested action.",
-        detail: title + ". " + detail,
-        confirmText: isHold ? "Confirm hold" : "Approve",
-      });
-      if (!ok) return;
+  function renderCards() {
+    panel.querySelectorAll(".rec-card").forEach((card) => card.remove());
+    noMatchMessage.hidden = true;
+    emptyMessage.hidden = recommendations.length > 0 || Boolean(stateMessage.textContent);
 
-      state[id] = "done";
-      saveRecState(state);
-      render();
-      Portal.toast((isHold ? "Hold confirmed: " : "Approved: ") + title);
+    const fragment = document.createDocumentFragment();
+    recommendations.forEach((item, index) => {
+      const decision = decisions.get(item.key);
+      const saving = busyKeys.has(item.key);
+      const done = Boolean(decision);
+      const card = document.createElement("article");
+      card.className = "rec-card" + (done ? " is-done" : "");
+      card.id = "rec-" + (index + 1);
+      card.dataset.rec = item.key;
+      card.dataset.kind = item.type;
+      card.dataset.filterItem = "";
+
+      const tile = document.createElement("span");
+      tile.className = "tile " + (item.quantity > 0 ? (item.severity === "Critical" ? "red" : "orange") : "green");
+      tile.setAttribute("aria-hidden", "true");
+      tile.innerHTML = item.type === "hold"
+        ? '<svg class="icon" width="20" height="20"><use href="#icon-check"></use></svg>'
+        : '<svg class="icon" width="20" height="20"><use href="#icon-warning"></use></svg>';
+
+      const body = document.createElement("div");
+      body.className = "rec-body";
+      const title = document.createElement("h3");
+      title.className = "rec-title";
+      title.textContent = item.title;
+      const description = document.createElement("p");
+      description.className = "rec-desc";
+      description.textContent = item.description;
+      const action = document.createElement("p");
+      action.className = "rec-action";
+      action.textContent = item.action;
+      const source = document.createElement("p");
+      source.className = "rec-source muted";
+      source.textContent = "IMS entry date: " + new Date(item.latestDate + "T12:00:00").toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" });
+      body.append(title, description, action, source);
+
+      const button = document.createElement("button");
+      button.className = "btn-outline rec-btn";
+      button.type = "button";
+      button.dataset.action = "recommendation";
+      button.dataset.key = item.key;
+      button.setAttribute("aria-label", (item.type === "hold" ? "Mark as on hold for " : "Approve restock for ") + item.branch + " " + item.product);
+      button.disabled = done || saving;
+      button.setAttribute("aria-busy", String(saving));
+      if (saving) button.textContent = "Saving…";
+      else if (decision && decision.status === "approved") button.textContent = "Approved";
+      else if (decision && decision.status === "on_hold") button.textContent = "On Hold";
+      else {
+        button.textContent = item.type === "hold" ? "Mark On Hold" : "Approve";
+      }
+
+      card.append(tile, body, button);
+      fragment.appendChild(card);
     });
+
+    panel.insertBefore(fragment, noMatchMessage);
+    emptyMessage.hidden = recommendations.length > 0 || Boolean(stateMessage.textContent);
+    updatePendingCount();
+    panel.setAttribute("aria-busy", "false");
+
+    const searchInput = document.getElementById("pageSearch");
+    if (searchInput) searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!focusedHash && recommendations.length) {
+      focusRecFromHash();
+      focusedHash = true;
+    }
+  }
+
+  function renderEmpty(forecast) {
+    recommendations = [];
+    decisions = new Map();
+    panel.querySelectorAll(".rec-card").forEach((card) => card.remove());
+    noMatchMessage.hidden = true;
+    const hasHistory = forecast && Number(forecast.recordsUsed) > 0;
+    emptyMessage.textContent = hasHistory
+      ? "No restock or hold recommendation is indicated by the current IMS records. More dated inventory history may be needed."
+      : "No synced IMS inventory entries are available yet. Sync inventory data to generate recommendations.";
+    emptyMessage.hidden = false;
+    pendingChip.textContent = "0 Pending Approval";
+    panel.setAttribute("aria-busy", "false");
+  }
+
+  function showError(error) {
+    const message = recommendationErrorMessage(error);
+    pendingChip.textContent = "Unavailable";
+    if (!hasLoaded) {
+      recommendations = [];
+      decisions = new Map();
+      panel.querySelectorAll(".rec-card").forEach((card) => card.remove());
+    }
+    emptyMessage.hidden = true;
+    noMatchMessage.hidden = true;
+    setMessage(message, { error: true, retry: true, busy: false });
+    panel.querySelectorAll(".rec-btn").forEach((button) => { button.disabled = true; });
+  }
+
+  async function loadLiveRecommendations() {
+    const version = ++refreshVersion;
+    retryButton.disabled = true;
+    if (!hasLoaded) {
+      setMessage("Loading recommendations from IMS…", { busy: true });
+    } else {
+      panel.setAttribute("aria-busy", "true");
+      panel.querySelectorAll(".rec-btn").forEach((button) => { button.disabled = true; });
+    }
+
+    try {
+      if (!data || data.mode !== "supabase") {
+        throw new Error("Supabase is not configured for this page.");
+      }
+      await data.ready;
+      if (!data.user) throw new Error("Your sign-in session has expired.");
+
+      const forecast = await data.demandForecast.list();
+      if (version !== refreshVersion) return;
+      const candidates = buildLiveRecommendations(forecast);
+      if (!candidates.length) {
+        hasLoaded = true;
+        setMessage("", { busy: false });
+        renderEmpty(forecast);
+        retryButton.disabled = false;
+        return;
+      }
+
+      const storedDecisions = await data.recommendations.list(candidates.map((item) => item.key));
+      if (version !== refreshVersion) return;
+      recommendations = candidates;
+      decisions = new Map(storedDecisions.map((entry) => [entry.recommendation_key, entry]));
+      hasLoaded = true;
+      setMessage("", { busy: false });
+      emptyMessage.hidden = true;
+      retryButton.hidden = true;
+      renderCards();
+    } catch (error) {
+      if (version === refreshVersion) showError(error);
+    } finally {
+      retryButton.disabled = false;
+    }
+  }
+
+  async function refreshDecisionStates() {
+    if (!hasLoaded || !recommendations.length) return;
+    try {
+      const storedDecisions = await data.recommendations.list(recommendations.map((item) => item.key));
+      decisions = new Map(storedDecisions.map((entry) => [entry.recommendation_key, entry]));
+      setMessage("", { busy: false });
+      retryButton.hidden = true;
+      renderCards();
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  async function handleRecommendationAction(button) {
+    const item = recommendations.find((candidate) => candidate.key === button.dataset.key);
+    if (!item || busyKeys.has(item.key) || decisions.has(item.key)) return;
+
+    const nextStatus = item.type === "hold" ? "on_hold" : "approved";
+    busyKeys.add(item.key);
+    renderCards();
+    try {
+      const accepted = await Portal.confirm({
+        title: item.type === "hold" ? "Confirm hold?" : "Approve restock recommendation?",
+        body: "This records your decision in DSS only. It will not change IMS stock or create a purchase order.",
+        detail: item.title + ". " + item.action,
+        confirmText: item.type === "hold" ? "Confirm hold" : "Approve",
+      });
+      if (!accepted) return;
+
+      const result = await data.recommendations.setStatus(item, nextStatus);
+      decisions.set(item.key, result);
+      Portal.toast(item.type === "hold" ? "Hold recorded in DSS." : "Recommendation approval recorded in DSS.");
+      setMessage("", { busy: false });
+      renderCards();
+    } catch (error) {
+      showError(error);
+    } finally {
+      busyKeys.delete(item.key);
+      if (hasLoaded) renderCards();
+    }
+  }
+
+  panel.addEventListener("click", async (event) => {
+    const retry = event.target.closest("#retryRecommendations");
+    if (retry) {
+      await loadLiveRecommendations();
+      return;
+    }
+    const button = event.target.closest(".rec-btn[data-action='recommendation']");
+    if (button) await handleRecommendationAction(button);
   });
 
-  render();
+  document.addEventListener("apuya:filters-applied", () => {
+    if (!hasLoaded || !recommendations.length) return;
+    const visible = Array.from(panel.querySelectorAll(".rec-card")).some((card) => !card.hidden);
+    noMatchMessage.hidden = visible;
+  });
+
+  stopSourceUpdates = data && data.demandForecast && typeof data.demandForecast.subscribe === "function"
+    ? data.demandForecast.subscribe((forecast, error) => {
+        if (error) showError(error);
+        else loadLiveRecommendationsFromForecast(forecast);
+      })
+    : () => {};
+  stopDecisionUpdates = data && data.recommendations && typeof data.recommendations.subscribe === "function"
+    ? data.recommendations.subscribe(refreshDecisionStates)
+    : () => {};
+
+  async function loadLiveRecommendationsFromForecast(forecast) {
+    const version = ++refreshVersion;
+    try {
+      const candidates = buildLiveRecommendations(forecast);
+      if (!candidates.length) {
+        hasLoaded = true;
+        setMessage("", { busy: false });
+        renderEmpty(forecast);
+        return;
+      }
+      const storedDecisions = await data.recommendations.list(candidates.map((item) => item.key));
+      if (version !== refreshVersion) return;
+      recommendations = candidates;
+      decisions = new Map(storedDecisions.map((entry) => [entry.recommendation_key, entry]));
+      hasLoaded = true;
+      setMessage("", { busy: false });
+      emptyMessage.hidden = true;
+      retryButton.hidden = true;
+      renderCards();
+    } catch (error) {
+      if (version === refreshVersion) showError(error);
+    }
+  }
+
+  window.addEventListener("pagehide", () => {
+    stopSourceUpdates();
+    stopDecisionUpdates();
+  }, { once: true });
+  loadLiveRecommendations();
 }
 
 // Arriving from a dashboard alert (strategic-analytics.html#rec-2): scroll to it and flash it.

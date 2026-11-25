@@ -344,6 +344,10 @@
       document.querySelectorAll(
         "table tbody tr, [data-filter-item]"
       ).forEach(element => {
+        // Dashboard IMS aggregates already apply branch/date filters while building the rows.
+        // Let page search handle them without rejecting date-spanning rows that have no single date.
+        if (element.closest("[data-filter-managed]")) return;
+
         if (element.matches("tr") && element.querySelector("td[colspan]")) {
           return;
         }
