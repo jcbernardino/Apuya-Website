@@ -29,7 +29,8 @@
 
 .kpi-card:hover,
 .kpi-card:focus-within {
-  z-index: 20;
+  /* Stay above nearby cards but below the sticky topbar while scrolling. */
+  z-index: 2;
 }
 
 .kpi-card:focus-visible {
