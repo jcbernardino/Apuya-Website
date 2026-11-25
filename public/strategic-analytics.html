@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261126-sidebar-avatar-loading-v3" />
+  <link rel="stylesheet" href="css/portal.css?v=20261126-live-notifications-v1" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
@@ -313,7 +313,7 @@
 
         <section class="card" aria-labelledby="forecastTitle" data-feature="demand_forecast">
           <div class="card-head">
-            <h2 class="card-title" id="forecastTitle">Demand Forecasting &mdash; Linear Regression</h2>
+            <h2 class="card-title" id="forecastTitle">Demand Forecasting</h2>
             <span class="chip" id="confChip">Loading IMS&hellip;</span>
           </div>
           <p class="forecast-data-note" id="forecastDataNote" role="note">Forecasts use dated IMS sold quantities. At least three distinct days with recorded sold quantities are required before a projection is shown.</p>
@@ -359,7 +359,7 @@
         </section>
 
         <section class="section mt" aria-labelledby="clusterSectionTitle" data-feature="kmeans_clustering">
-          <h2 class="section-title" id="clusterSectionTitle" style="margin-bottom:12px">Delivery Clustering &mdash; K-Means Route Optimization</h2>
+          <h2 class="section-title" id="clusterSectionTitle" style="margin-bottom:12px">Delivery Clustering</h2>
 
           <div class="cluster-grid">
             <section class="card" aria-labelledby="clusterTableTitle">
@@ -374,13 +374,13 @@
                       <th scope="col">Cluster</th>
                       <th scope="col">Group</th>
                       <th scope="col">Branches</th>
-                      <th scope="col">Route Priority</th>
-                      <th scope="col">Efficiency Point</th>
+                      <th scope="col">Avg. Distance</th>
+                      <th scope="col">Centroid</th>
                     </tr>
                   </thead>
                   <tbody id="clusterTableBody">
                     <tr class="cluster-empty-row">
-                      <td class="muted ta-center" colspan="5" role="status">No verified delivery-cluster results are stored yet. Branch GPS coordinates and cluster output are required.</td>
+                      <td class="muted ta-center" colspan="5" role="status">Loading verified branch coordinates from DSS&hellip;</td>
                     </tr>
                   </tbody>
                 </table>
@@ -403,7 +403,7 @@
                 <aside class="cluster-map-sidebar" aria-label="Map details and controls">
                   <div id="clusterMapControls"></div>
                   <div id="deliveryMapLegend"></div>
-                  <p class="map-accuracy-note">Trip markers use saved status and progress with approximate town routes, not live GPS. Verified cluster results need branch coordinates and a stored cluster source.</p>
+                  <p class="map-accuracy-note">K-Means groups use verified branch coordinates stored in DSS. Delivery markers use saved trip status and approximate town routes, not live GPS.</p>
                   <div class="cluster-detail-panel is-empty" id="clusterDetails" aria-live="polite">
                     <div class="cluster-detail-summary">
                       <span class="cluster-detail-code" id="clusterDetailCode">CL</span>
@@ -415,8 +415,8 @@
                     </div>
                     <div class="cluster-detail-metrics">
                       <div class="cluster-detail-metric"><span>Branches</span><strong id="clusterDetailBranches">&mdash;</strong></div>
-                      <div class="cluster-detail-metric"><span>Route priority</span><strong id="clusterDetailPriority" class="cluster-detail-priority">&mdash;</strong></div>
-                      <div class="cluster-detail-metric"><span>Efficiency</span><strong id="clusterDetailEfficiency">&mdash;</strong></div>
+                      <div class="cluster-detail-metric"><span>Avg. distance</span><strong id="clusterDetailDistance">&mdash;</strong></div>
+                      <div class="cluster-detail-metric"><span>Centroid</span><strong id="clusterDetailCentroid">&mdash;</strong></div>
                     </div>
                   </div>
                   <p class="map-caption sr-only" id="clusterCaption">Select a cluster to highlight it on the map.</p>
@@ -511,8 +511,10 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="js/portal.js?v=20261126-strategic-sync-v2"></script>
-  <script src="js/analytics.js?v=20261126-strategic-sync-v2"></script>
+  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v1"></script>
+  <script src="js/kmeans.js?v=20261126-dss-verified-kmeans-v1"></script>
+  <script src="js/portal.js?v=20261126-live-notifications-v1"></script>
+  <script src="js/analytics.js?v=20261126-verified-kmeans-v1"></script>
   <script src="js/fleet.js"></script>
   <script src="js/deliveries.js?v=20261126-strategic-sync-v2"></script>
   <script src="js/filters.js"></script>

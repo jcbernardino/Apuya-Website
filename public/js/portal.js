@@ -1272,320 +1272,310 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 /* ==========================================================
-   APUYA: DSS - Fixed Notification Center
-   Opens without scrolling or navigating away from the page.
+   APUYA: DSS - Live notification center
+   Alerts use the same IMS-backed model as the Dashboard; read state is per-user in DSS.
    ========================================================== */
 
 (() => {
   function initializeNotifications() {
     const bell = document.getElementById("bellBtn");
-
-    if (!bell) return;
-
-    // Prevent initialization twice on the same page.
-    if (bell.dataset.notificationInitialized === "true") return;
+    if (!bell || bell.dataset.notificationInitialized === "true") return;
     bell.dataset.notificationInitialized = "true";
 
-    const STORAGE_KEY = "apuya.notifications.v2";
-
-    const defaultNotifications = [
-      {
-        id: "stock-daet",
-        title: "Low Stock — 11kg cylinders",
-        message: "Daet branch stock is below the safety threshold.",
-        level: "critical",
-        time: "Just now",
-        href: "inventory-tanks.html"
-      },
-      {
-        id: "stock-basud",
-        title: "Low Stock — 11kg cylinders",
-        message: "Basud branch stock needs replenishment.",
-        level: "warning",
-        time: "5 minutes ago",
-        href: "inventory-tanks.html"
-      },
-      {
-        id: "stock-san-lorenzo",
-        title: "Low Stock — San Lorenzo Ruiz",
-        message: "Review the available cylinder inventory.",
-        level: "warning",
-        time: "18 minutes ago",
-        href: "inventory-tanks.html"
-      },
-      {
-        id: "demand-pambuhan",
-        title: "Projected Demand Spike",
-        message: "Review the demand forecast for Pambuhan.",
-        level: "info",
-        time: "Yesterday",
-        href: "strategic-analytics.html"
-      }
-    ];
-
-    function loadNotifications() {
-      try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-
-        if (saved !== null) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) return parsed;
-        }
-      } catch (error) {
-        console.error("Could not load notifications:", error);
-      }
-
-      return defaultNotifications.map(item => ({
-        ...item,
-        read: false
-      }));
-    }
-
-    let notifications = loadNotifications();
-
-    // Build the panel directly under body, not inside the header.
-    let panel = document.getElementById("notificationPanel");
-
-    if (panel) panel.remove();
-
-    panel = document.createElement("section");
+    const panel = document.createElement("section");
     panel.id = "notificationPanel";
     panel.className = "notification-panel";
     panel.hidden = true;
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Notifications");
-
     panel.innerHTML = `
       <div class="notification-header">
-        <strong>
-          NOTIFICATIONS
-          <span id="notificationCount" class="notification-count"></span>
-        </strong>
-        <button type="button" id="notificationClear"
-                class="notification-clear">
-          Clear All
-        </button>
+        <strong>NOTIFICATIONS <span id="notificationCount" class="notification-count" hidden></span></strong>
+        <button type="button" id="notificationClear" class="notification-clear" disabled>Mark all read</button>
       </div>
-
+      <p id="notificationStatus" class="notification-status" role="status" aria-live="polite">Loading live alerts…</p>
       <div id="notificationList" class="notification-list"></div>
-
       <div id="notificationEmpty" class="notification-empty" hidden>
-        <strong>You're all caught up!</strong>
-        <span>No notifications to display.</span>
-        <button type="button" id="notificationRestore">
-          Restore Notifications
-        </button>
+        <strong id="notificationEmptyTitle">You're all caught up!</strong>
+        <span id="notificationEmptyMessage">No active alerts based on the synced IMS records.</span>
+        <button type="button" id="notificationRetry">Refresh alerts</button>
       </div>
     `;
-
     document.body.appendChild(panel);
 
     const countEl = panel.querySelector("#notificationCount");
     const listEl = panel.querySelector("#notificationList");
     const emptyEl = panel.querySelector("#notificationEmpty");
+    const emptyTitleEl = panel.querySelector("#notificationEmptyTitle");
+    const emptyMessageEl = panel.querySelector("#notificationEmptyMessage");
+    const statusEl = panel.querySelector("#notificationStatus");
     const clearBtn = panel.querySelector("#notificationClear");
-    const restoreBtn = panel.querySelector("#notificationRestore");
-
-    function saveNotifications() {
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify(notifications)
-        );
-      } catch (error) {
-        console.error("Could not save notifications:", error);
-      }
-    }
+    const retryBtn = panel.querySelector("#notificationRetry");
+    let notifications = [];
+    let refreshPromise = null;
+    let refreshPending = false;
+    let refreshTimer = 0;
+    let pollTimer = 0;
+    let channel = null;
+    let busy = false;
+    let hasLoaded = false;
+    let lastError = "";
 
     function positionPanel() {
       const rect = bell.getBoundingClientRect();
-      const panelWidth = Math.min(350, window.innerWidth - 24);
-
-      panel.style.width = `${panelWidth}px`;
-
-      // Fixed viewport coordinates: do not use page scroll offsets.
-      let left = rect.right - panelWidth;
-
-      left = Math.max(
-        12,
-        Math.min(left, window.innerWidth - panelWidth - 12)
-      );
-
+      const width = Math.min(350, window.innerWidth - 24);
+      panel.style.width = `${width}px`;
+      const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
+      const height = Math.min(panel.scrollHeight || 420, window.innerHeight - 24);
       let top = rect.bottom + 8;
-
-      // Keep the panel inside the visible viewport.
-      const panelHeight = Math.min(
-        panel.scrollHeight || 420,
-        window.innerHeight - 24
-      );
-
-      if (top + panelHeight > window.innerHeight - 12) {
-        top = rect.top - panelHeight - 8;
-      }
-
-      top = Math.max(
-        12,
-        Math.min(top, window.innerHeight - panelHeight - 12)
-      );
-
+      if (top + height > window.innerHeight - 12) top = rect.top - height - 8;
       panel.style.left = `${left}px`;
-      panel.style.top = `${top}px`;
+      panel.style.top = `${Math.max(12, Math.min(top, window.innerHeight - height - 12))}px`;
+    }
+
+    function setStatus(message, error) {
+      statusEl.textContent = message || "";
+      statusEl.hidden = !message;
+      statusEl.classList.toggle("is-error", Boolean(error));
+      statusEl.setAttribute("role", error ? "alert" : "status");
+      lastError = error ? message : "";
     }
 
     function renderNotifications() {
-      const unread = notifications.filter(item => !item.read).length;
-
-      countEl.textContent = unread > 0 ? String(unread) : "";
+      const unread = notifications.filter((item) => !item.read).length;
+      countEl.textContent = unread ? String(unread) : "";
       countEl.hidden = unread === 0;
-
       bell.classList.toggle("has-notifications", unread > 0);
-      bell.setAttribute(
-        "aria-label",
-        unread > 0
-          ? `View notifications, ${unread} unread`
-          : "View notifications"
-      );
-
+      bell.setAttribute("aria-label", lastError
+        ? "Notifications unavailable. " + lastError
+        : unread ? `View notifications, ${unread} unread` : "View notifications");
       listEl.replaceChildren();
       listEl.hidden = notifications.length === 0;
-      emptyEl.hidden = notifications.length !== 0;
-      clearBtn.disabled = notifications.length === 0;
+      emptyEl.hidden = notifications.length !== 0 || busy || !hasLoaded;
+      if (lastError) {
+        emptyTitleEl.textContent = "Alerts couldn't load";
+        emptyMessageEl.textContent = "Refresh to retry loading live DSS alerts.";
+      } else if (statusEl.textContent) {
+        emptyTitleEl.textContent = "Some alert checks need more data";
+        emptyMessageEl.textContent = statusEl.textContent;
+      } else {
+        emptyTitleEl.textContent = "You're all caught up!";
+        emptyMessageEl.textContent = "No active alerts based on the synced IMS records.";
+      }
+      clearBtn.disabled = busy || unread === 0;
+      retryBtn.disabled = busy;
 
-      notifications.forEach(item => {
+      notifications.forEach((item) => {
         const link = document.createElement("a");
-
-        link.className =
-          `notification-item notification-${item.level || "info"}` +
-          (item.read ? " is-read" : " is-unread");
-
-        // Relative links open the requested feature, not Dashboard.
-        link.href = item.href || "dashboard.html";
-
+        link.className = `notification-item notification-${item.level}` + (item.read ? " is-read" : " is-unread");
+        link.href = item.href;
         const dot = document.createElement("span");
         dot.className = "notification-dot";
         dot.setAttribute("aria-hidden", "true");
-
         const copy = document.createElement("span");
         copy.className = "notification-copy";
-
         const title = document.createElement("strong");
         title.className = "notification-title";
-        title.textContent = item.title || "Notification";
-
+        title.textContent = item.title;
         const message = document.createElement("span");
         message.className = "notification-message";
-        message.textContent = item.message || "";
-
+        message.textContent = item.message;
         const time = document.createElement("span");
         time.className = "notification-time";
-        time.textContent = item.time || "Recently";
-
+        time.textContent = item.time;
         copy.append(title, message, time);
         link.append(dot, copy);
-
-        link.addEventListener("click", () => {
-          notifications = notifications.map(entry =>
-            entry.id === item.id
-              ? { ...entry, read: true }
-              : entry
-          );
-
-          saveNotifications();
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          void openAlert(item, link.href);
         });
-
         listEl.appendChild(link);
       });
-
       if (!panel.hidden) positionPanel();
     }
 
-    function openPanel() {
-      panel.hidden = false;
-      bell.setAttribute("aria-expanded", "true");
-
+    async function loadNotifications() {
+      if (refreshPromise) {
+        refreshPending = true;
+        return refreshPromise;
+      }
+      busy = true;
+      setStatus("Loading live alerts…", false);
       renderNotifications();
-      positionPanel();
+      refreshPromise = (async () => {
+        const data = window.Data;
+        if (!data || data.mode !== "supabase" || !data.client) {
+          notifications = [];
+          setStatus("Live notifications are unavailable in offline demo mode. No sample alerts are shown.", true);
+          return;
+        }
+        const result = await window.ApuyaDashboardAlerts.list();
+        const keys = result.alerts.map((alert) => alert.key);
+        const reads = await data.notificationReads.list(keys);
+        const readKeys = new Set(reads.map((row) => row.notification_key));
+        notifications = result.alerts.map((alert) => ({
+          id: alert.key,
+          title: alert.title,
+          message: alert.description,
+          time: alert.detectedAt,
+          level: alert.severity === "Critical" ? "critical" : alert.severity === "Low" ? "warning" : "info",
+          read: readKeys.has(alert.key),
+          href: new URL("dashboard.html#alerts", window.location.href).href,
+        }));
+        const note = result.notices[0] || "";
+        setStatus(note, false);
+      })().catch((error) => {
+        notifications = [];
+        const message = String(error && error.message || "");
+        const friendly = /session|jwt|auth/i.test(message)
+          ? "Your DSS session expired. Sign in again, then refresh notifications."
+          : /42501|row-level security|permission denied|schema cache|dss_notification_reads|does not exist/i.test(message)
+            ? "Notification read-state setup is unavailable. Ask the administrator to apply the DSS notification migration and check your access."
+            : /failed to fetch|network|offline/i.test(message)
+              ? "Couldn't reach the DSS database. Check your connection and retry."
+              : "Live alerts could not load. Check the DSS connection and retry.";
+        setStatus(friendly, true);
+      }).finally(() => {
+        refreshPromise = null;
+        busy = false;
+        hasLoaded = true;
+        renderNotifications();
+        if (refreshPending) {
+          refreshPending = false;
+          scheduleRefresh();
+        }
+      });
+      return refreshPromise;
     }
 
-    function closePanel() {
-      panel.hidden = true;
-      bell.setAttribute("aria-expanded", "false");
+    async function openAlert(item, href) {
+      try {
+        await window.Data.notificationReads.markRead([item.id]);
+        item.read = true;
+        renderNotifications();
+        window.location.assign(href);
+      } catch (error) {
+        setStatus("Couldn't save this alert's read status. Check your connection and retry.", true);
+        renderNotifications();
+      }
     }
 
-    // The bell must not navigate or trigger a link's default action.
-    bell.addEventListener("click", event => {
+    function scheduleRefresh() {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => { void loadNotifications(); }, 250);
+    }
+
+    function startPolling() {
+      if (!pollTimer) pollTimer = window.setInterval(() => { if (!document.hidden) void loadNotifications(); }, 30000);
+    }
+
+    function connectRealtime() {
+      const data = window.Data;
+      if (!data?.client?.channel || !data.user || channel) {
+        startPolling();
+        return;
+      }
+      try {
+        channel = data.client.channel("live-dashboard-notifications-" + data.user.id)
+          .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records", filter: "source_table=eq.inventory_entries" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records", filter: "source_table=eq.tank_transactions" }, scheduleRefresh)
+          .on("postgres_changes", { event: "*", schema: "public", table: "dss_notification_reads", filter: "user_id=eq." + data.user.id }, scheduleRefresh)
+          .subscribe((state) => {
+            if (state === "SUBSCRIBED") {
+              window.clearInterval(pollTimer);
+              pollTimer = 0;
+            } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(state)) startPolling();
+          });
+      } catch (_) {
+        startPolling();
+      }
+    }
+
+    bell.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-
       if (panel.hidden) {
-        openPanel();
+        panel.hidden = false;
+        bell.setAttribute("aria-expanded", "true");
+        positionPanel();
+        void loadNotifications();
       } else {
-        closePanel();
+        panel.hidden = true;
+        bell.setAttribute("aria-expanded", "false");
       }
     }, true);
-
-    // Clicking inside the panel must not close it accidentally.
-    panel.addEventListener("click", event => {
-      event.stopPropagation();
-    });
-
-    document.addEventListener("click", event => {
-      if (
-        !panel.hidden &&
-        !panel.contains(event.target) &&
-        !bell.contains(event.target)
-      ) {
-        closePanel();
+    panel.addEventListener("click", (event) => event.stopPropagation());
+    document.addEventListener("click", (event) => {
+      if (!panel.hidden && !panel.contains(event.target) && !bell.contains(event.target)) {
+        panel.hidden = true;
+        bell.setAttribute("aria-expanded", "false");
       }
     });
-
-    document.addEventListener("keydown", event => {
+    document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !panel.hidden) {
-        closePanel();
+        panel.hidden = true;
+        bell.setAttribute("aria-expanded", "false");
         bell.focus({ preventScroll: true });
       }
     });
-
-    // Close the overlay during scrolling/resizing to avoid
-    // a panel floating away from its bell.
     window.addEventListener("scroll", () => {
-      if (!panel.hidden) closePanel();
+      if (!panel.hidden) {
+        panel.hidden = true;
+        bell.setAttribute("aria-expanded", "false");
+      }
     }, { passive: true });
-
     window.addEventListener("resize", () => {
-      if (!panel.hidden) closePanel();
+      if (!panel.hidden) positionPanel();
     });
-
-    clearBtn.addEventListener("click", () => {
-      notifications = [];
-      saveNotifications();
-      renderNotifications();
+    clearBtn.addEventListener("click", async () => {
+      const unread = notifications.filter((item) => !item.read);
+      if (!unread.length || busy) return;
+      busy = true;
+      clearBtn.disabled = true;
+      setStatus("Saving read status…", false);
+      try {
+        await window.Data.notificationReads.markRead(unread.map((item) => item.id));
+        notifications.forEach((item) => { item.read = true; });
+        setStatus("All current alerts marked as read.", false);
+      } catch (_) {
+        setStatus("Couldn't save read status. Check your connection and retry.", true);
+      } finally {
+        busy = false;
+        renderNotifications();
+      }
     });
-
-    restoreBtn.addEventListener("click", () => {
-      notifications = defaultNotifications.map(item => ({
-        ...item,
-        read: false
-      }));
-
-      saveNotifications();
-      renderNotifications();
-    });
-
+    retryBtn.addEventListener("click", () => { void loadNotifications(); });
     bell.setAttribute("aria-controls", panel.id);
     bell.setAttribute("aria-expanded", "false");
-
+    setStatus("Loading live alerts…", false);
     renderNotifications();
+
+    const data = window.Data;
+    Promise.resolve(data?.ready).then(() => {
+      if (!window.Access || window.Access.can("kpi_dashboard")) {
+        connectRealtime();
+        return loadNotifications();
+      }
+      hasLoaded = true;
+      setStatus("Your account does not have Dashboard alert access.", true);
+      renderNotifications();
+      return null;
+    }).catch(() => {
+      hasLoaded = true;
+      setStatus("Couldn't verify your DSS session. Sign in again, then retry.", true);
+      renderNotifications();
+    });
+    window.addEventListener("apuya:ims-refresh", scheduleRefresh);
+    window.addEventListener("pagehide", () => {
+      window.clearTimeout(refreshTimer);
+      window.clearInterval(pollTimer);
+      if (channel && window.Data?.client?.removeChannel) void window.Data.client.removeChannel(channel);
+    }, { once: true });
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      initializeNotifications,
-      { once: true }
-    );
+    document.addEventListener("DOMContentLoaded", initializeNotifications, { once: true });
   } else {
     initializeNotifications();
   }
 })();
-

@@ -970,6 +970,73 @@ window.Data = (function () {
     },
   };
 
+  const notificationReads = {
+    async list(keys) {
+      if (mode !== "supabase" || !currentUser) throw new Error("Sign in to load saved notification status.");
+      const values = Array.from(new Set((keys || []).filter((key) => typeof key === "string" && key.length > 0 && key.length <= 512)));
+      if (!values.length) return [];
+      const rows = [];
+      for (let offset = 0; offset < values.length; offset += 500) {
+        const { data, error } = await needClient()
+          .from("dss_notification_reads")
+          .select("notification_key,read_at")
+          .in("notification_key", values.slice(offset, offset + 500));
+        if (error) throw error;
+        if (Array.isArray(data)) rows.push(...data);
+      }
+      return rows;
+    },
+
+    async markRead(keys) {
+      if (mode !== "supabase" || !currentUser) throw new Error("Your DSS session expired. Sign in again, then retry.");
+      const values = Array.from(new Set((keys || []).filter((key) => typeof key === "string" && key.length > 0 && key.length <= 512)));
+      if (!values.length) return;
+      for (let offset = 0; offset < values.length; offset += 500) {
+        const rows = values.slice(offset, offset + 500).map((notification_key) => ({ notification_key }));
+        const { error } = await needClient()
+          .from("dss_notification_reads")
+          .upsert(rows, { onConflict: "user_id,notification_key", ignoreDuplicates: true });
+        if (error) throw error;
+      }
+    },
+  };
+
+  const branchLocations = {
+    async list() {
+      await ready;
+      if (mode !== "supabase" || !sb || !currentUser) {
+        throw new Error("Sign in to load verified branch locations from the Apuya DSS database.");
+      }
+      const { data, error } = await needClient()
+        .from("dss_branch_locations")
+        .select("branch_name,latitude,longitude,verified_address,verification_source,verified_at,updated_at")
+        .order("branch_name", { ascending: true });
+      if (error) throw error;
+      return (Array.isArray(data) ? data : []).filter((row) => {
+        const lat = Number(row.latitude);
+        const lng = Number(row.longitude);
+        return row.verified_at && row.verified_address && row.verification_source &&
+          Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+      }).map((row) => ({
+        branch: String(row.branch_name).trim(),
+        lat: Number(row.latitude),
+        lng: Number(row.longitude),
+        address: row.verified_address,
+        source: row.verification_source,
+        verifiedAt: row.verified_at,
+        updatedAt: row.updated_at,
+      }));
+    },
+
+    subscribe(onChange, onStatus) {
+      if (mode !== "supabase" || !sb || !currentUser || typeof onChange !== "function") return () => {};
+      const channel = needClient().channel("dss-branch-locations-" + currentUser.id)
+        .on("postgres_changes", { event: "*", schema: "public", table: "dss_branch_locations" }, onChange)
+        .subscribe((status) => { if (typeof onStatus === "function") onStatus(status); });
+      return () => { void needClient().removeChannel(channel); };
+    },
+  };
+
   function lsSubscribe(key, cb) {
     const handler = (e) => {
       if (e.key === key) cb();
@@ -2076,21 +2143,25 @@ async verifyCurrentPassword(password) {
     }
   }
 
-  async function loadLiveInventoryEntries() {
+  async function loadLiveInventoryEntries(options) {
     if (mode !== "supabase" || !sb) {
       throw new Error("Live IMS inventory is unavailable because the Apuya DSS Supabase connection is not configured.");
     }
 
+    const opts = options || {};
     const pageSize = 1000;
     const records = [];
     for (let from = 0; ; from += pageSize) {
-      const { data, error } = await sb
+      let query = sb
         .from("ims_live_records")
         .select("source_record_id,branch,source_event_at,record_data")
         .eq("source_table", "inventory_entries")
         .eq("is_deleted", false)
         .order("source_record_id", { ascending: true })
         .range(from, from + pageSize - 1);
+      if (opts.startDate) query = query.gte("record_data->>entry_date", opts.startDate);
+      if (opts.endDate) query = query.lte("record_data->>entry_date", opts.endDate);
+      const { data, error } = await query;
 
       if (error) throw error;
       const page = Array.isArray(data) ? data : [];
@@ -2112,6 +2183,42 @@ async verifyCurrentPassword(password) {
           full_out: source.full_out,
           empties: source.empties,
           defective: source.defective,
+        };
+      }));
+      if (page.length < pageSize) return records;
+    }
+  }
+
+  async function loadLiveTankTransactions(options) {
+    if (mode !== "supabase" || !sb) {
+      throw new Error("Live IMS tank movements are unavailable because the Apuya DSS Supabase connection is not configured.");
+    }
+
+    const opts = options || {};
+    const pageSize = 1000;
+    const records = [];
+    for (let from = 0; ; from += pageSize) {
+      let query = sb
+        .from("ims_live_records")
+        .select("source_record_id,branch,source_event_at,record_data")
+        .eq("source_table", "tank_transactions")
+        .eq("is_deleted", false)
+        .order("source_record_id", { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (opts.startDate) query = query.gte("record_data->>entry_date", opts.startDate);
+      if (opts.endDate) query = query.lte("record_data->>entry_date", opts.endDate);
+      const { data, error } = await query;
+      if (error) throw error;
+      const page = Array.isArray(data) ? data : [];
+      records.push(...page.map((row) => {
+        const source = row.record_data && typeof row.record_data === "object" ? row.record_data : {};
+        return {
+          source_record_id: row.source_record_id,
+          branch: row.branch,
+          source_event_at: row.source_event_at,
+          entry_date: source.entry_date,
+          empties_released: source.empties_released,
+          empties_returned: source.empties_returned,
         };
       }));
       if (page.length < pageSize) return records;
@@ -2310,6 +2417,7 @@ async verifyCurrentPassword(password) {
     client: sb,
     ims: {
       loadInventoryEntries: loadLiveInventoryEntries,
+      loadTankTransactions: loadLiveTankTransactions,
       forecastDemand: forecastLiveDemand,
     },
     inventory: make("inventory"),
@@ -2320,6 +2428,8 @@ async verifyCurrentPassword(password) {
     users: users,
     demandForecast: demandForecast,
     recommendations: recommendationActions,
+    notificationReads: notificationReads,
+    branchLocations: branchLocations,
     ROLES: ROLES,
     FEATURES: FEATURES,
     log: activity.log,

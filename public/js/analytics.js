@@ -1,6 +1,6 @@
 // APUYA: DSS - Strategic Analytics & DSS page.
 // Demand forecasts and recommendations use the authenticated Apuya DSS IMS mirror through data.js.
-// The clustering map remains a schematic; it is not a source of inventory or sold-quantity data.
+// K-Means uses verified branch coordinates stored in the authenticated DSS database.
 //
 // Shared shell behavior (sidebar, toasts, dialogs, search) is in portal.js.
 
@@ -588,265 +588,320 @@ function initLiveDemandForecast() {
 // Keep the map centered on Daet until saved trip routes provide bounds.
 const OSM_HOME = { lat: 14.1122, lng: 122.9553, zoom: 10 };
 
-const PRIORITY_COLORS = {
-  red: { fill: "#fee4e5", stroke: "#e30404", dot: "#c4161c" },
-  orange: { fill: "#fef5e4", stroke: "#e28003", dot: "#a35f00" },
-  green: { fill: "#dfffe8", stroke: "#05d77f", dot: "#0b7a48" },
-};
-
-function readClusters() {
-  return Array.from(document.querySelectorAll("#clusterTable tbody tr[data-cluster]")).map((row) => {
-    const cells = row.querySelectorAll("td");
-    const badge = cells[3].querySelector(".badge");
-    const tone = (badge.className.match(/badge-(red|orange|green)/) || [])[1] || "green";
-    return {
-      id: row.getAttribute("data-cluster"),
-      group: cells[1].textContent.trim(),
-      branches: Number(cells[2].textContent.trim()),
-      priority: badge.textContent.trim(),
-      tone: tone,
-      efficiency: cells[4].textContent.trim(),
-      row: row,
-    };
-  });
-}
-
 function initClusters() {
   const host = document.getElementById("clusterMap");
   const controlsHost = document.getElementById("clusterMapControls");
   const caption = document.getElementById("clusterCaption");
+  const tableBody = document.getElementById("clusterTableBody");
   const details = {
     panel: document.getElementById("clusterDetails"),
     code: document.getElementById("clusterDetailCode"),
     name: document.getElementById("clusterDetailName"),
     message: document.getElementById("clusterDetailMessage"),
     branches: document.getElementById("clusterDetailBranches"),
-    priority: document.getElementById("clusterDetailPriority"),
-    efficiency: document.getElementById("clusterDetailEfficiency"),
+    distance: document.getElementById("clusterDetailDistance"),
+    centroid: document.getElementById("clusterDetailCentroid"),
   };
-  const buttons = Array.from(document.querySelectorAll(".cl-btn"));
-  const clusters = readClusters();
-  if (!host) return;
-  const clusterButtons = document.querySelector(".cl-btns");
-  if (clusterButtons) clusterButtons.hidden = clusters.length === 0;
-  if (clusters.length === 0 && details.panel) {
-    details.panel.classList.add("is-empty");
-    details.code.textContent = "CL";
-    details.name.textContent = "No cluster data";
-    details.message.textContent = "Verified branch coordinates and cluster results are not stored in the database yet.";
-    details.branches.textContent = "—";
-    details.priority.textContent = "—";
-    details.efficiency.textContent = "—";
-    if (caption) caption.textContent = "No verified delivery-cluster results are stored yet.";
-  }
+  if (!host || !tableBody) return;
 
-  const mapCard = document.getElementById("clusterMapCard");
+  const clusterMapCard = document.getElementById("clusterMapCard");
   const fullscreenButton = document.getElementById("clusterMapFullscreen");
-  if (mapCard && fullscreenButton) {
-    const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
-    const exitIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
-    const syncFullscreenButton = () => {
-      const isFullscreen = document.fullscreenElement === mapCard;
-      fullscreenButton.innerHTML = (isFullscreen ? exitIcon : expandIcon) +
-        "<span>" + (isFullscreen ? "Exit full screen" : "Full screen") + "</span>";
-      fullscreenButton.setAttribute("aria-label", isFullscreen ? "Exit full screen" : "Open map in full screen");
-      fullscreenButton.title = isFullscreen ? "Exit full screen" : "Open map in full screen";
-      window.setTimeout(() => {
-        if (bubbles.__map) bubbles.__map.invalidateSize({ pan: false });
-      }, 100);
-    };
+  const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+  const exitIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+  let map = null;
+  let clusterLayer = null;
+  let clusters = [];
+  let locations = [];
+  let selected = null;
+  let refreshPromise = null;
+  let refreshPending = false;
+  let refreshTimer = 0;
+  let pollTimer = 0;
+  let unsubscribe = () => {};
+  let loadVersion = 0;
 
-    fullscreenButton.addEventListener("click", async () => {
-      try {
-        if (document.fullscreenElement === mapCard) {
-          await document.exitFullscreen();
-        } else if (mapCard.requestFullscreen) {
-          await mapCard.requestFullscreen();
-        }
-      } catch (error) {
-        console.error("Could not toggle map full screen:", error);
-      }
-    });
-    document.addEventListener("fullscreenchange", syncFullscreenButton);
+  function showDetailsEmpty(title, message) {
+    details.panel?.classList.add("is-empty");
+    if (details.code) details.code.textContent = "CL";
+    if (details.name) details.name.textContent = title;
+    if (details.message) details.message.textContent = message;
+    if (details.branches) details.branches.textContent = "—";
+    if (details.distance) details.distance.textContent = "—";
+    if (details.centroid) details.centroid.textContent = "—";
+    if (caption) caption.textContent = message;
   }
 
-  let selected = null;
-  const bubbles = {};
-  const points = [];
-  const clusterViewOptions = { padding: [40, 40], maxZoom: 11 };
+  function setTableMessage(message, retryable, state) {
+    const row = document.createElement("tr");
+    row.className = "cluster-empty-row";
+    const cell = document.createElement("td");
+    cell.className = "muted ta-center";
+    cell.colSpan = 5;
+    cell.setAttribute("role", "status");
+    cell.textContent = message;
+    if (retryable) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "btn-outline";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", () => { void loadLocations(); });
+      cell.append(" ", retry);
+    }
+    row.appendChild(cell);
+    tableBody.replaceChildren(row);
+    tableBody.setAttribute("aria-busy", String(state === "loading"));
+    showDetailsEmpty(state === "error" ? "Cluster data unavailable" : "No cluster data", message);
+  }
 
-  if (window.L) {
-    /* ---------- Real map: OpenStreetMap tiles via Leaflet ---------- */
+  function displayClusters() {
+    clusters = window.ApuyaKMeans.cluster(locations, { maxClusters: 5 });
+    selected = null;
+    const groupColors = ["#007f79", "#138f89", "#287f91", "#4b9b9b", "#236d74"];
+    clusterLayer?.clearLayers();
+    const rows = document.createDocumentFragment();
+    const allPoints = [];
+
+    clusters.forEach((cluster, index) => {
+      const color = groupColors[index % groupColors.length];
+      cluster.color = color;
+      cluster.members.forEach((point) => {
+        const coordinate = [point.lat, point.lng];
+        allPoints.push(coordinate);
+        if (!window.L || !clusterLayer) return;
+        const marker = window.L.circleMarker(coordinate, { radius: 8, color, weight: 2, fillColor: color, fillOpacity: 0.72 }).addTo(clusterLayer);
+        marker.bindTooltip(point.branch + " · " + cluster.id, { direction: "top", offset: [0, -7] });
+        marker.on("click", () => selectCluster(cluster.id));
+      });
+      const row = document.createElement("tr");
+      row.dataset.cluster = cluster.id;
+      row.dataset.filterItem = "";
+      row.dataset.branch = cluster.members.map((point) => normalizedBranchName(point.branch)).join(" ");
+      row.tabIndex = 0;
+      row.setAttribute("aria-label", cluster.id + ", " + cluster.branches + " branches, average distance " + cluster.avgDistanceKm.toFixed(2) + " kilometers");
+      [cluster.id, cluster.group, String(cluster.branches), cluster.avgDistanceKm.toFixed(2) + " km", cluster.centroid.lat.toFixed(5) + ", " + cluster.centroid.lng.toFixed(5)].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      row.addEventListener("click", () => selectCluster(cluster.id));
+      row.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectCluster(cluster.id); }
+      });
+      rows.appendChild(row);
+    });
+
+    if (!clusters.length) {
+      setTableMessage("No verified branch coordinates are stored in DSS yet. Add each branch's verified GPS coordinates, address, and source to enable K-Means.", false, "empty");
+      if (map && locations.length) map.setView([locations[0].lat, locations[0].lng], OSM_HOME.zoom);
+      return;
+    }
+    tableBody.replaceChildren(rows);
+    tableBody.setAttribute("aria-busy", "false");
+    details.panel?.classList.remove("is-empty");
+    if (details.name) details.name.textContent = "Choose a cluster";
+    if (details.message) details.message.textContent = "Select a table row, map point, or cluster button to inspect the computed group.";
+    if (details.branches) details.branches.textContent = "—";
+    if (details.distance) details.distance.textContent = "—";
+    if (details.centroid) details.centroid.textContent = "—";
+    if (caption) caption.textContent = "K-Means groups are computed from " + locations.length + " verified DSS branch coordinates.";
+    renderClusterControls();
+    if (map && allPoints.length) map.fitBounds(allPoints, { padding: [40, 40], maxZoom: 11 });
+    const search = document.getElementById("pageSearch");
+    if (search) search.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function renderClusterControls() {
+    if (!controlsHost) return;
+    controlsHost.replaceChildren();
+    const bar = document.createElement("div");
+    bar.className = "map-actions";
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "map-action";
+    all.textContent = "Show all clusters";
+    all.addEventListener("click", () => {
+      const points = locations.map((point) => [point.lat, point.lng]);
+      if (map && points.length) map.flyToBounds(points, { padding: [40, 40], maxZoom: 11 });
+    });
+    const vehicles = document.createElement("button");
+    vehicles.type = "button";
+    vehicles.className = "map-action";
+    vehicles.textContent = "Show vehicles";
+    vehicles.disabled = true;
+    vehicles.title = "Vehicle display is managed by the delivery tracking controls.";
+    const home = document.createElement("button");
+    home.type = "button";
+    home.className = "map-action";
+    home.textContent = "Reset view";
+    home.addEventListener("click", () => map?.flyTo([OSM_HOME.lat, OSM_HOME.lng], OSM_HOME.zoom));
+    bar.append(all, vehicles, home);
+    controlsHost.appendChild(bar);
+
+    const legend = document.createElement("div");
+    legend.className = "cluster-priority-legend";
+    legend.setAttribute("aria-label", "K-Means geographic groups");
+    const heading = document.createElement("strong");
+    heading.className = "map-legend-title";
+    heading.textContent = "K-Means groups";
+    legend.appendChild(heading);
+    clusters.forEach((cluster) => {
+      const item = document.createElement("span");
+      item.className = "cluster-priority-item";
+      const dot = document.createElement("i");
+      dot.className = "cluster-priority-dot";
+      dot.style.backgroundColor = cluster.color;
+      item.append(dot, document.createTextNode(cluster.id));
+      legend.appendChild(item);
+    });
+    controlsHost.appendChild(legend);
+    const buttonGroup = document.querySelector(".cl-btns");
+    if (buttonGroup) {
+      buttonGroup.replaceChildren();
+      buttonGroup.hidden = clusters.length === 0;
+      clusters.forEach((cluster) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cl-btn";
+        button.dataset.cluster = cluster.id;
+        button.textContent = cluster.id;
+        button.addEventListener("click", () => selectCluster(cluster.id));
+        buttonGroup.appendChild(button);
+      });
+    }
+  }
+
+  function selectCluster(id) {
+    selected = selected === id ? null : id;
+    const selectedCluster = clusters.find((cluster) => cluster.id === selected);
+    document.querySelectorAll("#clusterTable tbody tr[data-cluster]").forEach((row) => row.classList.toggle("is-selected", row.dataset.cluster === selected));
+    document.querySelectorAll(".cl-btn").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.cluster === selected)));
+    if (selectedCluster && map) map.flyTo([selectedCluster.centroid.lat, selectedCluster.centroid.lng], 11);
+    else if (map && locations.length) map.fitBounds(locations.map((point) => [point.lat, point.lng]), { padding: [40, 40], maxZoom: 11 });
+    if (!selectedCluster) {
+      details.panel?.classList.add("is-empty");
+      if (details.code) details.code.textContent = "CL";
+      if (details.name) details.name.textContent = "Choose a cluster";
+      if (details.message) details.message.textContent = "Select a table row, map point, or cluster button to see its verified branch locations.";
+      if (details.branches) details.branches.textContent = "—";
+      if (details.distance) details.distance.textContent = "—";
+      if (details.centroid) details.centroid.textContent = "—";
+      if (caption) caption.textContent = "Select a cluster to highlight it on the map.";
+      return;
+    }
+    details.panel?.classList.remove("is-empty");
+    if (details.code) details.code.textContent = selectedCluster.id;
+    if (details.name) details.name.textContent = selectedCluster.group;
+    if (details.message) details.message.textContent = selectedCluster.members.map((point) => point.branch).join(", ");
+    if (details.branches) details.branches.textContent = String(selectedCluster.branches);
+    if (details.distance) details.distance.textContent = selectedCluster.avgDistanceKm.toFixed(2) + " km";
+    if (details.centroid) details.centroid.textContent = selectedCluster.centroid.lat.toFixed(5) + ", " + selectedCluster.centroid.lng.toFixed(5);
+    if (caption) caption.textContent = selectedCluster.id + " has " + selectedCluster.branches + " branches with an average distance of " + selectedCluster.avgDistanceKm.toFixed(2) + " km from its K-Means centroid.";
+  }
+
+  function loadMap() {
+    if (!window.L || map) return;
     const mapEl = document.createElement("div");
     mapEl.className = "osm-map";
     host.replaceChildren(mapEl);
-
-    const map = L.map(mapEl, { scrollWheelZoom: false }).setView([OSM_HOME.lat, OSM_HOME.lng], OSM_HOME.zoom);
-    // OpenStreetMap's own tile server blocks requests that carry no Referer,
-    // which is what happens when the page is opened as a file (file:///...).
-    // On http(s)/localhost we use OSM directly. When opened as a file, or if
-    // OSM refuses the tiles, we fall back to Esri's free street map.
-    const OSM_ATTR =
-      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
-    const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      referrerPolicy: "strict-origin-when-cross-origin",
-      attribution: OSM_ATTR,
-    });
-    const fallbackLayer = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-      {
-        maxZoom: 19,
-        attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, OpenStreetMap contributors",
-      }
-    );
-
+    map = L.map(mapEl, { scrollWheelZoom: false }).setView([OSM_HOME.lat, OSM_HOME.lng], OSM_HOME.zoom);
+    const osmAttr = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+    const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", attribution: osmAttr });
+    const fallbackLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, OpenStreetMap contributors" });
     let baseLayer = window.location.protocol === "file:" ? fallbackLayer : osmLayer;
     baseLayer.addTo(map);
     let tileErrors = 0;
     osmLayer.on("tileerror", () => {
       tileErrors += 1;
-      if (tileErrors >= 3 && baseLayer === osmLayer) {
-        map.removeLayer(osmLayer);
-        baseLayer = fallbackLayer;
-        fallbackLayer.addTo(map);
-      }
+      if (tileErrors >= 3 && baseLayer === osmLayer) { map.removeLayer(osmLayer); baseLayer = fallbackLayer; fallbackLayer.addTo(map); }
     });
-
-    // Plain "Leaflet" credit (no flag icon).
     map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
-
-    // Keep normal page scrolling; wheel-zoom only after the map is clicked.
-    map.on("click focus", () => map.scrollWheelZoom.enable());
-    map.on("mouseout blur", () => map.scrollWheelZoom.disable());
-
-    clusters.forEach((c) => {
-      const geo = c.geo;
-      if (!geo) return;
-      const colors = PRIORITY_COLORS[c.tone];
-      points.push(geo);
-
-      const marker = L.circleMarker(geo, {
-        radius: 9 + 3 * c.branches,
-        color: colors.stroke,
-        weight: 2,
-        fillColor: colors.dot,
-        fillOpacity: 0.45,
-      }).addTo(map);
-      marker.bindTooltip(c.id, {
-        permanent: true,
-        direction: "top",
-        offset: [0, -9],
-        className: "cluster-id-tooltip",
-        opacity: 1,
-      });
-      marker.on("click", () => select(c.id));
-
-      bubbles[c.id] = {
-        geo: geo,
-        setState: (on, dim) => {
-          marker.setStyle({ weight: on ? 4 : 2, fillOpacity: on ? 0.7 : dim ? 0.12 : 0.45, opacity: dim ? 0.4 : 1 });
-          const label = marker.getTooltip() && marker.getTooltip().getElement();
-          if (label) {
-            label.classList.toggle("is-selected", on);
-            label.classList.toggle("is-dimmed", dim);
-          }
-          if (on) marker.bringToFront();
-        },
-      };
-    });
-
-    if (points.length) map.fitBounds(points, clusterViewOptions);
-
-    const bar = document.createElement("div");
-    bar.className = "map-actions";
-    bar.innerHTML =
-      '<button type="button" class="map-action" data-act="all">Show all clusters</button>' +
-      '<button type="button" class="map-action" data-act="vehicles" disabled>Show vehicles</button>' +
-      '<button type="button" class="map-action" data-act="home">Reset view</button>';
-    const showAllClustersButton = bar.querySelector('[data-act="all"]');
-    showAllClustersButton.disabled = points.length === 0;
-    if (!points.length) showAllClustersButton.title = "No verified delivery clusters are available.";
-    if (controlsHost) controlsHost.appendChild(bar);
-    if (clusters.length) {
-      const priorityLegend = document.createElement("div");
-      priorityLegend.className = "cluster-priority-legend";
-      priorityLegend.setAttribute("aria-label", "Cluster priority legend");
-      priorityLegend.innerHTML =
-        '<strong class="map-legend-title">Cluster priority</strong>' +
-        '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-high"></i>High</span>' +
-        '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-medium"></i>Medium</span>' +
-        '<span class="cluster-priority-item"><i class="cluster-priority-dot priority-low"></i>Low / Flex</span>';
-      if (controlsHost) controlsHost.appendChild(priorityLegend);
-    }
-    showAllClustersButton.addEventListener("click", () => {
-      if (points.length) map.flyToBounds(points, clusterViewOptions);
-    });
-    bar.querySelector('[data-act="home"]').addEventListener("click", () => {
-      if (points.length) map.flyToBounds(points, clusterViewOptions);
-      else map.flyTo([OSM_HOME.lat, OSM_HOME.lng], OSM_HOME.zoom);
-    });
-
-    bubbles.__map = map;
-    window.apuyaMap = map; // used by js/deliveries.js (rider pointers)
-    window.setTimeout(() => {
-      map.invalidateSize();
-      if (points.length) map.fitBounds(points, clusterViewOptions);
-    }, 200);
-  } else {
-    /* ---------- Offline fallback: schematic SVG ---------- */
-    host.innerHTML = '<p class="map-note">Map could not load (no internet connection).</p>';
+    map.on("click", () => map.scrollWheelZoom.enable());
+    map.on("mouseout", () => map.scrollWheelZoom.disable());
+    clusterLayer = L.layerGroup().addTo(map);
+    window.apuyaMap = map;
+    window.setTimeout(() => map?.invalidateSize(), 200);
   }
 
-  function select(id) {
-    selected = selected === id ? null : id;
-
-    clusters.forEach((c) => {
-      const on = selected === c.id;
-      c.row.classList.toggle("is-selected", on);
-      if (bubbles[c.id]) bubbles[c.id].setState(on, selected !== null && !on);
+  if (clusterMapCard && fullscreenButton) {
+    const syncFullscreen = () => {
+      const isFullscreen = document.fullscreenElement === clusterMapCard;
+      fullscreenButton.innerHTML = (isFullscreen ? exitIcon : expandIcon) + "<span>" + (isFullscreen ? "Exit full screen" : "Full screen") + "</span>";
+      fullscreenButton.setAttribute("aria-label", isFullscreen ? "Exit full screen" : "Open map in full screen");
+      window.setTimeout(() => map?.invalidateSize({ pan: false }), 100);
+    };
+    fullscreenButton.addEventListener("click", async () => {
+      try {
+        if (document.fullscreenElement === clusterMapCard) await document.exitFullscreen();
+        else if (clusterMapCard.requestFullscreen) await clusterMapCard.requestFullscreen();
+      } catch (error) { console.error("Could not toggle map full screen:", error); }
     });
-
-    const map = bubbles.__map;
-    if (map) {
-      const target = selected && bubbles[selected];
-      if (target) map.flyTo(target.geo, 11);
-      else if (points.length) map.flyToBounds(points, clusterViewOptions);
-      else map.flyTo([OSM_HOME.lat, OSM_HOME.lng], OSM_HOME.zoom);
-    }
-    buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-cluster") === selected)));
-
-    const sel = clusters.find((c) => c.id === selected);
-    caption.textContent = sel
-      ? sel.id + " (" + sel.group + "): " + sel.branches + " branches, " + sel.priority + " route priority, efficiency score " + sel.efficiency + "."
-      : "Select a cluster to highlight it on the map.";
-    if (details.panel) {
-      details.panel.classList.toggle("is-empty", !sel);
-      details.code.textContent = sel ? sel.id : "CL";
-      details.name.textContent = sel ? sel.group : "Choose a cluster";
-      details.message.textContent = sel
-        ? sel.id + " cluster summary"
-        : "Select a map marker, table row, or CL button to see its details.";
-      details.branches.textContent = sel ? String(sel.branches) : "\u2014";
-      details.priority.textContent = sel ? sel.priority : "\u2014";
-      details.priority.dataset.tone = sel ? sel.tone : "";
-      details.efficiency.textContent = sel ? sel.efficiency : "\u2014";
-    }
+    document.addEventListener("fullscreenchange", syncFullscreen);
   }
 
-  buttons.forEach((b) => b.addEventListener("click", () => select(b.getAttribute("data-cluster"))));
-  clusters.forEach((c) => {
-    c.row.addEventListener("click", () => select(c.id));
-    c.row.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        select(c.id);
+  async function loadLocations() {
+    if (refreshPromise) {
+      refreshPending = true;
+      return refreshPromise;
+    }
+    const version = ++loadVersion;
+    setTableMessage("Loading verified branch coordinates from DSS…", false, "loading");
+    tableBody.setAttribute("aria-busy", "true");
+    refreshPromise = (async () => {
+      const data = window.Data;
+      if (!data || data.mode !== "supabase" || !data.client) throw new Error("The Apuya DSS database is not configured.");
+      await data.ready;
+      if (!data.user) throw new Error("Your DSS session expired. Sign in again, then retry.");
+      if (window.Access && !window.Access.can("kmeans_clustering")) throw new Error("Your account does not have K-Means access.");
+      const result = await data.branchLocations.list();
+      if (version !== loadVersion) return;
+      locations = result;
+      displayClusters();
+    })().catch((error) => {
+      if (version !== loadVersion) return;
+      const message = String(error?.message || "");
+      const friendly = /session|jwt|auth/i.test(message)
+        ? "Your DSS session expired. Sign in again to load branch coordinates."
+        : /42501|row-level security|permission denied|schema cache|dss_branch_locations|does not exist/i.test(message)
+          ? "Verified branch location setup is unavailable. Ask the DSS administrator to apply the branch location migration and check your access."
+          : /network|failed to fetch|offline/i.test(message)
+            ? "Could not reach the DSS database. Check the connection and retry."
+            : "Could not load verified branch locations. Check the DSS connection and retry.";
+      setTableMessage(friendly, true, "error");
+    }).finally(() => {
+      refreshPromise = null;
+      if (refreshPending) {
+        refreshPending = false;
+        window.setTimeout(() => { void loadLocations(); }, 0);
       }
     });
-  });
-}
+    return refreshPromise;
+  }
 
-/* ------------------------------------------------------------------
+  function startPolling() {
+    if (!pollTimer) pollTimer = window.setInterval(() => { if (!document.hidden) void loadLocations(); }, 30000);
+  }
+
+  function subscribeLocations() {
+    unsubscribe = window.Data.branchLocations.subscribe(() => {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => { void loadLocations(); }, 200);
+    }, (status) => {
+      if (status === "SUBSCRIBED") { window.clearInterval(pollTimer); pollTimer = 0; void loadLocations(); }
+      else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) startPolling();
+    });
+    startPolling();
+  }
+
+  loadMap();
+  void loadLocations().then(() => subscribeLocations()).catch(() => startPolling());
+  window.addEventListener("online", () => { void loadLocations(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void loadLocations(); });
+  window.addEventListener("pagehide", () => {
+    unsubscribe();
+    window.clearTimeout(refreshTimer);
+    window.clearInterval(pollTimer);
+  }, { once: true });
+}/* ------------------------------------------------------------------
    Operational recommendations from live IMS history
    ------------------------------------------------------------------ */
 function recommendationSlug(value) {

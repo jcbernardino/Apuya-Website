@@ -1515,6 +1515,27 @@ svg.icon {
   font-size: 11px;
 }
 
+.notification-status {
+  margin: 10px 2px 0;
+  padding: 8px 10px;
+  border: 1px solid #c8e5e2;
+  border-radius: 7px;
+  background: #f1faf8;
+  color: #52716d;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.notification-status[hidden] {
+  display: none !important;
+}
+
+.notification-status.is-error {
+  border-color: #f0c9c9;
+  background: #fff6f6;
+  color: #a42a2a;
+}
+
 .notification-clear {
   padding: 6px;
   border: 0;
@@ -1539,6 +1560,10 @@ svg.icon {
   flex-direction: column;
   gap: 7px;
   padding-top: 9px;
+}
+
+.notification-list[hidden] {
+  display: none !important;
 }
 
 .notification-item {
