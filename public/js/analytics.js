@@ -258,7 +258,7 @@ function renderChart(branch, forecast) {
   const peakActual = actual.length ? actual.reduce((peak, point) => point[1] > peak[1] ? point : peak) : null;
   const peakForecast = futureProjected.reduce((peak, point) => point[1] > peak[1] ? point : peak);
   const details = document.getElementById("chartPointDetail");
-  const defaultDetail = "Only dated IMS sold quantities are plotted. Forecast uses " + series.historyDays + " distinct observed days; daily forecast points are rounded to whole units, and seven-day totals are rounded up for planning.";
+  const defaultDetail = "";
   if (details) details.textContent = defaultDetail;
   const peakEntries = (peakActual ? [{ point: peakActual, type: "actual" }] : []).concat([{ point: peakForecast, type: "forecast" }]);
   const peakCallouts = peakEntries.map(({ point, type }) => {
@@ -691,7 +691,7 @@ function initClusters() {
     });
 
     if (!clusters.length) {
-      setTableMessage("No verified branch coordinates are stored in DSS yet. Add each branch's verified GPS coordinates, address, and source to enable K-Means.", false, "empty");
+      setTableMessage("", false, "empty");
       if (map && locations.length) map.setView([locations[0].lat, locations[0].lng], OSM_HOME.zoom);
       return;
     }

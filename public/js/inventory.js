@@ -415,7 +415,7 @@
     heading.append(title, actions);
 
     const card = el("section", "card");
-    const status = el("p", "ims-inventory-status");
+    const status = el("p", "ims-inventory-status sr-only");
     status.id = "imsInventoryStatus";
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
@@ -539,7 +539,7 @@
         : "Checking live connection";
     status.textContent = imsInventoryEntries.length + " IMS inventory entr" + (imsInventoryEntries.length === 1 ? "y" : "ies")
       + " and " + imsTankTransactions.length + " tank movement" + (imsTankTransactions.length === 1 ? "" : "s")
-      + " loaded · " + connection + ". Calculated empties = Sold − BT + RT; TOWNPO and FIESTA share empties. Edit source entries in IMS.";
+      + " loaded · " + connection + ".";
 
     if (imsInventoryEntries.length === 0 && imsTankTransactions.length === 0) {
       body.appendChild(emptyRow(16, "No inventory or tank movement entries have been received from IMS yet."));
@@ -623,7 +623,7 @@
     setRoleControlVisible(document.getElementById("tankReadOnlyNote"), !allowed);
     setRoleControlVisible(document.getElementById("tankActionsHead"), allowed);
     setRoleControlVisible(document.getElementById("addTripBtn"), allowed);
-    setRoleControlVisible(document.getElementById("tripReadOnlyNote"), !allowed);
+
 
     const tripActionsHead = document.getElementById("tripActionsHead");
     if (tripActionsHead) tripActionsHead.textContent = allowed ? "Actions" : "View";

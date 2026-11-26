@@ -356,7 +356,7 @@
               <span class="chart-legend-item"><span class="chart-legend-line actual" aria-hidden="true"></span>Actual</span>
               <span class="chart-legend-item"><span class="chart-legend-line forecast" aria-hidden="true"></span>Forecast</span>
             </div>
-            <p class="chart-point-detail" id="chartPointDetail" aria-live="polite">Actual values show dated IMS sold quantities; projected values use recent recorded quantities.</p>
+            <p class="chart-point-detail" id="chartPointDetail" aria-live="polite"></p>
           </div>
         </section>
 
@@ -405,14 +405,14 @@
                 <aside class="cluster-map-sidebar" aria-label="Map details and controls">
                   <div id="clusterMapControls"></div>
                   <div id="deliveryMapLegend"></div>
-                  <p class="map-accuracy-note">K-Means groups use verified branch coordinates stored in DSS. Delivery markers use saved trip status and approximate town routes, not live GPS.</p>
+
                   <div class="cluster-detail-panel is-empty" id="clusterDetails" aria-live="polite">
                     <div class="cluster-detail-summary">
                       <span class="cluster-detail-code" id="clusterDetailCode">CL</span>
                       <div class="cluster-detail-copy">
                         <span class="cluster-detail-eyebrow">Selected cluster</span>
                         <h4 id="clusterDetailName">No cluster data</h4>
-                        <p id="clusterDetailMessage">Verified branch coordinates and cluster results are not stored in the database yet.</p>
+                        <p id="clusterDetailMessage"></p>
                       </div>
                     </div>
                     <div class="cluster-detail-metrics">
@@ -434,7 +434,7 @@
             <h2 class="section-title" id="deliveryTitle">Delivery Rider Tracking &mdash; Admin Input</h2>
             <span class="chip" id="deliveryCount">0 Active Deliveries</span>
           </div>
-          <p class="section-sub" style="margin-bottom:12px">Enter the rider and vehicle details. Every delivery is shown on the Geospatial Cluster Map above and is also listed in the Trip table of Inventory &amp; Tank Monitoring. Once the owner approves a trip there, its empty-tank pickup appears on the map too.</p>
+
 
           <div class="delivery-grid">
             <section class="card delivery-form-card" aria-labelledby="deliveryFormTitle">
@@ -496,7 +496,7 @@
           <div class="section-head">
             <div>
               <h2 class="section-title" id="recTitle">Operational Recommendations</h2>
-              <p class="muted rec-data-note">Based on synced IMS stock and seven-day demand. Decisions are saved in DSS; they do not change IMS inventory.</p>
+
             </div>
             <span class="chip" id="pendingCount" role="status" aria-live="polite">Loading&hellip;</span>
           </div>
