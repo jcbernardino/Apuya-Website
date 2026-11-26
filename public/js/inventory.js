@@ -12,6 +12,10 @@
   }));
   STOCK_PRODUCTS.push({ value: "22kg", label: "22kg" });
   const BRANCHES = window.ApuyaImsCatalog.branches.map(([, label]) => label);
+  const STOCK_BRANCHES = [
+    { value: "", label: "Select branch", disabled: true },
+    ...BRANCHES.map((value) => ({ value, label: window.ApuyaImsCatalog.branchOptionLabel(value) })),
+  ];
   const TANK_STATUS = {
     full: { label: "Full", badge: "badge-green", color: "#05d77f" },
     empty: { label: "Empty", badge: "badge-gray", color: "#e28003" },
@@ -95,38 +99,38 @@
   }
 
   /* ---------------- generic form dialog ---------------- */
-  const PRODUCTS_PER_PAGE = 6;
+  const OPTIONS_PER_PAGE = 6;
 
-  function pagedProductPicker(select, label) {
-    const picker = el("div", "dss-product-picker");
-    const trigger = el("button", "dss-product-trigger");
+  function createPagedPicker(select, label) {
+    const picker = el("div", "dss-picker-picker");
+    const trigger = el("button", "dss-picker-trigger");
     trigger.type = "button";
     trigger.setAttribute("aria-expanded", "false");
 
-    const panel = el("div", "dss-product-panel");
-    panel.id = "product-options-" + select.id;
+    const panel = el("div", "dss-picker-panel");
+    panel.id = "picker-options-" + select.id;
     panel.hidden = true;
     trigger.setAttribute("aria-controls", panel.id);
-    const list = el("div", "dss-product-options");
-    const footer = el("div", "dss-product-pagination");
-    const back = el("button", "dss-product-page-button", "Back");
-    const next = el("button", "dss-product-page-button", "Next");
+    const list = el("div", "dss-picker-options");
+    const footer = el("div", "dss-picker-pagination");
+    const back = el("button", "dss-picker-page-button", "Back");
+    const next = el("button", "dss-picker-page-button", "Next");
     back.type = next.type = "button";
-    const counter = el("span", "dss-product-page-count");
+    const counter = el("span", "dss-picker-page-count");
     counter.setAttribute("aria-live", "polite");
     footer.append(back, counter, next);
     panel.append(list, footer);
     select.hidden = true;
     picker.append(trigger, select, panel);
 
-    const options = [...select.options];
-    const total = Math.ceil(options.length / PRODUCTS_PER_PAGE);
+    const options = [...select.options].filter((option) => !option.disabled);
+    const total = Math.ceil(options.length / OPTIONS_PER_PAGE);
     let page = 0;
     let openEvents;
     let form;
 
     function updateTrigger() {
-      const selected = select.selectedOptions[0]?.textContent || "Choose a product";
+      const selected = select.selectedOptions[0]?.textContent || "Select " + label.toLowerCase();
       trigger.textContent = selected;
       trigger.setAttribute("aria-label", label + ": " + selected);
     }
@@ -134,7 +138,7 @@
     function close(restoreFocus = false) {
       if (panel.hidden) return false;
       openEvents.abort();
-      form?.classList.remove("is-choosing-product");
+      form?.classList.remove("is-choosing-stock-field");
       trigger.setAttribute("aria-expanded", "false");
       if (restoreFocus) trigger.focus({ preventScroll: true });
       panel.hidden = true;
@@ -145,16 +149,16 @@
       if (form) {
         const bottom = Math.min(form.getBoundingClientRect().bottom, window.innerHeight);
         const availableHeight = Math.floor(bottom - panel.getBoundingClientRect().top - 8);
-        panel.style.setProperty("--product-panel-room", Math.max(0, availableHeight) + "px");
+        panel.style.setProperty("--picker-panel-room", Math.max(0, availableHeight) + "px");
       } else if (panel.getBoundingClientRect().bottom > window.innerHeight - 8) {
         panel.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     }
 
     function render() {
-      const start = page * PRODUCTS_PER_PAGE;
-      list.replaceChildren(...options.slice(start, start + PRODUCTS_PER_PAGE).map((option) => {
-        const button = el("button", "dss-product-option", option.textContent);
+      const start = page * OPTIONS_PER_PAGE;
+      list.replaceChildren(...options.slice(start, start + OPTIONS_PER_PAGE).map((option) => {
+        const button = el("button", "dss-picker-option", option.textContent);
         button.type = "button";
         button.setAttribute("aria-pressed", String(option.value === select.value));
         button.addEventListener("click", () => {
@@ -181,7 +185,7 @@
       openEvents = new AbortController();
       form = picker.closest(".modal-form");
       if (form) {
-        form.classList.add("is-choosing-product");
+        form.classList.add("is-choosing-stock-field");
         form.addEventListener("scroll", ensureVisible, { passive: true, signal: openEvents.signal });
         window.addEventListener("resize", ensureVisible, { passive: true, signal: openEvents.signal });
       }
@@ -246,7 +250,9 @@
         f.options.forEach((o) => {
           const value = typeof o === "string" ? o : o.value;
           const label = typeof o === "string" ? o : o.label;
-          input.appendChild(new Option(label, value));
+          const option = new Option(label, value);
+          option.disabled = typeof o !== "string" && Boolean(o.disabled);
+          input.appendChild(option);
         });
       } else {
         input = el("input");
@@ -272,7 +278,7 @@
       inputs[f.key] = input;
       if (usePicker) {
         input.id = "stock-field-" + f.key;
-        const picker = pagedProductPicker(input, f.label);
+        const picker = createPagedPicker(input, f.label);
         pickers.set(f.key, picker);
         wrap.appendChild(picker.element);
       } else wrap.appendChild(input);
@@ -393,7 +399,7 @@
     productFilter.add(new Option("All products", ""));
     for (const [value, label] of catalog.stockProducts) productFilter.add(new Option(label, value));
     productFilter.addEventListener("change", renderImsInventory);
-    const productPicker = pagedProductPicker(productFilter, "Filter IMS inventory by product");
+    const productPicker = createPagedPicker(productFilter, "Filter IMS inventory by product");
     productPicker.element.classList.add("ims-product-picker");
     actions.append(productPicker.element, badge("Synced IMS · Read only", "badge-teal"));
     const refresh = el("button", "btn-add ims-inventory-refresh");
@@ -653,7 +659,9 @@
   function stockFields(lockKeys) {
     return [
       { key: "product", label: "Product", type: "select", options: STOCK_PRODUCTS, readonly: lockKeys, paged: true },
-      { key: "branch", label: "Branch", type: "text", list: BRANCHES, placeholder: "e.g. Daet", maxlength: 40, readonly: lockKeys },
+      lockKeys
+        ? { key: "branch", label: "Branch", type: "text", readonly: true }
+        : { key: "branch", label: "Branch", type: "select", options: STOCK_BRANCHES, paged: true },
       { key: "batchNumber", label: "Batch number", type: "text", placeholder: "e.g. BATCH-2026-001", maxlength: 40 },
       { key: "beginning", label: "Beginning stock", type: "number" },
       { key: "additional", label: "Additional stock", type: "number" },
