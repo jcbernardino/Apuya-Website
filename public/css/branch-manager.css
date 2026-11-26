@@ -1643,6 +1643,26 @@ body {
     padding: 12px 0;
   }
 
+  .main-content > .topbar .topbar-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .main-content > .topbar .date-time {
+    margin-right: auto;
+    text-align: left;
+  }
+
+  .main-content > .topbar .topbar-actions .icon-button {
+    flex: 0 0 44px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+  }
+
   .main-content > .topbar h1 {
     font-size: 20px;
   }
