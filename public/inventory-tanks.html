@@ -315,7 +315,7 @@
             <h2 class="section-title" id="invTitle">Inventory Status &mdash; All Branches</h2>
             <div class="head-actions">
               <span class="chip">Confidence: Avg 87%</span>
-              <span class="chip" id="stockReadOnlyNote" hidden>View-only: Inventory Checker enters stock records.</span>
+              <span class="chip" id="stockReadOnlyNote" hidden style="display:none">View-only: Inventory Checker enters and updates records.</span>
               <button class="btn-add" type="button" id="addStockBtn" hidden style="display:none"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Stock Record</button>
             </div>
           </div>
@@ -352,7 +352,7 @@
                     <th scope="col">Variance</th>
                     <th scope="col">Safety Level</th>
                     <th scope="col" class="ta-center">Status</th>
-                    <th scope="col" class="ta-center" id="inventoryActionsHead">Actions</th>
+                    <th scope="col" class="ta-center" id="inventoryActionsHead" hidden style="display:none">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="invBody" aria-busy="true">
@@ -383,7 +383,10 @@
         <section class="section mt" aria-labelledby="tankTitle" data-feature="tank_tracking">
           <div class="section-head">
             <h2 class="section-title" id="tankTitle">Tank Asset Tracking</h2>
-            <button class="btn-add" type="button" id="addTankBtn"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Tank</button>
+            <div class="head-actions">
+              <span class="chip" id="tankReadOnlyNote" hidden style="display:none">View-only: Inventory Checker manages tank records.</span>
+              <button class="btn-add" type="button" id="addTankBtn" hidden style="display:none"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Tank</button>
+            </div>
           </div>
           <div class="tank-grid">
             <section class="card tank-fleet-card" aria-labelledby="fleetTitle">
@@ -411,7 +414,7 @@
                       <th scope="col" class="ta-center">Status</th>
                       <th scope="col">Location</th>
                       <th scope="col">Last Updated</th>
-                      <th scope="col" class="ta-center">Action</th>
+                      <th scope="col" class="ta-center" id="tankActionsHead" hidden style="display:none">Actions</th>
                     </tr>
                   </thead>
                   <tbody id="tankBody" aria-busy="true">
@@ -432,7 +435,8 @@
             </div>
             <div class="head-actions">
               <span class="chip">Confidence: Avg 87%</span>
-              <button class="btn-add" type="button" id="addTripBtn"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Trip</button>
+              <span class="chip" id="tripReadOnlyNote" hidden style="display:none">View-only: Inventory Checker manages trip records.</span>
+              <button class="btn-add" type="button" id="addTripBtn" hidden style="display:none"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Trip</button>
             </div>
           </div>
           <section class="card">
@@ -449,7 +453,7 @@
                     <th scope="col">Empties Returned</th>
                     <th scope="col">Time In | Out</th>
                     <th scope="col" class="ta-center">Status</th>
-                    <th scope="col" class="ta-center">Action</th>
+                    <th scope="col" class="ta-center" id="tripActionsHead">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="tripBody" aria-busy="true">
@@ -469,7 +473,7 @@
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
   <script src="js/portal.js?v=confirmed-sync-v1"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/inventory.js?v=20261126-checker-stock-role-v1"></script>
+  <script src="js/inventory.js?v=20261126-checker-stock-role-v2"></script>
   <script src="js/filters.js?v=confirmed-sync-v1"></script>
 </body>
 </html>

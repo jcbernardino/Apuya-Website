@@ -553,30 +553,31 @@
     return Boolean(window.Access && typeof Access.canWriteInventoryRecords === "function" && Access.canWriteInventoryRecords());
   }
 
+  function setRoleControlVisible(element, visible) {
+    if (!element) return;
+    element.hidden = !visible;
+    element.style.display = visible ? "" : "none";
+  }
+
   function syncStockWriteControls(canWrite) {
     const allowed = canWrite == null ? canWriteStockRecords() : Boolean(canWrite);
-    const addButton = document.getElementById("addStockBtn");
-    const readOnlyNote = document.getElementById("stockReadOnlyNote");
-    const actionsHead = document.getElementById("inventoryActionsHead");
+    setRoleControlVisible(document.getElementById("addStockBtn"), allowed);
+    setRoleControlVisible(document.getElementById("stockReadOnlyNote"), !allowed);
+    setRoleControlVisible(document.getElementById("inventoryActionsHead"), allowed);
+    setRoleControlVisible(document.getElementById("addTankBtn"), allowed);
+    setRoleControlVisible(document.getElementById("tankReadOnlyNote"), !allowed);
+    setRoleControlVisible(document.getElementById("tankActionsHead"), allowed);
+    setRoleControlVisible(document.getElementById("addTripBtn"), allowed);
+    setRoleControlVisible(document.getElementById("tripReadOnlyNote"), !allowed);
 
-    if (addButton) {
-      addButton.hidden = !allowed;
-      addButton.style.display = allowed ? "" : "none";
-    }
-    if (readOnlyNote) {
-      readOnlyNote.hidden = allowed;
-      readOnlyNote.style.display = allowed ? "none" : "";
-    }
-    if (actionsHead) {
-      actionsHead.hidden = !allowed;
-      actionsHead.style.display = allowed ? "" : "none";
-    }
+    const tripActionsHead = document.getElementById("tripActionsHead");
+    if (tripActionsHead) tripActionsHead.textContent = allowed ? "Actions" : "View";
     return allowed;
   }
 
   function requireStockWriteAccess() {
     if (canWriteStockRecords()) return true;
-    Portal.toast("Only the Inventory Checker can add or change stock records.", 4800);
+    Portal.toast("Only the Inventory Checker can add or change inventory, tank, or trip records.", 4800);
     return false;
   }
   function renderInventory() {
@@ -891,60 +892,70 @@
   }
 
   function renderTanks() {
+    const canWrite = canWriteStockRecords();
+    syncStockWriteControls(canWrite);
     const body = document.getElementById("tankBody");
     Portal.finishTableLoad(body);
     body.replaceChildren();
-    if (tanks.length === 0) body.appendChild(emptyRow(6, "No tanks yet. Use \u201CAdd Tank\u201D."));
+    if (tanks.length === 0) {
+      body.appendChild(emptyRow(canWrite ? 6 : 5, canWrite ? "No tanks yet. Use 'Add Tank'." : "No tank records to show."));
+    }
 
     tanks.forEach((t) => {
       const tr = el("tr");
       tr.setAttribute("data-filter-item", "");
-
-      const sel = el("select", "tank-select");
-      sel.setAttribute("aria-label", "Change status of " + t.id);
-      Object.keys(TANK_STATUS).forEach((k) => sel.appendChild(new Option(TANK_STATUS[k].label, k)));
-      sel.value = t.status;
       const statusCell = td(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge), "ta-center");
       const updatedCell = td(fmtUpdated(t.updated));
 
-      sel.addEventListener("change", async () => {
-        const previousStatus = t.status;
-        const previousUpdated = t.updated;
-        t.status = sel.value;
-        t.updated = Date.now();
-        statusCell.replaceChildren(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge));
-        updatedCell.textContent = fmtUpdated(t.updated);
-        renderDonut();
-        sel.disabled = true;
-
-        try {
-          await Data.tanks.save(t);
-          Data.log("Marked tank " + t.id + " as " + TANK_STATUS[t.status].label + " (" + t.location + ")");
-          Portal.toast(t.id + " marked " + TANK_STATUS[t.status].label + ".");
-        } catch (err) {
-          t.status = previousStatus;
-          t.updated = previousUpdated;
-          sel.value = previousStatus;
+      if (canWrite) {
+        const sel = el("select", "tank-select");
+        sel.setAttribute("aria-label", "Change status of " + t.id);
+        Object.keys(TANK_STATUS).forEach((k) => sel.appendChild(new Option(TANK_STATUS[k].label, k)));
+        sel.value = t.status;
+        sel.addEventListener("change", async () => {
+          if (!requireStockWriteAccess()) {
+            sel.value = t.status;
+            return;
+          }
+          const previousStatus = t.status;
+          const previousUpdated = t.updated;
+          t.status = sel.value;
+          t.updated = Date.now();
           statusCell.replaceChildren(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge));
           updatedCell.textContent = fmtUpdated(t.updated);
           renderDonut();
-          fail(err, "update the tank");
-        } finally {
-          sel.disabled = false;
-        }
-      });
+          sel.disabled = true;
 
-      const actions = el("div", "row-btns");
-      actions.append(sel, iconBtn("trash", "Remove " + t.id, "danger", () => removeTank(t)));
+          try {
+            await Data.tanks.save(t);
+            Data.log("Marked tank " + t.id + " as " + TANK_STATUS[t.status].label + " (" + t.location + ")");
+            Portal.toast(t.id + " marked " + TANK_STATUS[t.status].label + ".");
+          } catch (err) {
+            t.status = previousStatus;
+            t.updated = previousUpdated;
+            sel.value = previousStatus;
+            statusCell.replaceChildren(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge));
+            updatedCell.textContent = fmtUpdated(t.updated);
+            renderDonut();
+            fail(err, "update the tank");
+          } finally {
+            sel.disabled = false;
+          }
+        });
 
-      tr.append(
-        td(t.id, "strong"),
-        td(t.size),
-        statusCell,
-        td(t.location),
-        updatedCell,
-        td(actions, "ta-center")
-      );
+        const actions = el("div", "row-btns");
+        actions.append(sel, iconBtn("trash", "Remove " + t.id, "danger", () => removeTank(t)));
+        tr.append(
+          td(t.id, "strong"),
+          td(t.size),
+          statusCell,
+          td(t.location),
+          updatedCell,
+          td(actions, "ta-center")
+        );
+      } else {
+        tr.append(td(t.id, "strong"), td(t.size), statusCell, td(t.location), updatedCell);
+      }
       body.appendChild(tr);
     });
     renderDonut();
@@ -953,7 +964,7 @@
 
   async function refreshTanks() {
     const body = document.getElementById("tankBody");
-    const loading = Portal.beginTableLoad(body, 6, "Loading tank assets");
+    const loading = Portal.beginTableLoad(body, canWriteStockRecords() ? 6 : 5, "Loading tank assets");
     try {
       const rows = await Data.tanks.list();
       if (!loading.isCurrent()) return;
@@ -968,6 +979,7 @@
   }
 
   function addTank() {
+    if (!requireStockWriteAccess()) return;
     openForm({
       title: "Add Tank",
       fields: [
@@ -984,6 +996,7 @@
         return "";
       },
       onSave: async (v) => {
+        if (!requireStockWriteAccess()) return;
         try {
           const saved = await Data.tanks.save({ id: v.id.toUpperCase(), size: v.size, status: v.status, location: v.location, updated: Date.now() });
           tanks.unshift(saved);
@@ -999,12 +1012,13 @@
   }
 
   async function removeTank(t) {
+    if (!requireStockWriteAccess()) return;
     const yes = await Portal.confirm({
       title: "Remove " + t.id + "?",
       body: "This tank will be removed from the asset list and the fleet chart.",
       confirmText: "Remove",
     });
-    if (!yes) return;
+    if (!yes || !requireStockWriteAccess()) return;
     try {
       await Data.tanks.remove(t.id);
       Data.log("Removed tank " + t.id);
@@ -1021,10 +1035,12 @@
   const TRIP_STATUS = Fleet.TRIP_STATUS;
 
   function renderTrips() {
+    const canWrite = canWriteStockRecords();
+    syncStockWriteControls(canWrite);
     const body = document.getElementById("tripBody");
     Portal.finishTableLoad(body);
     body.replaceChildren();
-    if (trips.length === 0) body.appendChild(emptyRow(9, "No trips yet. Use \u201CAdd Trip\u201D."));
+    if (trips.length === 0) body.appendChild(emptyRow(9, "No trips to show."));
 
     trips.forEach((t) => {
       const st = TRIP_STATUS[t.status];
@@ -1040,29 +1056,33 @@
       else emptiesCell = td(String(t.empties), t.empties < t.full ? "tone-orange" : "tone-green");
 
       const actions = el("div", "row-btns");
-      const approve = el("button", "btn-outline", "Approve");
-      approve.type = "button";
-      if (t.approved) {
-        approve.disabled = true;
-        approve.innerHTML = ICON("check", 13) + " Approved";
-        approve.style.display = "inline-flex";
-        approve.style.alignItems = "center";
-        approve.style.gap = "4px";
-      } else {
-        approve.addEventListener("click", () => approveTrip(t));
-      }
       const mapLink = el("a", "icon-mini");
       mapLink.href = "strategic-analytics.html?trip=" + encodeURIComponent(t.id);
       mapLink.title = "View " + t.id + " on the map";
       mapLink.setAttribute("aria-label", "View " + t.id + " on the map");
       mapLink.innerHTML = ICON("map", 15);
-      actions.append(approve, iconBtn("edit", "Edit trip " + t.id, "", () => editTrip(t)), mapLink);
+
+      if (canWrite) {
+        const approve = el("button", "btn-outline", t.approved ? "Approved" : "Approve");
+        approve.type = "button";
+        if (t.approved) {
+          approve.disabled = true;
+          approve.innerHTML = ICON("check", 13) + " Approved";
+          approve.style.display = "inline-flex";
+          approve.style.alignItems = "center";
+          approve.style.gap = "4px";
+        } else {
+          approve.addEventListener("click", () => approveTrip(t));
+        }
+        actions.append(approve, iconBtn("edit", "Edit trip " + t.id, "", () => editTrip(t)));
+      }
+      actions.append(mapLink);
 
       tr.append(
         td(t.id, "strong"),
         td(t.driver),
         td(vehicle),
-        td(t.from + " \u2192 " + t.to),
+        td(t.from + " → " + t.to),
         td(String(t.full)),
         emptiesCell,
         td((t.timeIn || "--") + " | " + (t.timeOut || "--")),
@@ -1091,12 +1111,13 @@
   }
 
   async function approveTrip(t) {
+    if (!requireStockWriteAccess()) return;
     if (t.empties == null) {
       Portal.toast("Enter the empties returned first (use the edit button), then approve.");
       editTrip(t);
       return;
     }
-    let detail = t.from + " \u2192 " + t.to + " \u00B7 " + Fleet.vehicleLabel(t) + " " + t.plate + " \u00B7 " + t.full + " full goods \u00B7 " + t.empties + " empties returned";
+    let detail = t.from + " → " + t.to + " · " + Fleet.vehicleLabel(t) + " " + t.plate + " · " + t.full + " full goods · " + t.empties + " empties returned";
     if (t.empties < t.full) detail += " (" + (t.full - t.empties) + " not yet returned)";
     const note = t.status !== "closed" ? " This trip is still marked " + TRIP_STATUS[t.status].label + "." : "";
     const yes = await Portal.confirm({
@@ -1105,11 +1126,11 @@
       detail: detail,
       confirmText: "Approve",
     });
-    if (!yes) return;
+    if (!yes || !requireStockWriteAccess()) return;
     try {
       t.approved = true;
       await Data.trips.save(t);
-      Data.log("Approved trip " + t.id + " \u2014 " + t.from + " \u2192 " + t.to + " (" + t.empties + " empties)", "approved");
+      Data.log("Approved trip " + t.id + " — " + t.from + " → " + t.to + " (" + t.empties + " empties)", "approved");
       renderTrips();
       Portal.toast("Trip " + t.id + " approved. Empty-tank pickup is now on the map.");
     } catch (err) {
@@ -1151,6 +1172,7 @@
   }
 
   function addTrip() {
+    if (!requireStockWriteAccess()) return;
     openForm({
       title: "Add Trip",
       note: "The trip also appears on the map. Leave Empties returned blank if the trip has not come back yet.",
@@ -1159,12 +1181,13 @@
       confirmText: "Add Trip",
       validate: (v) => validateTrip(v, null),
       onSave: async (v) => {
+        if (!requireStockWriteAccess()) return;
         try {
           const trip = Object.assign({ id: null, approved: false, route: null }, v);
           trip.progress = Fleet.progressForStatus(trip.status, 0);
           const saved = await Data.trips.save(trip);
           trips.unshift(saved);
-          Data.log("Added trip " + saved.id + " \u2014 " + saved.from + " \u2192 " + saved.to + " (" + Fleet.vehicleLabel(saved) + ", " + saved.plate + ")");
+          Data.log("Added trip " + saved.id + " — " + saved.from + " → " + saved.to + " (" + Fleet.vehicleLabel(saved) + ", " + saved.plate + ")");
           renderTrips();
           Portal.toast("Trip " + saved.id + " added and shown on the map.");
         } catch (err) {
@@ -1176,12 +1199,14 @@
   }
 
   function editTrip(t) {
+    if (!requireStockWriteAccess()) return;
     openForm({
       title: "Edit Trip " + t.id,
       fields: tripFields(),
       values: t,
       validate: (v) => validateTrip(v, t),
       onSave: async (v) => {
+        if (!requireStockWriteAccess()) return;
         try {
           if (v.from !== t.from || v.to !== t.to) t.route = null; // new road route is fetched on the map page
           Object.assign(t, v);
@@ -1210,7 +1235,16 @@
       if (window.ApuyaFilters) window.ApuyaFilters.apply();
       else applyStockTraceFilters();
     });
-    document.addEventListener("apuya:filters-applied", () => applyStockTraceFilters(true));
+    document.addEventListener("apuya:filters-applied", (event) => {
+      const selectedBranch = String(event.detail && event.detail.branch || "").trim();
+      const branchLabel = selectedBranch ? window.ApuyaImsCatalog.branchLabel(selectedBranch) : "All Branches";
+      const title = "Inventory Status — " + branchLabel;
+      ["invTitle", "bulletTitle"].forEach((id) => {
+        const heading = document.getElementById(id);
+        if (heading) heading.textContent = title;
+      });
+      applyStockTraceFilters(true);
+    });
 
     const tankTableCard = document.querySelector(".tank-table-card");
     const tankViewButton = document.getElementById("tankTableViewBtn");

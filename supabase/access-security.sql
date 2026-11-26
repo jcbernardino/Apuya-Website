@@ -35,13 +35,18 @@ insert into public.role_permissions (role, feature, allowed)
 select r.role, f.feature,
   case
     when r.role = 'owner' then true
-    when r.role = 'branch_manager' then f.feature not in ('user_management', 'tank_tracking')
+    when r.role = 'branch_manager' then f.feature <> 'user_management'
     else f.feature in ('tank_tracking', 'trip_accountability', 'ims_sync')
   end
 from (values ('owner'), ('branch_manager'), ('inventory_checker')) as r(role)
 cross join (values ('kpi_dashboard'), ('demand_forecast'), ('kmeans_clustering'), ('decision_recs'),
                    ('tank_tracking'), ('trip_accountability'), ('ims_sync'), ('user_management'), ('reports')) as f(feature)
 on conflict (role, feature) do nothing;
+
+-- Branch Managers oversee tank assets and trip records; only Inventory Checkers enter changes.
+update public.role_permissions
+set allowed = true, updated_at = now()
+where role = 'branch_manager' and feature = 'tank_tracking';
 
 -- ---------- 3. Helper functions used by the security rules ----------
 create or replace function public.is_owner()
@@ -175,20 +180,22 @@ create policy "inventory checker writes" on public.inventory_records
 drop policy if exists "staff full access" on public.tanks;
 drop policy if exists "tanks read"  on public.tanks;
 drop policy if exists "tanks write" on public.tanks;
+drop policy if exists "tanks checker writes" on public.tanks;
 create policy "tanks read" on public.tanks
   for select to authenticated using (public.has_permission('tank_tracking') or public.has_permission('reports'));
-create policy "tanks write" on public.tanks
+create policy "tanks checker writes" on public.tanks
   for all to authenticated
-  using (public.has_permission('tank_tracking')) with check (public.has_permission('tank_tracking'));
+  using (public.is_inventory_checker()) with check (public.is_inventory_checker());
 
 drop policy if exists "staff full access" on public.trips;
 drop policy if exists "trips read"  on public.trips;
 drop policy if exists "trips write" on public.trips;
+drop policy if exists "trips checker writes" on public.trips;
 create policy "trips read" on public.trips
   for select to authenticated using (public.has_permission('trip_accountability') or public.has_permission('reports'));
-create policy "trips write" on public.trips
+create policy "trips checker writes" on public.trips
   for all to authenticated
-  using (public.has_permission('trip_accountability')) with check (public.has_permission('trip_accountability'));
+  using (public.is_inventory_checker()) with check (public.is_inventory_checker());
 
 -- ---------- 6. Privileges ----------
 revoke all on public.role_permissions, public.activity_log from anon;
