@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261126-live-notifications-v1" />
-  <link rel="stylesheet" href="css/reports.css?v=20261126-paged-report-branches-v1" />
+  <link rel="stylesheet" href="css/reports.css?v=20261126-no-heat-map-v1" />
   <link rel="stylesheet" href="css/filters.css">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
@@ -431,24 +431,6 @@
           </div>
         </section>
 
-        <section class="card mt" aria-labelledby="heatTitle">
-          <div class="heat-layout">
-            <h2 class="card-title" id="heatTitle">Heat Map &mdash; Items Sold</h2>
-            <div class="heat-scroll">
-              <div class="heat-grid" id="heatGrid" role="img" aria-label="Average items sold by weekday and month"></div>
-            </div>
-            <aside class="heat-insight" aria-labelledby="heatInsightTitle" aria-live="polite">
-              <h3 id="heatInsightTitle">Insight</h3>
-              <p id="heatInsight"></p>
-            </aside>
-            <ul class="heat-legend" aria-label="Heat map legend">
-              <li><span class="hm hm-low"></span>Low</li>
-              <li><span class="hm hm-med"></span>Medium</li>
-              <li><span class="hm hm-peak"></span>Peak</li>
-            </ul>
-          </div>
-          <p class="section-sub" id="heatSourceNote" style="margin-top:10px">Loading sold quantities from the IMS mirror…</p>
-        </section>
       </main>
     </div>
   </div>
@@ -458,7 +440,7 @@
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
   <script src="js/portal.js?v=confirmed-sync-v1"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/reports.js?v=20261126-paged-report-branches-v1"></script>
+  <script src="js/reports.js?v=20261126-no-heat-map-v1"></script>
   <script src="js/filters.js?v=confirmed-sync-v1"></script>
 </body>
 </html>

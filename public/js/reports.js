@@ -422,76 +422,10 @@
     }
   }
 
-  /* ---------------- heat map ---------------- */
-  function renderHeat(rows, bounds, branch, error, loading) {
-    const grid = document.getElementById("heatGrid");
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const days = ["Sun", "Sat", "Fri", "Thu", "Wed", "Tue", "Mon"];
-    const insight = document.getElementById("heatInsight");
-    const sourceNote = document.getElementById("heatSourceNote");
-    grid.replaceChildren();
-
-    const filtered = filterSoldRows(rows, bounds, branch);
-    const daily = new Map();
-    filtered.forEach((row) => {
-      const date = entryDateKey(row);
-      const parsed = parseDateValue(date);
-      const key = parsed.getMonth() + "-" + parsed.getDay();
-      if (!daily.has(key)) daily.set(key, new Map());
-      const byDate = daily.get(key);
-      byDate.set(date, (byDate.get(date) || 0) + validSoldQuantity(row.sold));
-    });
-
-    const observations = new Map(Array.from(daily, ([key, byDate]) => [key, Array.from(byDate.values())]));
-    const averages = new Map(Array.from(observations, ([key, values]) => [key, values.reduce((sum, value) => sum + value, 0) / values.length]));
-    const populatedValues = Array.from(averages.values()).filter((value) => value > 0).sort((a, b) => a - b);
-    const lower = populatedValues.length ? populatedValues[Math.floor((populatedValues.length - 1) / 3)] : 0;
-    const upper = populatedValues.length ? populatedValues[Math.floor((populatedValues.length - 1) * 2 / 3)] : 0;
-    const dayNames = ["Sunday", "Saturday", "Friday", "Thursday", "Wednesday", "Tuesday", "Monday"];
-    let peak = null;
-
-    days.forEach((label, index) => {
-      const weekday = (7 - index) % 7;
-      grid.appendChild(el("div", "heat-day", label));
-      months.forEach((month, monthIndex) => {
-        const value = averages.get(monthIndex + "-" + weekday);
-        const cellClass = value == null || value <= 0 ? "hm" : value <= lower ? "hm hm-low" : value <= upper ? "hm hm-med" : "hm hm-peak";
-        const cell = el("div", cellClass);
-        cell.setAttribute("aria-hidden", "true");
-        cell.title = value == null
-          ? dayNames[index] + ", " + month + ": no dated IMS entries"
-          : dayNames[index] + ", " + month + ": average " + num(value) + " items sold across " + (observations.get(monthIndex + "-" + weekday) || []).length + " recorded day(s)";
-        grid.appendChild(cell);
-        if (value != null && (!peak || value > peak.value)) peak = { value, day: dayNames[index], month };
-      });
-    });
-
-    grid.appendChild(el("div"));
-    months.forEach((month) => grid.appendChild(el("div", "heat-month", month)));
-    grid.setAttribute("aria-label", "Average items sold by weekday and month, calculated from dated IMS inventory records.");
-
-    if (loading) {
-      insight.textContent = "Loading live sold quantities…";
-      sourceNote.textContent = "Reading dated sold quantities from the Apuya DSS IMS mirror.";
-    } else if (error) {
-      insight.textContent = "Items-sold history is unavailable while the IMS mirror cannot be read.";
-      sourceNote.textContent = "Could not load live IMS sold quantities. Refresh the page or retry the mirror connection.";
-    } else if (!filtered.length) {
-      insight.textContent = "No dated sold-quantity records are available for this selection.";
-      sourceNote.textContent = "No dated sold quantities were found in the selected IMS inventory records.";
-    } else {
-      insight.textContent = peak
-        ? "Highest average recorded quantity: " + peak.day + " in " + peak.month + " (" + num(peak.value) + " items per recorded day)."
-        : "Dated IMS entries are available, but their sold quantities are zero.";
-      sourceNote.textContent = "Average quantity on days with an IMS inventory entry, grouped by weekday and month. Hover a square for its value.";
-    }
-  }
-
   /* ---------------- boot ---------------- */
   document.addEventListener("DOMContentLoaded", async () => {
     renderForecastTable(null, null, "");
     setTableMessage(document.getElementById("branchBody"), 4, "Loading sold quantities from IMS…");
-    renderHeat([], null, "", false, true);
 
     const branchSel = document.getElementById("rpBranch");
 
@@ -781,7 +715,6 @@
       const filters = selectedOverviewFilters();
       renderBranchTable(liveInventoryRows, filters.bounds, filters.branch, liveDataError);
       renderForecastTable(liveForecast, liveForecastError, filters.branch);
-      renderHeat(liveInventoryRows, filters.bounds, filters.branch, liveDataError);
       window.ApuyaFilters?.apply?.();
     };
 
