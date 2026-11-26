@@ -1173,35 +1173,35 @@
 
 .dl-route-preview {
   display: flex;
-  position: absolute;
-  z-index: 8;
-  top: 50%;
-  right: calc(100% + 12px);
-  width: min(300px, calc(100% - 28px));
+  position: fixed;
+  z-index: 9;
+  top: 0;
+  left: 0;
+  width: min(300px, calc(100% - 16px));
   min-width: 0;
+  overflow: hidden;
   flex-direction: column;
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--soft-line);
   border-radius: 8px;
-  background: rgba(233, 249, 247, 0.97);
+  background: #e9f9f7;
   box-shadow: 0 12px 30px rgba(0, 62, 58, 0.24);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(calc(-50% + 8px)) scale(0.98);
-  transform-origin: center right;
-  transition: opacity 150ms ease, transform 150ms ease, visibility 150ms;
+  transition: opacity 150ms ease, visibility 150ms;
 }
 
 .dl-route-preview.is-visible {
   opacity: 1;
   visibility: visible;
-  transform: translateY(-50%) scale(1);
 }
 
 .dl-route-preview-head {
   display: flex;
+  flex: none;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -1218,7 +1218,7 @@
   color: var(--teal-ink);
   font-size: 9px;
   font-weight: 700;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .dl-map-progress.badge-orange { background: #fff3df; color: var(--orange-ink); }
@@ -1228,7 +1228,8 @@
 .dl-mini-map {
   width: 100%;
   height: 160px;
-  min-height: 160px;
+  min-height: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   border: 1px solid #a6d9d4;
   border-radius: 6px;
@@ -1236,6 +1237,7 @@
 }
 
 .dl-map-attribution {
+  flex: none;
   align-self: flex-end;
   color: var(--muted);
   font-size: 8px;
@@ -1441,16 +1443,7 @@
     max-height: clamp(360px, 55vh, 520px);
   }
 
-  .dl-mini-map { height: 180px; min-height: 180px; }
-  .dl-route-preview {
-    top: calc(100% + 8px);
-    right: auto;
-    left: 0;
-    width: min(360px, 100%);
-    transform: translateY(8px) scale(0.98);
-    transform-origin: top left;
-  }
-  .dl-route-preview.is-visible { transform: translateY(0) scale(1); }
+  .dl-mini-map { height: 180px; }
 
   .dl-item {
     height: 250px;
@@ -1459,7 +1452,7 @@
 }
 
 @media (max-width: 520px) {
-  .dl-mini-map { height: 160px; min-height: 160px; }
+  .dl-mini-map { height: 160px; }
   .dl-form {
     grid-template-columns: 1fr;
   }
@@ -1468,12 +1461,6 @@
     height: 272px;
     max-height: 272px;
   }
-}
-
-.dl-route-preview.is-floating,
-.dl-route-preview.is-floating.is-visible {
-  transform: none;
-  transform-origin: top left;
 }
 
 /* Empty-tank pickup + legend on the map */

@@ -45,6 +45,11 @@
     const list = document.getElementById("deliveryList");
     const empty = document.getElementById("deliveryEmpty");
     const countChip = document.getElementById("deliveryCount");
+    const sidebar = document.getElementById("sidebar");
+    const topbar = document.querySelector(".topbar");
+    const routePreviews = el("div");
+    document.body.appendChild(routePreviews);
+    let activePreview = null;
     let tripsLoadState = "loading";
     let tripsLoading = false;
     let tripsRefreshQueued = false;
@@ -296,11 +301,66 @@
       window.setTimeout(() => mini.invalidateSize({ pan: false }), 80);
     }
 
+    function hideRoutePreview() {
+      if (!activePreview) return;
+      activePreview.panel.classList.remove("is-visible");
+      activePreview.panel.setAttribute("aria-hidden", "true");
+      activePreview = null;
+    }
+
+    function showRoutePreview(anchor, panel, mini) {
+      if (!mini || sidebar?.classList.contains("is-open")) return;
+      const gap = 8;
+      const viewport = document.documentElement;
+      const leftEdge = Math.max(0, sidebar?.getBoundingClientRect().right ?? 0) + gap;
+      const rightEdge = viewport.clientWidth - gap;
+      const topEdge = Math.max(0, topbar?.getBoundingClientRect().bottom ?? 0) + gap;
+      const bottomEdge = viewport.clientHeight - gap;
+      const rect = anchor.getBoundingClientRect();
+      if (rect.bottom <= topEdge || rect.top >= bottomEdge || bottomEdge - topEdge < 100) return;
+
+      if (activePreview?.panel !== panel) hideRoutePreview();
+      const width = Math.min(300, rightEdge - leftEdge);
+      panel.style.width = width + "px";
+      panel.style.maxHeight = bottomEdge - topEdge + "px";
+      const fullHeight = panel.offsetHeight;
+      const above = rect.top - topEdge - gap;
+      const below = bottomEdge - rect.bottom - gap;
+      const openAbove = above >= fullHeight || (below < fullHeight && above >= below);
+      const available = openAbove ? above : below;
+      if (available >= 120 && available < fullHeight) panel.style.maxHeight = available + "px";
+
+      const height = panel.offsetHeight;
+      const left = Math.min(rightEdge - width, Math.max(leftEdge, rect.left + (rect.width - width) / 2));
+      const top = openAbove ? rect.top - gap - height : rect.bottom + gap;
+      panel.style.left = left + "px";
+      panel.style.top = Math.min(bottomEdge - height, Math.max(topEdge, top)) + "px";
+      panel.classList.add("is-visible");
+      panel.setAttribute("aria-hidden", "false");
+      activePreview = { anchor, panel };
+      window.requestAnimationFrame(() => {
+        if (activePreview?.panel !== panel) return;
+        mini.map.invalidateSize({ pan: false });
+        mini.map.fitBounds(L.latLngBounds(mini.plan.coords), { padding: [12, 12], maxZoom: 11, animate: false });
+      });
+    }
+
+    window.addEventListener("scroll", hideRoutePreview, { capture: true, passive: true });
+    window.addEventListener("resize", hideRoutePreview, { passive: true });
+    document.addEventListener("pointerdown", (event) => {
+      if (activePreview && !activePreview.anchor.contains(event.target)) hideRoutePreview();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hideRoutePreview();
+    });
+
     function clearMiniMaps() {
+      hideRoutePreview();
       Object.keys(miniMaps).forEach((id) => {
         miniMaps[id].map.remove();
         delete miniMaps[id];
       });
+      routePreviews.replaceChildren();
     }
 
     /* ---------------- map drawing ---------------- */
@@ -531,8 +591,6 @@
         tripControls.set(t.id, { meter, distance, demoStatus, demoButton });
         updateTripControls(t, routeView(t));
 
-        let previewHideTimer;
-
         sel.addEventListener("change", () => {
           demos.delete(t.id);
           t.status = sel.value;
@@ -589,54 +647,18 @@
         const attribution = el("span", "dl-map-attribution", "© OpenStreetMap");
         preview.append(previewHead, miniMap, attribution);
 
-        function showRoutePreview() {
-          window.clearTimeout(previewHideTimer);
-          const cardRect = item.getBoundingClientRect();
-          const popupWidth = Math.min(300, Math.max(220, window.innerWidth - 24));
-          const popupHeight = preview.getBoundingClientRect().height;
-          let left;
-          let top;
+        const showPreview = () => showRoutePreview(prog, preview, miniMaps[t.id]);
+        const hidePreview = () => {
+          if (activePreview?.panel === preview) hideRoutePreview();
+        };
+        prog.addEventListener("pointerenter", showPreview);
+        prog.addEventListener("pointerleave", hidePreview);
+        prog.addEventListener("focus", showPreview);
+        prog.addEventListener("blur", hidePreview);
+        prog.addEventListener("click", showPreview);
 
-          if (window.innerWidth > 900) {
-            left = Math.max(8, cardRect.left - popupWidth - 12);
-            top = Math.min(Math.max(80, cardRect.top + (cardRect.height - popupHeight) / 2), window.innerHeight - popupHeight - 8);
-          } else {
-            left = Math.min(Math.max(8, cardRect.left), window.innerWidth - popupWidth - 8);
-            const below = cardRect.bottom + 8;
-            top = below + popupHeight <= window.innerHeight - 8 ? below : Math.max(80, cardRect.top - popupHeight - 8);
-          }
-
-          preview.classList.add("is-floating");
-          preview.style.position = "fixed";
-          preview.style.left = left + "px";
-          preview.style.right = "auto";
-          preview.style.top = top + "px";
-          preview.style.width = popupWidth + "px";
-          preview.classList.add("is-visible");
-          preview.setAttribute("aria-hidden", "false");
-          const mini = miniMaps[t.id] && miniMaps[t.id].map;
-          if (mini) window.requestAnimationFrame(() => mini.invalidateSize({ pan: false }));
-        }
-
-        function scheduleRoutePreviewHide() {
-          window.clearTimeout(previewHideTimer);
-          previewHideTimer = window.setTimeout(() => {
-            preview.classList.remove("is-visible", "is-floating");
-            preview.style.removeProperty("position");
-            preview.style.removeProperty("left");
-            preview.style.removeProperty("right");
-            preview.style.removeProperty("top");
-            preview.style.removeProperty("width");
-            preview.setAttribute("aria-hidden", "true");
-          }, 850);
-        }
-
-        prog.addEventListener("pointerenter", showRoutePreview);
-        prog.addEventListener("pointerleave", scheduleRoutePreviewHide);
-        prog.addEventListener("focus", showRoutePreview);
-        prog.addEventListener("blur", scheduleRoutePreviewHide);
-
-        item.append(content, preview);
+        item.appendChild(content);
+        routePreviews.appendChild(preview);
         list.appendChild(item);
         initMiniMap(t, miniMap, previewProgress);
       });
