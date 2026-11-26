@@ -509,6 +509,41 @@
 
 .dss-product-picker [hidden] { display: none; }
 
+.modal-form .dss-product-picker {
+  position: relative;
+}
+
+.modal-form .dss-product-panel:not([hidden]) {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  inset-block-start: calc(100% + 5px);
+  display: flex;
+  flex-direction: column;
+  max-height: var(--product-panel-room, none);
+  margin: 0;
+  overflow: hidden;
+  box-shadow: 0 8px 20px #0028262b;
+}
+
+.modal-form .dss-product-options {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-form .dss-product-pagination {
+  flex: none;
+}
+
+.modal-form.is-choosing-product .fm-field:nth-child(n+3),
+.modal-form.is-choosing-product .fm-error,
+.modal-form.is-choosing-product .modal-actions {
+  filter: blur(2px);
+  pointer-events: none;
+  user-select: none;
+}
+
 .dss-product-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -577,6 +612,11 @@
 @media (max-width: 520px) {
   .fm-grid {
     grid-template-columns: 1fr;
+  }
+  .modal-form.is-choosing-product .fm-field:nth-child(2) {
+    filter: blur(2px);
+    pointer-events: none;
+    user-select: none;
   }
   .tank-fleet-card { height:340px; }
   .tank-table-card { height:340px;padding:14px; }

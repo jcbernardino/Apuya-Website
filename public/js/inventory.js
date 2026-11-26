@@ -123,6 +123,7 @@
     const total = Math.ceil(options.length / PRODUCTS_PER_PAGE);
     let page = 0;
     let openEvents;
+    let form;
 
     function updateTrigger() {
       const selected = select.selectedOptions[0]?.textContent || "Choose a product";
@@ -133,6 +134,7 @@
     function close(restoreFocus = false) {
       if (panel.hidden) return false;
       openEvents.abort();
+      form?.classList.remove("is-choosing-product");
       trigger.setAttribute("aria-expanded", "false");
       if (restoreFocus) trigger.focus({ preventScroll: true });
       panel.hidden = true;
@@ -140,9 +142,11 @@
     }
 
     function ensureVisible() {
-      const form = picker.closest(".modal-form");
-      const bottom = form ? form.getBoundingClientRect().bottom : window.innerHeight;
-      if (panel.getBoundingClientRect().bottom > bottom - 8) {
+      if (form) {
+        const bottom = Math.min(form.getBoundingClientRect().bottom, window.innerHeight);
+        const availableHeight = Math.floor(bottom - panel.getBoundingClientRect().top - 8);
+        panel.style.setProperty("--product-panel-room", Math.max(0, availableHeight) + "px");
+      } else if (panel.getBoundingClientRect().bottom > window.innerHeight - 8) {
         panel.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     }
@@ -175,6 +179,12 @@
 
     function open() {
       openEvents = new AbortController();
+      form = picker.closest(".modal-form");
+      if (form) {
+        form.classList.add("is-choosing-product");
+        form.addEventListener("scroll", ensureVisible, { passive: true, signal: openEvents.signal });
+        window.addEventListener("resize", ensureVisible, { passive: true, signal: openEvents.signal });
+      }
       document.addEventListener("pointerdown", (event) => {
         if (!picker.contains(event.target)) close();
       }, { signal: openEvents.signal });
