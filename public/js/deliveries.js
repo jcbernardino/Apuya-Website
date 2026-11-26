@@ -406,7 +406,7 @@
 
     function redrawAll() {
       Object.keys(layers).forEach(removeLayers);
-      trips.forEach(drawTrip);
+      trips.forEach((trip) => drawTrip(trip));
     }
 
     function locate(t) {
