@@ -540,8 +540,12 @@
 .modal-form.is-choosing-stock-field .fm-error,
 .modal-form.is-choosing-stock-field .modal-actions {
   filter: blur(2px);
-  pointer-events: none;
   user-select: none;
+}
+
+.modal-form.is-choosing-stock-field .fm-error,
+.modal-form.is-choosing-stock-field .modal-actions {
+  pointer-events: none;
 }
 
 .dss-picker-options {
@@ -615,7 +619,6 @@
   }
   .modal-form.is-choosing-stock-field .fm-field:has(.dss-picker-trigger[aria-expanded="true"]) ~ .fm-field {
     filter: blur(2px);
-    pointer-events: none;
     user-select: none;
   }
   .tank-fleet-card { height:340px; }
