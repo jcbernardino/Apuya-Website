@@ -29,6 +29,7 @@
   let tanks = [];
   let trips = [];
   let imsInventoryEntries = [];
+  let imsTankTransactions = [];
   let imsInventoryError = null;
   let imsInventoryLoading = false;
   let imsInventoryRealtime = "Connecting";
@@ -421,10 +422,10 @@
     const wrap = el("div", "table-wrap ims-inventory-table-wrap");
     wrap.setAttribute("data-filter-group", "");
     const table = el("table", "data-table");
-    const caption = el("caption", "sr-only", "Read-only live inventory entries synchronized from iMobileApuya IMS");
+    const caption = el("caption", "sr-only", "Read-only IMS inventory summary. Calculated empties are sold minus borrowed tanks plus returned tanks; TOWNPO and FIESTA are grouped together.");
     const thead = el("thead");
     const headerRow = el("tr");
-    ["Product", "Branch", "Entry date", "Beginning", "Added", "Refill", "Full in", "Full out", "Empties", "Sold", "Defective", "Actual count", "Last updated"].forEach((label) => {
+    ["Product", "Branch", "Entry date", "Beginning", "Added", "Refill", "Full in", "Full out", "Recorded empties", "Sold", "BT borrowed", "RT returned", "Calculated empties", "Defective", "Actual count", "Last updated"].forEach((label) => {
       const th = el("th", null, label);
       th.scope = "col";
       headerRow.appendChild(th);
@@ -433,7 +434,7 @@
     const body = el("tbody");
     body.id = "imsInventoryBody";
     body.setAttribute("aria-busy", "true");
-    body.appendChild(emptyRow(13, "Loading IMS inventory entries…"));
+    body.appendChild(emptyRow(16, "Loading IMS inventory entries…"));
     table.append(caption, thead, body);
     wrap.appendChild(table);
     card.append(status, wrap);
@@ -458,6 +459,54 @@
       : "—";
   }
 
+  function canonicalImsProduct(value) {
+    const product = String(value || "").trim().replace(/\s+/g, " ").toUpperCase();
+    return product === "TOWNPO" || product === "FIESTA" ? "FIESTA/TOWNPO" : product;
+  }
+
+  function imsQuantity(value) {
+    const quantity = Number(value);
+    return Number.isFinite(quantity) ? quantity : 0;
+  }
+
+  function groupSyncedImsInventory(inventoryRows, tankRows) {
+    const groups = new Map();
+    const ensureGroup = (entry) => {
+      const branch = String(entry.branch || "").trim();
+      const date = String(entry.entry_date || "").slice(0, 10);
+      const productKey = canonicalImsProduct(entry.product);
+      if (!branch || !date || !productKey) return null;
+      const key = [branch.replace(/\s+/g, " ").toUpperCase(), date, productKey].join("\u0000");
+      if (!groups.has(key)) {
+        groups.set(key, {
+          productKey, branch, entry_date: date, source_event_at: "",
+          beginning_stock: 0, added_stock: 0, refill_stock: 0, full_in: 0, full_out: 0,
+          recorded_empties: 0, sold: 0, borrowed: 0, returned: 0, defective: 0, actual_count: 0,
+        });
+      }
+      const group = groups.get(key);
+      if (String(entry.source_event_at || "") > String(group.source_event_at || "")) group.source_event_at = entry.source_event_at;
+      return group;
+    };
+    inventoryRows.forEach((entry) => {
+      const group = ensureGroup(entry);
+      if (!group) return;
+      ["beginning_stock", "added_stock", "refill_stock", "full_in", "full_out", "sold", "defective", "actual_count"]
+        .forEach((field) => { group[field] += imsQuantity(entry[field]); });
+      group.recorded_empties += imsQuantity(entry.empties);
+    });
+    tankRows.forEach((entry) => {
+      const group = ensureGroup(entry);
+      if (!group) return;
+      group.borrowed += imsQuantity(entry.empties_released);
+      group.returned += imsQuantity(entry.empties_returned);
+    });
+    return [...groups.values()].sort((left, right) =>
+      right.entry_date.localeCompare(left.entry_date)
+      || left.branch.localeCompare(right.branch)
+      || left.productKey.localeCompare(right.productKey)
+    );
+  }
   function renderImsInventory() {
     const body = document.getElementById("imsInventoryBody");
     const status = document.getElementById("imsInventoryStatus");
@@ -473,13 +522,13 @@
       status.textContent = accessError
         ? "This account does not have permission to read the IMS inventory feed. Ask the DSS owner to enable IMS Sync access."
         : "Unable to load the live IMS inventory feed. Use Refresh IMS Entries to retry.";
-      body.appendChild(emptyRow(13, accessError ? "IMS inventory access is not enabled for this account." : "IMS inventory could not be loaded."));
+      body.appendChild(emptyRow(16, accessError ? "IMS inventory access is not enabled for this account." : "IMS inventory could not be loaded."));
       return;
     }
 
     if (imsInventoryLoading && imsInventoryEntries.length === 0) {
       status.textContent = "Loading the latest inventory entries from IMS…";
-      body.appendChild(emptyRow(13, "Loading IMS inventory entries…"));
+      body.appendChild(emptyRow(16, "Loading IMS inventory entries…"));
       return;
     }
 
@@ -488,10 +537,12 @@
       : imsInventoryRealtime === "CHANNEL_ERROR" || imsInventoryRealtime === "TIMED_OUT" || imsInventoryRealtime === "CLOSED"
         ? "Realtime unavailable · checking every 30 seconds"
         : "Checking live connection";
-    status.textContent = imsInventoryEntries.length + " IMS inventory entr" + (imsInventoryEntries.length === 1 ? "y" : "ies") + " loaded · " + connection + ". Changes are read-only here; edit source entries in IMS.";
+    status.textContent = imsInventoryEntries.length + " IMS inventory entr" + (imsInventoryEntries.length === 1 ? "y" : "ies")
+      + " and " + imsTankTransactions.length + " tank movement" + (imsTankTransactions.length === 1 ? "" : "s")
+      + " loaded · " + connection + ". Calculated empties = Sold − BT + RT; TOWNPO and FIESTA share empties. Edit source entries in IMS.";
 
-    if (imsInventoryEntries.length === 0) {
-      body.appendChild(emptyRow(13, "No inventory entries have been received from IMS yet."));
+    if (imsInventoryEntries.length === 0 && imsTankTransactions.length === 0) {
+      body.appendChild(emptyRow(16, "No inventory or tank movement entries have been received from IMS yet."));
       return;
     }
 
@@ -502,7 +553,7 @@
       ? imsInventoryEntries.filter((entry) => catalog.productKey(entry.product) === selectedProduct)
       : imsInventoryEntries;
     if (!entries.length) {
-      body.appendChild(emptyRow(13, "No synced inventory entries match this product."));
+      body.appendChild(emptyRow(16, "No synced inventory entries match this product."));
       return;
     }
     entries.forEach((entry) => {
@@ -533,8 +584,12 @@
     imsInventoryError = null;
     renderImsInventory();
     try {
-      const rows = await Data.ims.loadInventoryEntries();
-      imsInventoryEntries = Array.isArray(rows) ? rows : [];
+      const [inventoryRows, tankRows] = await Promise.all([
+        Data.ims.loadInventoryEntries(),
+        Data.ims.loadTankTransactions(),
+      ]);
+      imsInventoryEntries = Array.isArray(inventoryRows) ? inventoryRows : [];
+      imsTankTransactions = Array.isArray(tankRows) ? tankRows : [];
       imsInventoryError = null;
     } catch (error) {
       imsInventoryError = error;
@@ -1284,11 +1339,12 @@
     // Live updates from other devices / tabs.
     Data.inventory.subscribe(refreshInventory);
     if (canReadImsInventory && typeof Data.ims.subscribeInventoryEntries === "function") {
-      Data.ims.subscribeInventoryEntries((rows, error) => {
+      Data.ims.subscribeInventoryEntries((rows, error, tankRows) => {
         if (error) {
           imsInventoryError = error;
         } else {
           imsInventoryEntries = Array.isArray(rows) ? rows : [];
+          imsTankTransactions = Array.isArray(tankRows) ? tankRows : [];
           imsInventoryError = null;
         }
         renderImsInventory();

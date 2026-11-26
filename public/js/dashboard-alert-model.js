@@ -126,7 +126,7 @@
         notices.add("Some inventory variance checks are unavailable because required IMS count fields are missing or invalid.");
       } else {
         const expected = Math.max(0, values.beginning_stock + values.added_stock + values.refill_stock + values.full_in
-          - values.full_out - values.empties - values.sold - values.defective);
+          - values.full_out - values.sold - values.defective);
         const variance = Math.round((values.actual_count - expected) * 100) / 100;
         if (variance) push(alerts, {
           type: "Inventory variance",

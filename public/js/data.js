@@ -2236,9 +2236,13 @@ async verifyCurrentPassword(password) {
     let pollTimer = null;
     const refresh = async () => {
       try {
-        callback(await loadLiveInventoryEntries(), null);
+        const [inventoryRows, tankRows] = await Promise.all([
+          loadLiveInventoryEntries(),
+          loadLiveTankTransactions(),
+        ]);
+        callback(inventoryRows, null, tankRows);
       } catch (error) {
-        callback(null, error);
+        callback(null, error, null);
       }
     };
     const startPolling = () => {
@@ -2251,6 +2255,15 @@ async verifyCurrentPassword(password) {
         schema: "public",
         table: "ims_live_records",
         filter: "source_table=eq.inventory_entries",
+      }, () => {
+        window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(refresh, 250);
+      })
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "ims_live_records",
+        filter: "source_table=eq.tank_transactions",
       }, () => {
         window.clearTimeout(debounceTimer);
         debounceTimer = window.setTimeout(refresh, 250);
