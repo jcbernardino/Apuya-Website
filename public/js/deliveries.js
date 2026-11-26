@@ -652,7 +652,9 @@
           if (activePreview?.panel === preview) hideRoutePreview();
         };
         prog.addEventListener("pointerenter", showPreview);
-        prog.addEventListener("pointerleave", hidePreview);
+        prog.addEventListener("pointerleave", (event) => {
+          if (event.pointerType !== "touch" && document.activeElement !== prog) hidePreview();
+        });
         prog.addEventListener("focus", showPreview);
         prog.addEventListener("blur", hidePreview);
         prog.addEventListener("click", showPreview);
