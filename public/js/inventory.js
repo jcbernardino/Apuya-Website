@@ -222,7 +222,7 @@
     return { element: picker, close, trigger };
   }
 
-  // fields: [{ key, label, type: "text"|"number"|"select"|"time", options, list, required, min, placeholder, wide }]
+  // fields: [{ key, label, type: "text"|"number"|"quantity"|"select"|"time", options, list, required, min, placeholder, wide }]
   function openForm(opts) {
     const prev = document.activeElement;
     const backdrop = el("div", "modal-backdrop");
@@ -256,7 +256,8 @@
         });
       } else {
         input = el("input");
-        input.type = f.type || "text";
+        input.type = f.type === "quantity" ? "text" : f.type || "text";
+        if (f.type === "quantity") input.inputMode = "numeric";
         if (f.type === "number") {
           input.min = f.min != null ? String(f.min) : "0";
           input.step = "1";
@@ -331,7 +332,8 @@
       const out = {};
       for (const f of opts.fields) {
         let v = inputs[f.key].value.trim();
-        if (f.type === "number") {
+        const quantity = f.type === "quantity";
+        if (f.type === "number" || quantity) {
           if (v === "") {
             if (f.required === false) {
               out[f.key] = null;
@@ -343,7 +345,8 @@
             return;
           }
           const n = Number(v);
-          if (!Number.isFinite(n) || n < (f.min != null ? f.min : 0) || !Number.isInteger(n)) {
+          const validInteger = quantity ? /^\d+$/.test(v) && Number.isSafeInteger(n) : Number.isInteger(n);
+          if (!validInteger || n < (f.min ?? 0)) {
             err.textContent = f.label + " must be a whole number" + (f.min ? " of " + f.min + " or more." : " (0 or more).");
             err.hidden = false;
             focusField(f.key);
@@ -664,10 +667,10 @@
         : { key: "branch", label: "Branch", type: "select", options: STOCK_BRANCHES, paged: true },
       { key: "batchNumber", label: "Batch number", type: "text", placeholder: "e.g. BATCH-2026-001", maxlength: 40 },
       { key: "beginning", label: "Beginning stock", type: "number" },
-      { key: "additional", label: "Additional stock", type: "number" },
-      { key: "remaining", label: "Remaining quantity (IMS)", type: "number" },
-      { key: "physicalCount", label: "Physical tank count", type: "number" },
-      { key: "safety", label: "Safety level", type: "number", min: 1 },
+      { key: "additional", label: "Additional stock", type: "quantity" },
+      { key: "remaining", label: "Remaining quantity (IMS)", type: "quantity" },
+      { key: "physicalCount", label: "Physical tank count", type: "quantity" },
+      { key: "safety", label: "Safety level", type: "quantity", min: 1 },
     ];
   }
 
