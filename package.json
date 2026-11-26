@@ -5,7 +5,8 @@
   "private": true,
   "type": "commonjs",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test:logic": "node --test tests/*.test.js"
   },
   "dependencies": {
     "dotenv": "^16.4.5",

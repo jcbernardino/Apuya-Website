@@ -4,10 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>APUYA: DSS - Strategic Analytics &amp; DSS</title>
+  <link rel="icon" href="assets/images/apuya-logo-dss.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261123-loading-ux-v1" />
+  <link rel="stylesheet" href="css/portal.css?v=20261126-live-notifications-v1" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
@@ -15,7 +16,7 @@
   <link rel="stylesheet" href="css/filters.css">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js?v=20261125-live-recommendations-v1"></script>
+  <script src="js/data.js?v=20261126-strategic-sync-v2"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 <body>
@@ -161,7 +162,7 @@
 
     <aside class="sidebar" id="sidebar" aria-label="Main menu">
       <div class="sidebar-top">
-        <img class="sidebar-logo" src="assets/images/apuya-logo-dss.svg" alt="APUYA: DSS" />
+        <img class="sidebar-logo" src="assets/images/apuya-dss-logo.png" alt="APUYA: DSS" />
         <button
     class="sidebar-toggle"
     id="sidebarToggle"
@@ -247,8 +248,10 @@
       <div class="sidebar-user">
         <a href="profile.html"
    class="avatar profile-avatar-link"
-   aria-label="Open user profile"
-   title="Open user profile">JB</a>
+   aria-label="Loading profile photo"
+   title="Loading profile photo…"
+   aria-busy="true"
+   data-avatar-state="loading"><svg class="default-avatar-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="24" fill="#e2f7f5"></circle><circle cx="24" cy="17" r="7" fill="#168f88"></circle><path d="M8 44c1-8.5 7.2-14 16-14s15 5.5 16 14" fill="#168f88"></path></svg></a>
         <div class="user-meta">
           <div class="user-name">Juan Dela Cruz</div>
           <div class="user-role">Business Owner</div>
@@ -299,7 +302,7 @@
             </button>
           </div>
 
-          <select class="select" id="dateRange" aria-label="Date range">
+          <select class="select" id="dateRange" aria-label="Date range" data-max-days="365">
             <option value="">Select Date Range</option>
             <option value="today">Today</option>
             <option value="7d">Last 7 days</option>
@@ -310,13 +313,13 @@
 
         <section class="card" aria-labelledby="forecastTitle" data-feature="demand_forecast">
           <div class="card-head">
-            <h2 class="card-title" id="forecastTitle">Demand Forecasting &mdash; Linear Regression</h2>
-            <span class="chip" id="confChip">Confidence: Avg 87%</span>
+            <h2 class="card-title" id="forecastTitle">Demand Forecasting</h2>
+            <span class="chip" id="confChip">Loading IMS&hellip;</span>
           </div>
-          <p class="forecast-data-note" role="note">Demand figures are sample inputs; this forecast is not yet using the live IMS feed. Depletion dates recalculate from today's date.</p>
+          <p class="forecast-data-note" id="forecastDataNote" role="note">Forecasts use dated IMS sold quantities. At least three distinct days with recorded sold quantities are required before a projection is shown.</p>
           <div class="scroll forecast-scroll table-wrap" data-filter-group>
             <table class="data-table" id="forecastTable">
-              <caption class="sr-only">Seven-day demand forecast by product and branch, with estimated depletion date and model confidence</caption>
+              <caption class="sr-only">Seven-day demand forecast by product and branch, based on dated IMS sold-quantity observations</caption>
               <thead>
                 <tr>
                   <th scope="col">Product</th>
@@ -324,60 +327,18 @@
                   <th scope="col">Current Stock</th>
                   <th scope="col">Pred. Demand (7d)</th>
                   <th scope="col">Est. Depletion</th>
-                  <th scope="col">Confidence</th>
+                  <th scope="col">Observed Days</th>
                   <th scope="col">Status</th>
                 </tr>
               </thead>
-              <tbody>
-                  <tr data-filter-item>
-                    <td>11kg</td>
-                    <td>Daet</td>
-                    <td>120 units</td>
-                    <td>340 units</td>
-                    <td class="tone-red">—</td>
-                    <td class="tone-red" data-confidence="92">92%</td>
-                    <td><span class="badge badge-red">Critical</span></td>
-                  </tr>
-                  <tr data-filter-item>
-                    <td>5kg</td>
-                    <td>San Lorenzo Ruiz</td>
-                    <td>380 units</td>
-                    <td>410 units</td>
-                    <td class="tone-orange">—</td>
-                    <td class="tone-orange" data-confidence="85">85%</td>
-                    <td><span class="badge badge-orange">Watch</span></td>
-                  </tr>
-                  <tr data-filter-item>
-                    <td>11kg</td>
-                    <td>Pambuhan</td>
-                    <td>610 units</td>
-                    <td>820 units (fiesta)</td>
-                    <td class="tone-orange">—</td>
-                    <td class="tone-orange" data-confidence="78">78%</td>
-                    <td><span class="badge badge-orange">Watch</span></td>
-                  </tr>
-                  <tr data-filter-item>
-                    <td>50kg</td>
-                    <td>Basud</td>
-                    <td>95 units</td>
-                    <td>88 units</td>
-                    <td class="">—</td>
-                    <td class="" data-confidence="91">91%</td>
-                    <td><span class="badge badge-green">Good</span></td>
-                  </tr>
-                  <tr data-filter-item>
-                    <td>5kg</td>
-                    <td>Magang</td>
-                    <td>540 units</td>
-                    <td>490 units</td>
-                    <td class="">—</td>
-                    <td class="" data-confidence="89">89%</td>
-                    <td><span class="badge badge-green">Good</span></td>
-                  </tr>
+              <tbody id="forecastBody" aria-live="polite">
+                <tr><td class="muted ta-center" colspan="7" role="status">Loading live IMS forecast&hellip;</td></tr>
               </tbody>
             </table>
             <p class="empty-note" hidden>No forecasts match your search.</p>
           </div>
+          <p class="forecast-sync-state" id="forecastSyncState" role="status" aria-live="polite" hidden></p>
+          <button class="btn-outline forecast-retry" id="retryDemandForecast" type="button" hidden>Retry</button>
         </section>
 
         <section class="card chart-card mt" aria-labelledby="chartTitle" data-feature="demand_forecast">
@@ -385,25 +346,20 @@
             <h2 class="card-title" id="chartTitle">Historical vs Forecasted Demand</h2>
             <select class="select select-sm" id="branchSelect" aria-label="Branch shown in the chart">
               <option value="all" selected>All Branches</option>
-              <option value="daet">Daet</option>
-              <option value="san-lorenzo-ruiz">San Lorenzo Ruiz</option>
-              <option value="pambuhan">Pambuhan</option>
-              <option value="basud">Basud</option>
-              <option value="magang">Magang</option>
             </select>
           </div>
           <div class="chart-scroll">
-            <div class="chart-panel" id="demandChart" role="region" aria-label="Interactive historical versus forecasted demand chart"></div>
+            <div class="chart-panel" id="demandChart" role="region" aria-label="Interactive historical versus forecasted demand chart" aria-live="polite" aria-busy="true"></div>
             <div class="chart-legend" aria-label="Chart legend">
               <span class="chart-legend-item"><span class="chart-legend-line actual" aria-hidden="true"></span>Actual</span>
               <span class="chart-legend-item"><span class="chart-legend-line forecast" aria-hidden="true"></span>Forecast</span>
             </div>
-            <p class="chart-point-detail" id="chartPointDetail" aria-live="polite">Actual and forecast peaks are highlighted on the chart.</p>
+            <p class="chart-point-detail" id="chartPointDetail" aria-live="polite">Actual values show dated IMS sold quantities; projected values use recent recorded quantities.</p>
           </div>
         </section>
 
         <section class="section mt" aria-labelledby="clusterSectionTitle" data-feature="kmeans_clustering">
-          <h2 class="section-title" id="clusterSectionTitle" style="margin-bottom:12px">Delivery Clustering &mdash; K-Means Route Optimization</h2>
+          <h2 class="section-title" id="clusterSectionTitle" style="margin-bottom:12px">Delivery Clustering</h2>
 
           <div class="cluster-grid">
             <section class="card" aria-labelledby="clusterTableTitle">
@@ -412,45 +368,20 @@
               </div>
               <div class="scroll cluster-scroll table-wrap" data-filter-group>
                 <table class="data-table" id="clusterTable">
-                  <caption class="sr-only">Delivery clusters with branch count, route priority and efficiency score</caption>
+                  <caption class="sr-only">Live delivery cluster results, when verified cluster data is available</caption>
                   <thead>
                     <tr>
                       <th scope="col">Cluster</th>
                       <th scope="col">Group</th>
                       <th scope="col">Branches</th>
-                      <th scope="col">Route Priority</th>
-                      <th scope="col">Efficiency Point</th>
+                      <th scope="col">Avg. Distance</th>
+                      <th scope="col">Centroid</th>
                     </tr>
                   </thead>
-                  <tbody>
-                  <tr data-filter-item data-cluster="CL-1" tabindex="0">
-                    <td class="strong">CL-1</td>
-                    <td>North CN</td>
-                    <td>3</td>
-                    <td><span class="badge badge-red">High</span></td>
-                    <td>94.2</td>
-                  </tr>
-                  <tr data-filter-item data-cluster="CL-2" tabindex="0">
-                    <td class="strong">CL-2</td>
-                    <td>East CN</td>
-                    <td>2</td>
-                    <td><span class="badge badge-orange">Medium</span></td>
-                    <td>81.5</td>
-                  </tr>
-                  <tr data-filter-item data-cluster="CL-3" tabindex="0">
-                    <td class="strong">CL-3</td>
-                    <td>Central CN</td>
-                    <td>4</td>
-                    <td><span class="badge badge-green">Low</span></td>
-                    <td>76.0</td>
-                  </tr>
-                  <tr data-filter-item data-cluster="CL-4" tabindex="0">
-                    <td class="strong">CL-4</td>
-                    <td>South CN</td>
-                    <td>2</td>
-                    <td><span class="badge badge-green">Flex</span></td>
-                    <td>68.3</td>
-                  </tr>
+                  <tbody id="clusterTableBody">
+                    <tr class="cluster-empty-row">
+                      <td class="muted ta-center" colspan="5" role="status">Loading verified branch coordinates from DSS&hellip;</td>
+                    </tr>
                   </tbody>
                 </table>
                 <p class="empty-note" hidden>No clusters match your search.</p>
@@ -472,29 +403,24 @@
                 <aside class="cluster-map-sidebar" aria-label="Map details and controls">
                   <div id="clusterMapControls"></div>
                   <div id="deliveryMapLegend"></div>
-                  <p class="map-accuracy-note">Cluster markers show approximate locations until branch GPS coordinates are available.</p>
+                  <p class="map-accuracy-note">K-Means groups use verified branch coordinates stored in DSS. Delivery markers use saved trip status and approximate town routes, not live GPS.</p>
                   <div class="cluster-detail-panel is-empty" id="clusterDetails" aria-live="polite">
                     <div class="cluster-detail-summary">
                       <span class="cluster-detail-code" id="clusterDetailCode">CL</span>
                       <div class="cluster-detail-copy">
                         <span class="cluster-detail-eyebrow">Selected cluster</span>
-                        <h4 id="clusterDetailName">Choose a cluster</h4>
-                        <p id="clusterDetailMessage">Select a map marker, table row, or CL button to see its details.</p>
+                        <h4 id="clusterDetailName">No cluster data</h4>
+                        <p id="clusterDetailMessage">Verified branch coordinates and cluster results are not stored in the database yet.</p>
                       </div>
                     </div>
                     <div class="cluster-detail-metrics">
                       <div class="cluster-detail-metric"><span>Branches</span><strong id="clusterDetailBranches">&mdash;</strong></div>
-                      <div class="cluster-detail-metric"><span>Route priority</span><strong id="clusterDetailPriority" class="cluster-detail-priority">&mdash;</strong></div>
-                      <div class="cluster-detail-metric"><span>Efficiency</span><strong id="clusterDetailEfficiency">&mdash;</strong></div>
+                      <div class="cluster-detail-metric"><span>Avg. distance</span><strong id="clusterDetailDistance">&mdash;</strong></div>
+                      <div class="cluster-detail-metric"><span>Centroid</span><strong id="clusterDetailCentroid">&mdash;</strong></div>
                     </div>
                   </div>
                   <p class="map-caption sr-only" id="clusterCaption">Select a cluster to highlight it on the map.</p>
-                  <div class="cl-btns" role="group" aria-label="Highlight a cluster">
-                    <button class="cl-btn" type="button" data-cluster="CL-1" aria-pressed="false">CL-1</button>
-                    <button class="cl-btn" type="button" data-cluster="CL-2" aria-pressed="false">CL-2</button>
-                    <button class="cl-btn" type="button" data-cluster="CL-3" aria-pressed="false">CL-3</button>
-                    <button class="cl-btn" type="button" data-cluster="CL-4" aria-pressed="false">CL-4</button>
-                  </div>
+                  <div class="cl-btns" role="group" aria-label="Highlight a cluster" hidden></div>
                 </aside>
               </div>
             </section>
@@ -585,10 +511,12 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="js/portal.js?v=20261125-ims-feed-status-v1"></script>
-  <script src="js/analytics.js?v=20261125-live-recommendations-v1"></script>
+  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v1"></script>
+  <script src="js/kmeans.js?v=20261126-dss-verified-kmeans-v1"></script>
+  <script src="js/portal.js?v=20261126-live-notifications-v1"></script>
+  <script src="js/analytics.js?v=20261126-verified-kmeans-v1"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/deliveries.js?v=20261123-loading-ux-v1"></script>
+  <script src="js/deliveries.js?v=20261126-strategic-sync-v2"></script>
   <script src="js/filters.js"></script>
 </body>
 </html>

@@ -7,12 +7,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261123-loading-ux-v1" />
+  <link rel="stylesheet" href="css/portal.css?v=20261126-live-notifications-v1" />
   <link rel="stylesheet" href="css/security.css?v=20261123-owner-access-hover-v1" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/data.js?v=20261123-loading-ux-v1"></script>
+  <script src="js/data.js?v=20261126-sidebar-avatar-loading-v2"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
 </head>
 <body>
@@ -158,7 +158,7 @@
 
     <aside class="sidebar" id="sidebar" aria-label="Main menu">
       <div class="sidebar-top">
-        <img class="sidebar-logo" src="assets/images/apuya-logo-dss.svg" alt="APUYA: DSS" />
+        <img class="sidebar-logo" src="assets/images/apuya-dss-logo.png" alt="APUYA: DSS" />
         <button
     class="sidebar-toggle"
     id="sidebarToggle"
@@ -244,8 +244,10 @@
       <div class="sidebar-user">
         <a href="profile.html"
    class="avatar profile-avatar-link"
-   aria-label="Open user profile"
-   title="Open user profile">JB</a>
+   aria-label="Loading profile photo"
+   title="Loading profile photo…"
+   aria-busy="true"
+   data-avatar-state="loading"><svg class="default-avatar-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="24" fill="#e2f7f5"></circle><circle cx="24" cy="17" r="7" fill="#168f88"></circle><path d="M8 44c1-8.5 7.2-14 16-14s15 5.5 16 14" fill="#168f88"></path></svg></a>
         <div class="user-meta">
           <div class="user-name">Juan Dela Cruz</div>
           <div class="user-role">Business Owner</div>
@@ -433,7 +435,9 @@
     </div>
   </div>
 
-  <script src="js/portal.js?v=20261125-ims-feed-status-v1"></script>
+  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v1"></script>
+
+  <script src="js/portal.js?v=20261126-live-notifications-v1"></script>
   <script src="js/forms.js"></script>
   <script src="js/security.js?v=20261123-owner-access-hover-v1"></script>
 </body>

@@ -57,8 +57,8 @@
 
   function demoState() {
     const received = [1240, 874, 1060, 0, 1195, 180, 160, 80, 31];
-    const sources = ["IMS Inventory", "IMS Sales", "IMS Inventory", "IMS Sales", "IMS Inventory",
-      "IMS Sales", "IMS Inventory", "IMS Sales", "IMS Inventory"];
+    const sources = ["IMS Inventory", "Transaction CSV", "IMS Inventory", "Transaction CSV", "IMS Inventory",
+      "Transaction CSV", "IMS Inventory", "Transaction CSV", "IMS Inventory"];
     const runs = received.map((count, i) => ({
       id: `demo-run-${i + 1}`,
       sync_code: `#${String(942 - i).padStart(4, "0")}`,
@@ -437,7 +437,7 @@
               : `<button class="ims-row-action" type="button" data-review="${esc(record.id)}">Review</button>`}
           </td>
         </tr>`;
-    }).join("") || `<tr><td colspan="8" class="ims-empty">${window.Data?.mode === "supabase" ? "No sale-level validation rows yet. IMS sends inventory, tank movement, and daily report records; use Import CSV to validate sales." : "No transaction records match this filter."}</td></tr>`;
+    }).join("") || `<tr><td colspan="8" class="ims-empty">${window.Data?.mode === "supabase" ? "No imported transaction rows yet. The live IMS mirror sends inventory, tank movement, and daily report records; use Import CSV to validate an external file." : "No transaction records match this filter."}</td></tr>`;
 
     $("imsNoValidation").hidden = Boolean(state.validationReadError) || visibleRecords.length > 0;
     $("imsLastSyncStatus").textContent = latest ? statusLabel(latest.status) : (state.liveFeedAvailable ? "Waiting for IMS" : "Unavailable");

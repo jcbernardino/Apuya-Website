@@ -8,6 +8,7 @@
   const INVENTORY_SOURCE = "inventory_entries";
   const TANK_SOURCE = "tank_transactions";
   const REALTIME_CHANNEL = "dashboard-operational-kpis";
+  const ALERT_POLL_INTERVAL = 30000;
   const numberFormat = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 2 });
   const percentFormat = new Intl.NumberFormat("en-PH", { maximumFractionDigits: 1 });
 
@@ -102,6 +103,42 @@
       .join(" ");
   }
 
+  function summarizeBranchSold(rows, selectedBranch, range, todayKey) {
+    const totalsByBranch = new Map();
+    let hasUndated = false;
+    let hasInvalid = false;
+    const branchFilter = normalizedBranchName(selectedBranch);
+
+    rows.forEach((row) => {
+      const branch = String(row.branch || "").trim();
+      const branchKey = normalizedBranchName(branch);
+      if (branchFilter && branchKey !== branchFilter) return;
+
+      const businessDate = parseBusinessDate(row.entry_date);
+      if (!businessDate) {
+        hasUndated = true;
+        return;
+      }
+      if (businessDate > todayKey || (range && !rangeContains(range, businessDate))) return;
+
+      const sold = normalizedQuantity(row.sold);
+      if (!branchKey || sold === null) {
+        hasInvalid = true;
+        return;
+      }
+      const current = totalsByBranch.get(branchKey) || { branch: displayBranchName(branch), total: 0 };
+      current.total += sold;
+      totalsByBranch.set(branchKey, current);
+    });
+
+    const issue = hasUndated
+      ? "invalid dates"
+      : hasInvalid ? "invalid sold quantities or branch names" : "";
+    const branches = Array.from(totalsByBranch.values())
+      .sort((a, b) => b.total - a.total || a.branch.localeCompare(b.branch));
+    return { branches, issue };
+  }
+
   function uniqueLatestRows(rows, source) {
     const byId = new Map();
     rows.forEach((row) => {
@@ -119,7 +156,7 @@
     return key >= dateKey(range.start) && key <= dateKey(range.end);
   }
 
-  function summarizeSales(rows, range, selectedBranch, referenceDay) {
+  function summarizeItemsSold(rows, range, selectedBranch, referenceDay) {
     let total = 0;
     let count = 0;
     let invalid = 0;
@@ -255,8 +292,8 @@
 
   async function fetchSourceRows(client, source) {
     const projection = source === INVENTORY_SOURCE
-      ? "source_record_id,branch,source_event_at,product:record_data->>product,entry_date:record_data->>entry_date,sold:record_data->>sold,actual_count:record_data->>actual_count"
-      : "source_record_id,branch,source_event_at,empties_released:record_data->>empties_released,empties_returned:record_data->>empties_returned";
+      ? "source_record_id,branch,source_event_at,product:record_data->>product,entry_date:record_data->>entry_date,sold:record_data->>sold,actual_count:record_data->>actual_count,safety_threshold:record_data->>safety_threshold"
+      : "source_record_id,branch,source_event_at,entry_date:record_data->>entry_date,empties_released:record_data->>empties_released,empties_returned:record_data->>empties_returned";
     const rows = [];
     let from = 0;
 
@@ -277,25 +314,247 @@
     }
   }
 
+  function buildDashboardAlerts(inventoryRows, tankRows, filters, range, todayKey) {
+    if (!window.ApuyaDashboardAlerts) throw new Error("The shared Dashboard alert model did not load.");
+    return window.ApuyaDashboardAlerts.derive(inventoryRows, tankRows, {
+      branch: filters.branch, range, todayKey
+    });
+  }
+
+  function createAlertCard(alert) {
+    const article = document.createElement("article");
+    article.className = "alert-card";
+    article.dataset.filterItem = "";
+    article.dataset.branch = normalizedBranchName(alert.branch);
+    article.dataset.date = alert.date + "T12:00:00";
+
+    const tile = document.createElement("span");
+    tile.className = "tile " + alert.tone;
+    tile.innerHTML = '<svg class="icon" width="20" height="20" aria-hidden="true"><use href="#icon-warning"></use></svg>';
+    const body = document.createElement("div");
+    body.className = "alert-body";
+    const title = document.createElement("h3");
+    title.className = "alert-title";
+    title.textContent = alert.title;
+    const description = document.createElement("p");
+    description.className = "alert-desc";
+    description.textContent = alert.description;
+    const link = document.createElement("a");
+    link.className = "alert-link";
+    link.href = "inventory-tanks.html";
+    link.textContent = "→ " + alert.linkText;
+    body.append(title, description, link);
+
+    const meta = document.createElement("div");
+    meta.className = "alert-meta";
+    const badge = document.createElement("span");
+    badge.className = "badge " + alert.severityClass;
+    badge.textContent = alert.severity;
+    const time = document.createElement("span");
+    time.className = "alert-time";
+    time.textContent = alert.detectedAt;
+    meta.append(badge, time);
+    article.append(tile, body, meta);
+    return article;
+  }
+
+  function appendAlertRetry(parent) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn-outline";
+    button.dataset.alertRetry = "";
+    button.textContent = "Retry";
+    parent.appendChild(button);
+  }
+
+  function updateAlertEmptyNotes() {
+    ["alertsPanel", "alertSummaryWrap"].forEach((id) => {
+      const group = document.getElementById(id);
+      const note = group?.querySelector(".empty-note");
+      if (!group || !note) return;
+      const items = Array.from(group.querySelectorAll("[data-filter-item]"));
+      const hasSearch = Boolean(String(document.getElementById("pageSearch")?.value || "").trim());
+      note.hidden = group.dataset.alertsReady !== "true" || !hasSearch || !items.length || items.some((item) => !item.hidden);
+    });
+  }
+
+  function renderAlertState(message, retryable) {
+    const panel = document.getElementById("alertsPanel");
+    const panelState = document.getElementById("alertsState");
+    const summary = document.getElementById("alertSummaryBody");
+    const summaryWrap = document.getElementById("alertSummaryWrap");
+    const summaryState = document.getElementById("alertSummaryState");
+    if (!panel || !panelState || !summary) return;
+    panel.dataset.alertsReady = "false";
+    if (summaryWrap) summaryWrap.dataset.alertsReady = "false";
+    panel.querySelectorAll(".alert-card").forEach((card) => card.remove());
+    panelState.replaceChildren(document.createTextNode(message));
+    panelState.hidden = false;
+    if (retryable) appendAlertRetry(panelState);
+    const isLoading = message.startsWith("Loading");
+    panel.setAttribute("aria-busy", String(isLoading));
+
+    if (summaryState) {
+      summaryState.textContent = "";
+      summaryState.hidden = true;
+    }
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.className = "muted ta-center";
+    cell.colSpan = 6;
+    cell.appendChild(document.createTextNode(message));
+    if (retryable) appendAlertRetry(cell);
+    row.appendChild(cell);
+    summary.replaceChildren(row);
+    summary.setAttribute("aria-busy", String(isLoading));
+    updateAlertEmptyNotes();
+  }
+
+  function renderDashboardAlerts(inventoryRows, tankRows, filters, range, todayKey) {
+    const panel = document.getElementById("alertsPanel");
+    const panelState = document.getElementById("alertsState");
+    const summary = document.getElementById("alertSummaryBody");
+    const summaryWrap = document.getElementById("alertSummaryWrap");
+    const summaryState = document.getElementById("alertSummaryState");
+    if (!panel || !panelState || !summary || !summaryWrap) return;
+    const result = buildDashboardAlerts(inventoryRows, tankRows, filters, range, todayKey);
+    panel.dataset.alertsReady = "true";
+    summaryWrap.dataset.alertsReady = "true";
+    panel.querySelectorAll(".alert-card").forEach((card) => card.remove());
+    result.alerts.forEach((alert) => panel.insertBefore(createAlertCard(alert), panelState));
+    panelState.hidden = false;
+
+    let state = result.notices.join(" ");
+    if (!result.alerts.length) {
+      state = [inventoryRows.length || tankRows.length
+        ? "No alert conditions are present in the synced IMS records for this filter."
+        : "No synced IMS inventory or tank movement records are available for alert checks.", state].filter(Boolean).join(" ");
+    }
+    panelState.textContent = state;
+    panelState.hidden = !state;
+    if (summaryState) {
+      summaryState.textContent = result.alerts.length ? state : "";
+      summaryState.hidden = !result.alerts.length || !state;
+    }
+
+    if (!result.alerts.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.className = "muted ta-center";
+      cell.colSpan = 6;
+      cell.textContent = state;
+      row.appendChild(cell);
+      summary.replaceChildren(row);
+    } else {
+      const rows = document.createDocumentFragment();
+      result.alerts.forEach((alert) => {
+        const row = document.createElement("tr");
+        row.dataset.filterItem = "";
+        row.dataset.branch = normalizedBranchName(alert.branch);
+        row.dataset.date = alert.date + "T12:00:00";
+        [alert.type, alert.description, alert.branchLabel].forEach((value) => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.appendChild(cell);
+        });
+        const severity = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = "badge " + alert.severityClass;
+        badge.textContent = alert.severity;
+        severity.appendChild(badge);
+        row.appendChild(severity);
+        [alert.detectedAt, alert.action].forEach((value) => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.appendChild(cell);
+        });
+        rows.appendChild(row);
+      });
+      summary.replaceChildren(rows);
+    }
+    panel.setAttribute("aria-busy", "false");
+    summary.setAttribute("aria-busy", "false");
+    const search = document.getElementById("pageSearch");
+    if (search) search.dispatchEvent(new Event("input", { bubbles: true }));
+    updateAlertEmptyNotes();
+  }
+
   function initDashboardKpis() {
     const cards = new Map(Array.from(document.querySelectorAll("[data-kpi]")).map((card) => [card.dataset.kpi, card]));
-    const salesCard = cards.get("items-sold");
+    const itemsSoldCard = cards.get("items-sold");
     const stockCard = cards.get("stock-level");
     const tanksCard = cards.get("empties-out");
     const forecastCard = cards.get("forecast-demand");
     const branchSoldTableBody = document.getElementById("branchSoldTableBody");
-    if (!salesCard || !stockCard || !tanksCard || !forecastCard) return;
+    const branchPerformanceRows = document.getElementById("branchPerformanceRows");
+    const branchPerformanceState = document.getElementById("branchPerformanceState");
+    const branchPerformanceTooltip = document.getElementById("branchPerformanceTooltip");
+    if (!itemsSoldCard || !stockCard || !tanksCard || !forecastCard) return;
 
     const dateSelect = document.getElementById("dateRange");
     let customRange = null;
     let filterSelection = null;
     let realtimeChannel = null;
     let refreshTimer = 0;
+    let pollTimer = 0;
+    let pageHiding = false;
     let loading = false;
     let requestStarted = false;
     let refreshPending = false;
     let initialLoadStarted = false;
     let activeKpiFilterKey = null;
+    let tooltipRow = null;
+
+    function hideBranchPerformanceTooltip() {
+      if (tooltipRow) tooltipRow.removeAttribute("aria-describedby");
+      tooltipRow = null;
+      if (branchPerformanceTooltip) branchPerformanceTooltip.hidden = true;
+    }
+
+    function showBranchPerformanceTooltip(row) {
+      if (!branchPerformanceTooltip || !row || row.hidden) return;
+      tooltipRow = row;
+      branchPerformanceTooltip.textContent = row.dataset.snapshotTooltip || "";
+      branchPerformanceTooltip.hidden = false;
+      row.setAttribute("aria-describedby", branchPerformanceTooltip.id);
+
+      const rowBox = row.getBoundingClientRect();
+      const tipBox = branchPerformanceTooltip.getBoundingClientRect();
+      const header = document.querySelector(".topbar");
+      const topLimit = header ? header.getBoundingClientRect().bottom + 8 : 8;
+      const bottomLimit = window.innerHeight - tipBox.height - 8;
+      const canShowBelow = rowBox.bottom + tipBox.height + 8 <= window.innerHeight;
+      const preferredTop = canShowBelow ? rowBox.bottom + 8 : rowBox.top - tipBox.height - 8;
+      const top = Math.max(topLimit, Math.min(preferredTop, Math.max(topLimit, bottomLimit)));
+      const left = Math.max(12, Math.min(
+        rowBox.left + (rowBox.width - tipBox.width) / 2,
+        window.innerWidth - tipBox.width - 12,
+      ));
+      branchPerformanceTooltip.style.top = top + "px";
+      branchPerformanceTooltip.style.left = left + "px";
+    }
+
+    if (branchPerformanceRows && branchPerformanceTooltip) {
+      branchPerformanceRows.addEventListener("pointerover", (event) => {
+        const row = event.target instanceof Element && event.target.closest(".bar-row[data-snapshot-tooltip]");
+        if (row && branchPerformanceRows.contains(row)) showBranchPerformanceTooltip(row);
+      });
+      branchPerformanceRows.addEventListener("pointerout", (event) => {
+        if (!tooltipRow || !(event.target instanceof Element)) return;
+        const row = event.target.closest(".bar-row[data-snapshot-tooltip]");
+        if (row !== tooltipRow || row.contains(event.relatedTarget)) return;
+        if (document.activeElement !== row) hideBranchPerformanceTooltip();
+      });
+      branchPerformanceRows.addEventListener("focusin", (event) => {
+        const row = event.target instanceof Element && event.target.closest(".bar-row[data-snapshot-tooltip]");
+        if (row && branchPerformanceRows.contains(row)) showBranchPerformanceTooltip(row);
+      });
+      branchPerformanceRows.addEventListener("focusout", (event) => {
+        if (tooltipRow && event.target === tooltipRow && !tooltipRow.matches(":hover")) hideBranchPerformanceTooltip();
+      });
+      document.addEventListener("scroll", hideBranchPerformanceTooltip, true);
+      window.addEventListener("resize", hideBranchPerformanceTooltip);
+    }
 
     function render(card, state, valueText, statusText, detailText, unit) {
       card.classList.toggle("is-loading", state === "loading");
@@ -361,11 +620,13 @@
 
     function showLoading() {
       const message = "Loading…";
-      render(salesCard, "loading", "—", message, "Calculating the selected period from synced IMS sold quantities.", "items sold");
+      render(itemsSoldCard, "loading", "—", message, "Calculating the selected period from synced IMS sold quantities.", "items sold");
       render(stockCard, "loading", "—", message, "Summing the latest physical count for each IMS branch and product.", "units in stock");
       render(tanksCard, "loading", "—", message, "Calculating released empties minus returned empties from IMS.", "empty tanks outstanding");
       render(forecastCard, "loading", "—", message, "Fitting a seven-day linear regression to recent dated IMS sold quantities.", "items expected over the next seven days");
       showBranchSoldTableMessage("Loading sold quantities from IMS…", true);
+      showBranchPerformanceMessage("Loading branch sold quantities from IMS…", "loading");
+      renderAlertState("Loading alerts from IMS…", false);
     }
 
     function showBranchSoldTableMessage(message, isLoading) {
@@ -382,41 +643,13 @@
 
     function renderBranchSoldTable(rows, filters, range, todayKey) {
       if (!branchSoldTableBody) return;
-      const selectedBranch = normalizedBranchName(filters.branch);
-      const totalsByBranch = new Map();
-      let hasUndated = false;
-      let hasInvalid = false;
-
-      rows.forEach((row) => {
-        const branch = String(row.branch || "").trim();
-        const branchKey = normalizedBranchName(branch);
-        if (selectedBranch && branchKey !== selectedBranch) return;
-
-        const businessDate = parseBusinessDate(row.entry_date);
-        if (!businessDate) {
-          hasUndated = true;
-          return;
-        }
-        if (businessDate > todayKey || (range && !rangeContains(range, businessDate))) return;
-
-        const sold = normalizedQuantity(row.sold);
-        if (!branchKey || sold === null) {
-          hasInvalid = true;
-          return;
-        }
-        const current = totalsByBranch.get(branchKey) || { branch: displayBranchName(branch), total: 0 };
-        current.total += sold;
-        totalsByBranch.set(branchKey, current);
-      });
-
-      if (hasUndated || hasInvalid) {
-        const issue = hasUndated ? "invalid dates" : "invalid sold quantities or branch names";
-        showBranchSoldTableMessage("Cannot compare branches: some matching IMS records have " + issue + ".");
+      const summary = summarizeBranchSold(rows, filters.branch, range, todayKey);
+      if (summary.issue) {
+        showBranchSoldTableMessage("Cannot compare branches: some matching IMS records have " + summary.issue + ".");
         return;
       }
 
-      const branches = Array.from(totalsByBranch.values())
-        .sort((a, b) => b.total - a.total || a.branch.localeCompare(b.branch));
+      const branches = summary.branches;
       if (!branches.length) {
         showBranchSoldTableMessage("No IMS sold quantities are available for this branch and date range.");
         return;
@@ -474,27 +707,93 @@
       branchSoldTableBody.setAttribute("aria-busy", "false");
     }
 
-    function renderSales(rows, filters, range, todayKey) {
-      const current = summarizeSales(rows, range, filters.branch, todayKey);
+    function showBranchPerformanceMessage(message, state) {
+      hideBranchPerformanceTooltip();
+      if (!branchPerformanceRows || !branchPerformanceState) return;
+      branchPerformanceRows.replaceChildren();
+      branchPerformanceRows.setAttribute("aria-busy", String(state === "loading"));
+      branchPerformanceState.dataset.state = state || "empty";
+      branchPerformanceState.textContent = message;
+      branchPerformanceState.hidden = false;
+    }
+
+    function renderBranchPerformance(rows, filters, range, todayKey) {
+      if (!branchPerformanceRows || !branchPerformanceState) return;
+      hideBranchPerformanceTooltip();
+      const summary = summarizeBranchSold(rows, filters.branch, range, todayKey);
+      if (summary.issue) {
+        showBranchPerformanceMessage("Cannot compare branches: some matching IMS records have " + summary.issue + ".", "error");
+        return;
+      }
+
+      const branches = summary.branches;
+      if (!branches.length) {
+        showBranchPerformanceMessage("No IMS sold quantities are available for this branch and date range.", "empty");
+        return;
+      }
+
+      const leader = branches[0];
+      const fragment = document.createDocumentFragment();
+      branches.forEach(({ branch, total }) => {
+        const relative = leader.total > 0 ? Math.floor((total / leader.total) * 100) : 0;
+        const color = relative >= 80 ? "green" : relative >= 50 ? "orange" : "red";
+        const detail = leader.total > 0
+          ? "IMS: " + numberFormat.format(total) + " items sold · " + relative + "% of leader (" + leader.branch + ") · " + formatPeriod(range) + "."
+          : "IMS: 0 items sold · No positive branch total to compare · " + formatPeriod(range) + ".";
+        const row = document.createElement("div");
+        row.className = "bar-row";
+        row.dataset.filterItem = "";
+        row.dataset.branch = normalizedBranchName(branch);
+        row.dataset.snapshotTooltip = detail;
+        row.tabIndex = 0;
+        row.setAttribute("aria-label", detail);
+
+        const label = document.createElement("span");
+        label.className = "bar-label";
+        label.textContent = branch;
+        const track = document.createElement("span");
+        track.className = "bar-track";
+        track.setAttribute("aria-hidden", "true");
+        const fill = document.createElement("span");
+        fill.className = "bar-fill " + color;
+        fill.style.width = relative + "%";
+        track.appendChild(fill);
+        const value = document.createElement("span");
+        value.className = "bar-value";
+        value.textContent = relative + "%";
+
+        row.append(label, track, value);
+        fragment.appendChild(row);
+      });
+
+      branchPerformanceRows.replaceChildren(fragment);
+      branchPerformanceRows.setAttribute("aria-busy", "false");
+      branchPerformanceState.hidden = true;
+      const search = document.getElementById("pageSearch");
+      if (search) search.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
+    function renderItemsSold(rows, filters, range, todayKey) {
+      const current = summarizeItemsSold(rows, range, filters.branch, todayKey);
       if (current.undated || current.invalid) {
         const message = current.undated
           ? "Some IMS entries have no valid date; this total may be incomplete. Check the source dates and retry."
           : "Some IMS entries have invalid sold quantities; this total may be incomplete. Check the source quantities and retry.";
-        render(salesCard, "error", "—", "Check IMS data", message, "items sold");
+        render(itemsSoldCard, "error", "—", "Check IMS data", message, "items sold");
         return;
       }
       if (!current.count) {
         const message = current.future
-          ? "Only future-dated entries were found; no past sales total is available."
+          ? "Only future-dated entries were found; no past sold-quantity total is available."
           : range ? "No IMS inventory entries are recorded for this period." : "No sold-quantity records are in the DSS mirror yet.";
-        render(salesCard, "empty", "—", "No IMS records", message + " Recheck reloads DSS; it does not start an IMS sync.", "items sold");
+        render(itemsSoldCard, "empty", "—", "No IMS records", message + " Recheck reloads DSS; it does not start an IMS sync.", "items sold");
         return;
       }
 
       let comparison = "All-time total";
       if (!range && current.future) comparison = "All-time total; future-dated entries excluded.";
       if (range) {
-        const previous = summarizeSales(rows, previousDateRange(range), filters.branch, todayKey);
+        const previous = summarizeItemsSold(rows, previousDateRange(range), filters.branch, todayKey);
         if (previous.invalid || previous.undated) comparison = "Current period total; previous-period comparison is incomplete.";
         else if (!previous.count) comparison = "No previous-period records to compare.";
         else if (previous.total === 0) comparison = "Previous period recorded 0 items; percentage change isn't available.";
@@ -507,7 +806,7 @@
       }
       const assignedBranch = window.Data.user && window.Data.user.branch;
       const scope = [filters.branch || assignedBranch || "All branches", range ? formatPeriod(range) : "All dates through today"].join(", ");
-      render(salesCard, "ready", numberFormat.format(current.total), comparison, "Source: IMS inventory entries · " + scope + " · " + latestEventLabel(rows, filters.branch), current.total === 1 ? "item sold" : "items sold");
+      render(itemsSoldCard, "ready", numberFormat.format(current.total), comparison, "Source: IMS inventory entries · " + scope + " · " + latestEventLabel(rows, filters.branch), current.total === 1 ? "item sold" : "items sold");
     }
 
     function renderStock(rows, filters, todayKey) {
@@ -560,7 +859,7 @@
           ? "Approximate 95% model range: ±" + numberFormat.format(forecast.margin) + " items. A percentage range isn't available when the forecast is zero."
           : "Approximate 95% model range: ±" + numberFormat.format(forecast.margin) + " items (±" + forecast.marginPercent + "%).";
       const detail = "Seven-day linear regression from " + forecast.historyDays + " daily IMS sold totals between " + forecast.startDate + " and " + forecast.endDate + " · " + branch + ". " + range;
-      render(forecastCard, "ready", numberFormat.format(forecast.total), status, detail, "items expected over the next seven days");
+      render(forecastCard, "ready", numberFormat.format(Math.round(forecast.total)), status, detail, "items expected over the next seven days");
     }
 
     async function refresh() {
@@ -591,27 +890,43 @@
         ]);
         if (inventoryResult.status === "fulfilled") {
           const rows = inventoryResult.value;
-          renderSales(rows, filters, range, todayKey);
+          renderItemsSold(rows, filters, range, todayKey);
           renderStock(rows, filters, todayKey);
           renderForecast(rows, filters);
           renderBranchSoldTable(rows, filters, range, todayKey);
+          renderBranchPerformance(rows, filters, range, todayKey);
         } else {
-          const message = statusTextForError(inventoryResult.reason, "sales, stock and forecast");
-          render(salesCard, "error", "—", "Data unavailable", message, "items sold");
+          const message = statusTextForError(inventoryResult.reason, "sold quantities, stock and forecast");
+          render(itemsSoldCard, "error", "—", "Data unavailable", message, "items sold");
           render(stockCard, "error", "—", "Data unavailable", message, "units in stock");
           render(forecastCard, "error", "—", "Data unavailable", message, "items expected over the next seven days");
           showBranchSoldTableMessage("Could not load branch sold quantities from IMS. " + message);
+          showBranchPerformanceMessage("Could not load branch sold quantities from IMS. " + message, "error");
         }
         if (tankResult.status === "fulfilled") renderTanks(tankResult.value, filters);
         else render(tanksCard, "error", "—", "Data unavailable", statusTextForError(tankResult.reason, "tank movements"), "empty tanks outstanding");
+
+        if (inventoryResult.status === "fulfilled" && tankResult.status === "fulfilled") {
+          try {
+            renderDashboardAlerts(inventoryResult.value, tankResult.value, filters, range, todayKey);
+          } catch (alertError) {
+            console.warn("[APUYA Dashboard] Could not calculate live alerts.", alertError);
+            renderAlertState("Couldn't calculate alerts from the synced IMS records. Check the source fields and retry.", true);
+          }
+        } else {
+          const reason = inventoryResult.status === "rejected" ? inventoryResult.reason : tankResult.reason;
+          renderAlertState(statusTextForError(reason, "alerts"), true);
+        }
       } catch (error) {
         console.warn("[APUYA Dashboard] Could not load live KPI records.", error);
         const message = statusTextForError(error, "dashboard metrics");
-        render(salesCard, "error", "—", "Data unavailable", message, "items sold");
+        render(itemsSoldCard, "error", "—", "Data unavailable", message, "items sold");
         render(stockCard, "error", "—", "Data unavailable", message, "units in stock");
         render(tanksCard, "error", "—", "Data unavailable", message, "empty tanks outstanding");
         render(forecastCard, "error", "—", "Data unavailable", message, "items expected over the next seven days");
         showBranchSoldTableMessage("Could not load branch sold quantities from IMS. " + message);
+        showBranchPerformanceMessage("Could not load branch sold quantities from IMS. " + message, "error");
+        renderAlertState(statusTextForError(error, "alerts"), true);
       } finally {
         loading = false;
         requestStarted = false;
@@ -633,21 +948,36 @@
     }
 
     function connectRealtime(client) {
-      if (realtimeChannel || typeof client.channel !== "function") return;
+      if (realtimeChannel) return;
+      const startPolling = () => {
+        if (!pageHiding && !pollTimer) pollTimer = window.setInterval(() => { void refresh(); }, ALERT_POLL_INTERVAL);
+      };
+      const stopPolling = () => {
+        window.clearInterval(pollTimer);
+        pollTimer = 0;
+      };
+      if (typeof client.channel !== "function") {
+        startPolling();
+        return;
+      }
       try {
         realtimeChannel = client
           .channel(REALTIME_CHANNEL)
-          .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records" }, (event) => {
-            const affected = [event && event.new, event && event.old].some((row) => row && [INVENTORY_SOURCE, TANK_SOURCE].includes(row.source_table));
-            if (affected) scheduleRefresh();
+          .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records" }, () => {
+            // Delete payloads can omit source_table; refresh for any mirror row event.
+            scheduleRefresh();
           })
           .subscribe((state) => {
-            if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(state)) {
-              console.warn("[APUYA Dashboard] IMS live updates are unavailable; manual refresh remains available.");
+            if (state === "SUBSCRIBED") {
+              stopPolling();
+            } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(state)) {
+              console.warn("[APUYA Dashboard] IMS live updates are unavailable; polling fallback started.");
+              startPolling();
             }
           });
       } catch (error) {
         console.warn("[APUYA Dashboard] Could not subscribe to IMS live updates.", error);
+        startPolling();
       }
     }
 
@@ -655,6 +985,10 @@
       const retry = card.querySelector("[data-kpi-retry]");
       if (retry) retry.addEventListener("click", () => { void refresh(); });
     });
+    document.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest("[data-alert-retry]")) void refresh();
+    });
+    document.addEventListener("apuya:filters-applied", updateAlertEmptyNotes);
     document.addEventListener("apuya:filters-applied", (event) => {
       const next = event.detail || {};
       const previousDate = filterSelection && filterSelection.date;
@@ -687,6 +1021,10 @@
     }
 
     window.addEventListener("pagehide", () => {
+      pageHiding = true;
+      window.clearTimeout(refreshTimer);
+      window.clearInterval(pollTimer);
+      pollTimer = 0;
       const client = window.Data && window.Data.client;
       if (realtimeChannel && client && typeof client.removeChannel === "function") {
         Promise.resolve(client.removeChannel(realtimeChannel)).catch(() => {});

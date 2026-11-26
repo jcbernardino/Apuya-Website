@@ -15,6 +15,23 @@
   line-height: 1.4;
 }
 
+.forecast-sync-state {
+  margin: 10px 0 0;
+  color: var(--muted, #607c79);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.forecast-sync-state.is-error {
+  color: var(--red-ink, #b42318);
+}
+
+.forecast-retry {
+  margin-top: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
 .tone-red {
   color: var(--red-ink);
   font-weight: 600;
@@ -59,6 +76,23 @@
   background: #cffaf6;
   border: 1px solid #9fdcd5;
   border-radius: 4px;
+}
+
+.chart-state {
+  min-height: 338px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--muted, #607c79);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.chart-state.is-error {
+  color: var(--red-ink, #b42318);
 }
 
 .chart-panel svg {

@@ -1,40 +1,25 @@
 // APUYA: DSS - Reports & Management.
-// Inventory, tank and trip reports use the live data (Supabase, or this browser in demo mode).
-// Sales and forecast figures are sample data until the IMS sales feed is connected.
+// IMS-powered report views read only the signed-in Apuya DSS mirror.
 
 (function () {
   "use strict";
 
-  const BRANCHES = ["Daet", "Basud", "San Lorenzo Ruiz", "San Roque", "Magang", "Pambuhan", "Alawihao"];
-  const peso = (n) => "\u20B1" + Math.round(n).toLocaleString("en-US");
   const num = (n) => Number(n).toLocaleString("en-US");
-
-  // ---- sample figures (weekly) ----
-  const FORECAST = [
-    { range: "May 7-13", product: "11kg", predicted: 1820, actual: 1791 },
-    { range: "May 7-13", product: "11kg", predicted: 1820, actual: 1791 },
-    { range: "May 7-13", product: "5kg", predicted: 2100, actual: 2044 },
-    { range: "May 7-13", product: "50kg", predicted: 280, actual: 260 },
-    { range: "May 7-13", product: "50kg", predicted: 280, actual: 260 },
-  ];
-  const SALES = [
-    { branch: "Daet", weekly: 420000, util: 94 },
-    { branch: "Basud", weekly: 310000, util: 81 },
-    { branch: "San Lorenzo Ruiz", weekly: 280000, util: 75 },
-    { branch: "San Roque", weekly: 140000, util: 58 },
-    { branch: "Magang", weekly: 90000, util: 41 },
-  ];
-  const RANGE_FACTOR = { today: 1 / 7, week: 1, month: 52 / 12, year: 52 };
   const RANGE_LABEL = { today: "Today", week: "This Week", month: "This Month", year: "This Year" };
   const MAX_CUSTOM_RANGE_DAYS = 365;
   const DAY_MS = 86400000;
   const TYPE_LABEL = {
-    sales: "Sales Summary",
+    "items-sold": "Items Sold Summary",
     inventory: "Inventory Status",
     tanks: "Tank Assets",
     trips: "Trip & Logistics",
-    forecast: "Forecast Accuracy",
+    forecast: "Demand Forecast (7 Days)",
   };
+  let liveInventoryRows = [];
+  let liveForecast = null;
+  let liveDataError = null;
+  let liveForecastError = null;
+  let appliedCustomBounds = null;
 
   function localDateValue(date) {
     return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
@@ -60,6 +45,53 @@
     return Math.floor((to - from) / DAY_MS) + 1;
   }
 
+  function validSoldQuantity(value) {
+    if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+    if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value.trim())) return null;
+    const quantity = Number(value);
+    return Number.isFinite(quantity) ? quantity : null;
+  }
+
+  function entryDateKey(row) {
+    const match = String(row && row.entry_date || "").match(/^(\d{4}-\d{2}-\d{2})(?:$|T)/);
+    if (!match || !parseDateValue(match[1])) return "";
+    return match[1];
+  }
+
+  function periodBounds(range, customPeriod) {
+    if (range === "custom" && customPeriod) return { start: customPeriod.start, end: customPeriod.end };
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    if (range === "today") return { start: localDateValue(start), end: localDateValue(start) };
+    if (range === "week") start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    else if (range === "7d") start.setDate(start.getDate() - 6);
+    else if (range === "30d") start.setDate(start.getDate() - 29);
+    else if (range === "month") start.setDate(1);
+    else if (range === "year") start.setMonth(0, 1);
+    else return null;
+    return { start: localDateValue(start), end: localDateValue(today) };
+  }
+
+  function selectedOverviewFilters() {
+    const selected = window.ApuyaFilters?.getSelected?.() || {};
+    const range = selected.date || document.getElementById("dateRange")?.value || "";
+    const bounds = range === "custom-applied" ? appliedCustomBounds : periodBounds(range);
+    return { branch: selected.branch || "", bounds };
+  }
+
+  function filterSoldRows(rows, bounds, branch) {
+    const selectedBranch = String(branch || "").trim().toLocaleLowerCase();
+    const today = localDateValue(new Date());
+    return rows.filter((row) => {
+      const name = String(row.branch || "").trim();
+      const day = entryDateKey(row);
+      const quantity = validSoldQuantity(row.sold);
+      if (!name || !day || day > today || quantity === null) return false;
+      if (selectedBranch && name.toLocaleLowerCase() !== selectedBranch) return false;
+      return !bounds || (day >= bounds.start && day <= bounds.end);
+    });
+  }
+
   function formatDateValue(value) {
     const date = parseDateValue(value);
     return date ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
@@ -83,12 +115,6 @@
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
-  function forecastRow(r) {
-    const v = ((r.actual - r.predicted) / r.predicted) * 100;
-    const score = 100 - Math.abs(v);
-    return { variance: v, score: score };
-  }
-
   function stockStatus(r) {
     if (r.remaining < r.safety * 0.5) return "Critical";
     if (r.remaining < r.safety) return "Watch";
@@ -103,31 +129,86 @@
     return "Matched 0";
   }
 
-  /* ---------------- top tables ---------------- */
-  function renderForecastTable() {
-    const body = document.getElementById("forecastBody");
-    FORECAST.forEach((r) => {
-      const f = forecastRow(r);
-      const tr = el("tr");
-      tr.setAttribute("data-filter-item", "");
-      const varCell = el("td", Math.abs(f.variance) > 5 ? "tone-orange" : "tone-green", (f.variance > 0 ? "+" : "") + f.variance.toFixed(1) + "%");
-      const scoreCell = el("td", f.score < 95 ? "tone-orange" : "tone-green", f.score.toFixed(1) + "%");
-      [el("td", null, r.range), el("td", null, r.product), el("td", null, num(r.predicted)), el("td", null, num(r.actual)), varCell, scoreCell].forEach((c) => tr.appendChild(c));
-      body.appendChild(tr);
-    });
+  /* ---------------- live IMS summaries ---------------- */
+  function setTableMessage(body, columns, message) {
+    const row = el("tr");
+    const cell = el("td", "muted ta-center", message);
+    cell.colSpan = columns;
+    row.appendChild(cell);
+    body.replaceChildren(row);
   }
 
-  function renderBranchTable() {
+  function renderForecastTable(forecast, error, branch) {
+    const body = document.getElementById("forecastBody");
+    if (error) {
+      setTableMessage(body, 6, "Demand forecast is unavailable. Check the IMS mirror connection and refresh.");
+      return;
+    }
+    if (!forecast) {
+      setTableMessage(body, 6, "Loading live IMS demand projections…");
+      return;
+    }
+    const selectedBranch = String(branch || "").trim().toLocaleLowerCase();
+    const rows = (forecast.rows || []).filter((row) => !selectedBranch || String(row.branch || "").toLocaleLowerCase() === selectedBranch);
+    if (!rows.length) {
+      setTableMessage(body, 6, "No IMS sold-quantity history is available for this branch yet.");
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    rows.forEach((item) => {
+      const row = el("tr");
+      row.dataset.filterItem = "";
+      row.dataset.branch = item.branch;
+      const currentStock = item.currentStock == null ? "Unavailable" : num(item.currentStock);
+      const projected = item.forecastDemand7 == null ? "Insufficient history" : num(item.forecastDemand7);
+      [
+        el("td", null, item.branch),
+        el("td", null, item.product),
+        el("td", null, currentStock),
+        el("td", null, projected),
+        el("td", null, item.depletionDate || "Unavailable"),
+        el("td", item.status?.tone === "red" ? "tone-red" : item.status?.tone === "orange" ? "tone-orange" : "tone-green", item.status?.label || "Unavailable"),
+      ].forEach((cell) => row.appendChild(cell));
+      fragment.appendChild(row);
+    });
+    body.replaceChildren(fragment);
+  }
+
+  function renderBranchTable(rows, bounds, branch, error) {
     const body = document.getElementById("branchBody");
-    SALES.slice()
-      .sort((a, b) => b.weekly - a.weekly)
-      .forEach((r, i) => {
-        const tr = el("tr");
-        tr.setAttribute("data-filter-item", "");
-        const compact = "\u20B1" + Math.round(r.weekly / 1000) + "K";
-        [el("td", null, r.branch), el("td", null, compact), el("td", null, r.util + "%"), el("td", "strong", "#" + (i + 1))].forEach((c) => tr.appendChild(c));
-        body.appendChild(tr);
-      });
+    const filteredRows = filterSoldRows(rows, bounds, branch);
+    if (!filteredRows.length) {
+      setTableMessage(body, 4, error
+        ? "Items sold are unavailable. Check the IMS mirror connection and refresh."
+        : "No dated IMS sold quantities are recorded for this selection.");
+      return;
+    }
+
+    const grouped = new Map();
+    filteredRows.forEach((item) => {
+      const name = String(item.branch).trim();
+      const key = name.toLocaleLowerCase();
+      if (!grouped.has(key)) grouped.set(key, { branch: name, sold: 0, products: new Set() });
+      const group = grouped.get(key);
+      group.sold += validSoldQuantity(item.sold);
+      if (item.product) group.products.add(String(item.product).trim());
+    });
+
+    const sorted = Array.from(grouped.values()).sort((a, b) => b.sold - a.sold || a.branch.localeCompare(b.branch));
+    const fragment = document.createDocumentFragment();
+    sorted.forEach((item, index) => {
+      const row = el("tr");
+      row.dataset.filterItem = "";
+      row.dataset.branch = item.branch;
+      [
+        el("td", null, item.branch),
+        el("td", "strong", num(item.sold)),
+        el("td", null, num(item.products.size)),
+        el("td", "strong", "#" + (index + 1)),
+      ].forEach((cell) => row.appendChild(cell));
+      fragment.appendChild(row);
+    });
+    body.replaceChildren(fragment);
   }
 
   /* ---------------- report builders ---------------- */
@@ -135,33 +216,47 @@
     const all = branch === "All Branch";
     const matchesPlace = (name) => String(name).toLowerCase().includes(branch.toLowerCase());
 
-    if (type === "sales") {
-      const factor = range === "custom" ? customPeriod.days / 7 : RANGE_FACTOR[range];
-      const rows = SALES.filter((r) => all || r.branch === branch).map((r) => ({ branch: r.branch, sales: r.weekly * factor, util: r.util }));
-      rows.sort((a, b) => b.sales - a.sales);
-      const total = rows.reduce((s, r) => s + r.sales, 0);
+    if (type === "items-sold") {
+      if (liveDataError) throw liveDataError;
+      const bounds = periodBounds(range, customPeriod);
+      const rows = filterSoldRows(liveInventoryRows, bounds, all ? "" : branch);
+      const grouped = new Map();
+      rows.forEach((record) => {
+        const key = String(record.branch).trim().toLocaleLowerCase();
+        if (!grouped.has(key)) grouped.set(key, { branch: String(record.branch).trim(), sold: 0, products: new Set() });
+        const group = grouped.get(key);
+        group.sold += validSoldQuantity(record.sold);
+        if (record.product) group.products.add(String(record.product).trim());
+      });
+      const summary = Array.from(grouped.values()).sort((a, b) => b.sold - a.sold || a.branch.localeCompare(b.branch));
+      const total = summary.reduce((sum, row) => sum + row.sold, 0);
       return {
-        columns: ["Rank", "Branch", "Sales", "Share of Total", "Stock Util."],
-        rows: rows
-          .map((r, i) => ["#" + (i + 1), r.branch, peso(r.sales), total ? ((r.sales / total) * 100).toFixed(1) + "%" : "0%", r.util + "%"])
-          .concat(rows.length ? [["", "Total", peso(total), "100%", ""]] : []),
-        note: range === "custom"
-          ? "Sales figures are sample data scaled from a weekly baseline across the selected dates; they are not historical IMS records."
-          : "Sales figures are sample data until the IMS sales feed is connected.",
+        columns: ["Rank", "Branch", "Items Sold", "Product Types", "Share of Total"],
+        rows: summary
+          .map((row, index) => ["#" + (index + 1), row.branch, num(row.sold), num(row.products.size), total ? (row.sold / total * 100).toFixed(1) + "%" : "0%"])
+          .concat(summary.length ? [["", "Total", num(total), "", total > 0 ? "100%" : "0%"]] : []),
+        note: "Source: sold quantities in synced Apuya DSS ims_live_records inventory entries. Values are unit quantities; no currency amounts are calculated. Records are grouped by branch for the selected dates.",
         usesRange: true,
       };
     }
 
     if (type === "forecast") {
+      if (!Data.demandForecast?.list) throw new Error("The live IMS demand forecast is unavailable in this build.");
+      const forecast = await Data.demandForecast.list();
+      const rows = (forecast.rows || []).filter((row) => all || String(row.branch).toLocaleLowerCase() === branch.toLocaleLowerCase());
       return {
-        columns: ["Date Range", "Product", "Predicted", "Actual", "Variance", "Score"],
-        rows: FORECAST.map((r) => {
-          const f = forecastRow(r);
-          return [r.range, r.product, num(r.predicted), num(r.actual), (f.variance > 0 ? "+" : "") + f.variance.toFixed(1) + "%", f.score.toFixed(1) + "%"];
-        }),
-        note: "Forecast figures are sample data and cover all branches; they are not historically filtered by the selected dates.",
+        columns: ["Branch", "Product", "Current Stock", "Projected (7d)", "Est. Depletion", "Data Status"],
+        rows: rows.map((row) => [
+          row.branch,
+          row.product,
+          row.currentStock == null ? "Unavailable" : num(row.currentStock),
+          row.forecastDemand7 == null ? "Insufficient history" : num(row.forecastDemand7),
+          row.depletionDate || "Unavailable",
+          row.status?.label || "Unavailable",
+        ]),
+        note: "Calculated from dated sold quantities in the latest 30 days of the Apuya DSS IMS mirror. The report shows a next-seven-day projection, not historical forecast accuracy; the selected report date range does not change the model window.",
         usesRange: false,
-        ignoresBranch: true,
+        rangeLabelOverride: "Forecast basis: latest 30 days · horizon: next 7 days",
       };
     }
 
@@ -328,65 +423,77 @@
   }
 
   /* ---------------- heat map ---------------- */
-  function renderHeat() {
+  function renderHeat(rows, bounds, branch, error, loading) {
     const grid = document.getElementById("heatGrid");
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const days = ["Sun", "Sat", "Fri", "Thur", "Wed", "Tue", "Mon"];
-    const dayNames = ["Sunday", "Saturday", "Friday", "Thursday", "Wednesday", "Tuesday", "Monday"];
-    const LEVELS = [
-      { cls: "hm-low", label: "Low" },
-      { cls: "hm-med", label: "Medium" },
-      { cls: "hm-peak", label: "Peak" },
-    ];
-    const peakByMonth = new Array(12).fill(0);
-    const peakByDay = new Array(7).fill(0);
-    const lowByDay = new Array(7).fill(0);
+    const days = ["Sun", "Sat", "Fri", "Thu", "Wed", "Tue", "Mon"];
+    const insight = document.getElementById("heatInsight");
+    const sourceNote = document.getElementById("heatSourceNote");
+    grid.replaceChildren();
 
-    days.forEach((d, di) => {
-      grid.appendChild(el("div", "heat-day", d));
-      months.forEach((m, mi) => {
-        const score = ((mi + 3) * 17 + (di + 5) * 31 + ((mi * di) % 5) * 13) % 10;
-        const lvl = score < 4 ? 0 : score < 7 ? 1 : 2;
-        if (lvl === 0) lowByDay[di] += 1;
-        if (lvl === 2) {
-          peakByDay[di] += 1;
-          peakByMonth[mi] += 1;
-        }
-        const cell = el("div", "hm " + LEVELS[lvl].cls);
-        cell.title = d + ", " + m + ": " + LEVELS[lvl].label;
+    const filtered = filterSoldRows(rows, bounds, branch);
+    const daily = new Map();
+    filtered.forEach((row) => {
+      const date = entryDateKey(row);
+      const parsed = parseDateValue(date);
+      const key = parsed.getMonth() + "-" + parsed.getDay();
+      if (!daily.has(key)) daily.set(key, new Map());
+      const byDate = daily.get(key);
+      byDate.set(date, (byDate.get(date) || 0) + validSoldQuantity(row.sold));
+    });
+
+    const observations = new Map(Array.from(daily, ([key, byDate]) => [key, Array.from(byDate.values())]));
+    const averages = new Map(Array.from(observations, ([key, values]) => [key, values.reduce((sum, value) => sum + value, 0) / values.length]));
+    const populatedValues = Array.from(averages.values()).filter((value) => value > 0).sort((a, b) => a - b);
+    const lower = populatedValues.length ? populatedValues[Math.floor((populatedValues.length - 1) / 3)] : 0;
+    const upper = populatedValues.length ? populatedValues[Math.floor((populatedValues.length - 1) * 2 / 3)] : 0;
+    const dayNames = ["Sunday", "Saturday", "Friday", "Thursday", "Wednesday", "Tuesday", "Monday"];
+    let peak = null;
+
+    days.forEach((label, index) => {
+      const weekday = (7 - index) % 7;
+      grid.appendChild(el("div", "heat-day", label));
+      months.forEach((month, monthIndex) => {
+        const value = averages.get(monthIndex + "-" + weekday);
+        const cellClass = value == null || value <= 0 ? "hm" : value <= lower ? "hm hm-low" : value <= upper ? "hm hm-med" : "hm hm-peak";
+        const cell = el("div", cellClass);
+        cell.setAttribute("aria-hidden", "true");
+        cell.title = value == null
+          ? dayNames[index] + ", " + month + ": no dated IMS entries"
+          : dayNames[index] + ", " + month + ": average " + num(value) + " items sold across " + (observations.get(monthIndex + "-" + weekday) || []).length + " recorded day(s)";
         grid.appendChild(cell);
+        if (value != null && (!peak || value > peak.value)) peak = { value, day: dayNames[index], month };
       });
     });
 
     grid.appendChild(el("div"));
-    months.forEach((m) => grid.appendChild(el("div", "heat-month", m)));
+    months.forEach((month) => grid.appendChild(el("div", "heat-month", month)));
+    grid.setAttribute("aria-label", "Average items sold by weekday and month, calculated from dated IMS inventory records.");
 
-    const maxPeaks = Math.max(...peakByDay);
-    const peakLeaders = dayNames.filter((_, index) => peakByDay[index] === maxPeaks);
-    const maxLows = Math.max(...lowByDay);
-    const lowLeaders = dayNames.filter((_, index) => lowByDay[index] === maxLows);
-    const fewestPeakDays = Math.min(...peakByMonth);
-    const lowMonths = months.filter((_, index) => peakByMonth[index] === fewestPeakDays);
-    const peakVerb = peakLeaders.length === 1 ? "shows" : "show";
-    const lowVerb = lowLeaders.length === 1 ? "shows" : "show";
-    grid.setAttribute(
-      "aria-label",
-      "Peak sales heat map by weekday and month. " + peakLeaders.join(" and ") + " " + peakVerb + " the most peak activity."
-    );
-    document.getElementById("heatInsight").textContent =
-      peakLeaders.join(" and ") + " " + peakVerb + " the most Peak activity (" + maxPeaks + " of 12 months, " + (maxPeaks / 12 * 100).toFixed(1) + "%). " +
-      lowLeaders.join(" and ") + " " + lowVerb + " the most Low activity (" + maxLows + " of 12 months). " +
-      lowMonths.join(" and ") + " have the fewest Peak days (" + fewestPeakDays + " of 7). This heat map uses sample values, not live IMS sales data.";
+    if (loading) {
+      insight.textContent = "Loading live sold quantities…";
+      sourceNote.textContent = "Reading dated sold quantities from the Apuya DSS IMS mirror.";
+    } else if (error) {
+      insight.textContent = "Items-sold history is unavailable while the IMS mirror cannot be read.";
+      sourceNote.textContent = "Could not load live IMS sold quantities. Refresh the page or retry the mirror connection.";
+    } else if (!filtered.length) {
+      insight.textContent = "No dated sold-quantity records are available for this selection.";
+      sourceNote.textContent = "No dated sold quantities were found in the selected IMS inventory records.";
+    } else {
+      insight.textContent = peak
+        ? "Highest average recorded quantity: " + peak.day + " in " + peak.month + " (" + num(peak.value) + " items per recorded day)."
+        : "Dated IMS entries are available, but their sold quantities are zero.";
+      sourceNote.textContent = "Average quantity on days with an IMS inventory entry, grouped by weekday and month. Hover a square for its value.";
+    }
   }
 
   /* ---------------- boot ---------------- */
   document.addEventListener("DOMContentLoaded", async () => {
-    renderForecastTable();
-    renderBranchTable();
-    renderHeat();
+    renderForecastTable(null, null, "");
+    setTableMessage(document.getElementById("branchBody"), 4, "Loading sold quantities from IMS…");
+    renderHeat([], null, "", false, true);
 
     const branchSel = document.getElementById("rpBranch");
-    ["All Branch"].concat(BRANCHES).forEach((b) => branchSel.appendChild(new Option(b, b)));
 
     const typeSel = document.getElementById("rpType");
     const rangeSel = document.getElementById("rpRange");
@@ -402,6 +509,7 @@
     let customStartDate = "";
     let customEndDate = "";
     let reportGenerated = false;
+    let renderLiveOverview = () => {};
 
     function syncCustomRangeLabel() {
       const hasRange = rangeSel.value === "custom" && Boolean(customStartDate && customEndDate);
@@ -454,6 +562,8 @@
       const end = customEndDate;
       return {
         days: daysInclusive(parseDateValue(start), parseDateValue(end)),
+        start,
+        end,
         label: start === end ? formatDateValue(start) : formatDateValue(start) + " – " + formatDateValue(end),
       };
     }
@@ -462,11 +572,15 @@
     datePickerToggle.addEventListener("click", openReportDatePicker);
     document.addEventListener("daterange:change", (event) => {
       const { start, end } = event.detail || {};
-      if (rangeSel.value !== "custom" || !start || !end) return;
-      customStartDate = localDateValue(start);
-      customEndDate = localDateValue(end);
-      syncCustomRangeLabel();
-      refreshPreviewState();
+      if (!start || !end) return;
+      appliedCustomBounds = { start: localDateValue(start), end: localDateValue(end) };
+      renderLiveOverview();
+      if (rangeSel.value === "custom") {
+        customStartDate = appliedCustomBounds.start;
+        customEndDate = appliedCustomBounds.end;
+        syncCustomRangeLabel();
+        refreshPreviewState();
+      }
     });
 
     function setStatus(message, state) {
@@ -483,6 +597,106 @@
       Portal.toast("Couldn't load report data. Please try again.", 5200);
       return;
     }
+
+    function updateBranchOptions() {
+      const previous = branchSel.value;
+      const branches = Array.from(new Set(liveInventoryRows.map((row) => String(row.branch || "").trim()).filter(Boolean)))
+        .sort((a, b) => a.localeCompare(b));
+      branchSel.replaceChildren(new Option("Select branch", "", true, true));
+      branchSel.options[0].disabled = true;
+      branchSel.add(new Option("All Branch", "All Branch"));
+      branches.forEach((name) => branchSel.add(new Option(name, name)));
+      branchSel.value = branches.includes(previous) || previous === "All Branch" ? previous : "";
+    }
+
+    renderLiveOverview = () => {
+      const filters = selectedOverviewFilters();
+      renderBranchTable(liveInventoryRows, filters.bounds, filters.branch, liveDataError);
+      renderForecastTable(liveForecast, liveForecastError, filters.branch);
+      renderHeat(liveInventoryRows, filters.bounds, filters.branch, liveDataError);
+      window.ApuyaFilters?.apply?.();
+    };
+
+    let activeRefresh = null;
+    async function refreshLiveData() {
+      if (activeRefresh) return activeRefresh;
+      activeRefresh = (async () => {
+        if (Data.mode !== "supabase" || !Data.client) {
+          liveInventoryRows = [];
+          liveForecast = null;
+          liveDataError = new Error("Live Apuya DSS data is not connected.");
+          liveForecastError = liveDataError;
+          updateBranchOptions();
+          renderLiveOverview();
+          return;
+        }
+
+        const [inventoryResult, forecastResult] = await Promise.allSettled([
+          Data.ims.loadInventoryEntries(),
+          Data.demandForecast.list(),
+        ]);
+        if (inventoryResult.status === "fulfilled") {
+          liveInventoryRows = Array.isArray(inventoryResult.value) ? inventoryResult.value : [];
+          liveDataError = null;
+        } else {
+          liveInventoryRows = [];
+          liveDataError = inventoryResult.reason;
+          console.warn("[APUYA Reports] Could not load live IMS inventory entries.", inventoryResult.reason);
+        }
+        if (forecastResult.status === "fulfilled") {
+          liveForecast = forecastResult.value;
+          liveForecastError = null;
+        } else {
+          liveForecast = null;
+          liveForecastError = forecastResult.reason;
+          console.warn("[APUYA Reports] Could not load live IMS demand forecast.", forecastResult.reason);
+        }
+        updateBranchOptions();
+        renderLiveOverview();
+      })();
+      try {
+        await activeRefresh;
+      } finally {
+        activeRefresh = null;
+      }
+    }
+
+    let livePoll = null;
+    let liveChannel = null;
+    const startLivePoll = () => {
+      if (livePoll) return;
+      livePoll = window.setInterval(() => { void refreshLiveData(); }, 30000);
+    };
+    if (Data.client?.channel) {
+      liveChannel = Data.client.channel("reports-ims-inventory-live")
+        .on("postgres_changes", {
+          event: "*", schema: "public", table: "ims_live_records", filter: "source_table=eq.inventory_entries",
+        }, () => { void refreshLiveData(); })
+        .subscribe((state) => {
+          if (state === "SUBSCRIBED") {
+            window.clearInterval(livePoll);
+            livePoll = null;
+            void refreshLiveData();
+          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(state)) {
+            startLivePoll();
+          }
+        });
+    } else {
+      startLivePoll();
+    }
+
+    document.getElementById("dateRange")?.addEventListener("change", () => window.setTimeout(renderLiveOverview, 0));
+    document.addEventListener("click", (event) => {
+      if (event.target.closest("#apuyaFilterApply, #apuyaFilterReset")) {
+        window.setTimeout(renderLiveOverview, 0);
+      }
+    });
+    window.addEventListener("apuya:ims-refresh", () => { void refreshLiveData(); });
+    window.addEventListener("pagehide", () => {
+      window.clearInterval(livePoll);
+      if (liveChannel && Data.client?.removeChannel) void Data.client.removeChannel(liveChannel);
+    }, { once: true });
+    await refreshLiveData();
 
     let reportRequest = 0;
 
@@ -570,7 +784,7 @@
         if (request !== reportRequest) return;
         rep.type = type;
         rep.title = TYPE_LABEL[type] + " Report";
-        rep.rangeLabel = customPeriod ? customPeriod.label : RANGE_LABEL[range];
+        rep.rangeLabel = rep.rangeLabelOverride || (customPeriod ? customPeriod.label : RANGE_LABEL[range]);
         rep.branch = branch;
         rep.generated = new Date().toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
         rep.isGenerated = true;
