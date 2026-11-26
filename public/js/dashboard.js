@@ -308,7 +308,7 @@
 
       if (error) throw error;
       const page = Array.isArray(data) ? data : [];
-      rows.push(...page);
+      rows.push(...page.map((row) => ({ ...row, branch: window.ApuyaImsCatalog.branchLabel(row.branch) })));
       if (page.length < PAGE_SIZE) return uniqueLatestRows(rows, source);
       from += PAGE_SIZE;
     }

@@ -6,7 +6,7 @@
   "use strict";
 
   const PRODUCTS = ["5kg", "11kg", "22kg", "50kg"];
-  const BRANCHES = ["Daet", "Basud", "San Lorenzo Ruiz", "San Roque", "Magang", "Pambuhan", "Alawihao"];
+  const BRANCHES = window.ApuyaImsCatalog.branches.map(([, label]) => label);
   const TANK_STATUS = {
     full: { label: "Full", badge: "badge-green", color: "#05d77f" },
     empty: { label: "Empty", badge: "badge-gray", color: "#e28003" },
@@ -246,7 +246,14 @@
     const title = el("h2", "section-title", "IMS Inventory Entries");
     title.id = "imsInventoryTitle";
     const actions = el("div", "head-actions");
-    actions.appendChild(badge("Live IMS · Read only", "badge-teal"));
+    const catalog = window.ApuyaImsCatalog;
+    const productFilter = el("select", "select ims-inventory-product");
+    productFilter.id = "imsInventoryProduct";
+    productFilter.setAttribute("aria-label", "Filter IMS inventory by product");
+    productFilter.add(new Option("All products", ""));
+    for (const [value, label] of catalog.stockProducts) productFilter.add(new Option(label, value));
+    productFilter.addEventListener("change", renderImsInventory);
+    actions.append(productFilter, badge("Synced IMS · Read only", "badge-teal"));
     const refresh = el("button", "btn-add ims-inventory-refresh");
     refresh.type = "button";
     refresh.id = "imsInventoryRefreshBtn";
@@ -337,7 +344,17 @@
       return;
     }
 
-    imsInventoryEntries.forEach((entry) => {
+    const catalog = window.ApuyaImsCatalog;
+    const productFilter = document.getElementById("imsInventoryProduct");
+    const selectedProduct = catalog.productKey(productFilter?.value);
+    const entries = selectedProduct
+      ? imsInventoryEntries.filter((entry) => catalog.productKey(entry.product) === selectedProduct)
+      : imsInventoryEntries;
+    if (!entries.length) {
+      body.appendChild(emptyRow(13, "No synced inventory entries match this product."));
+      return;
+    }
+    entries.forEach((entry) => {
       const tr = el("tr");
       tr.dataset.filterItem = "";
       tr.dataset.branch = entry.branch || "";
@@ -348,7 +365,7 @@
         entry.defective, entry.actual_count,
       ];
       tr.append(
-        td(entry.product || "—", "strong"),
+        td(catalog.productLabel(entry.product) || "—", "strong"),
         td(entry.branch || "—"),
         td(formatImsEntryDate(entry.entry_date)),
         ...counts.map((value) => td(value == null ? "0" : num(value))),

@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  const BRANCHES = ["Daet", "Basud", "San Lorenzo Ruiz", "San Roque", "Magang", "Pambuhan", "Alawihao"];
+  const BRANCHES = window.ApuyaImsCatalog.branches.map(([, label]) => label);
   const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   const ICONS = {

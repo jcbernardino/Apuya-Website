@@ -1,2 +1,6 @@
 [functions.ims-sync-ingest]
 verify_jwt = false
+
+# Each app request is verified against the local Auth project.
+[functions.ims-manual-sync]
+verify_jwt = true

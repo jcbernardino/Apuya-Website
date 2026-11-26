@@ -616,7 +616,7 @@ window.Data = (function () {
 
     records.forEach((row) => {
       const record = inventoryForecastRecord(row);
-      const branch = String(record.branch_name || row.branch || "").trim();
+      const branch = (window.ApuyaImsCatalog?.branchLabel(record.branch_name || row.branch) || String(record.branch_name || row.branch || "").trim());
       const product = String(record.product || "").trim();
       const day = String(record.entry_date || row.entry_date || "").slice(0, 10);
       const sold = parseForecastQuantity(record.sold);
@@ -696,7 +696,7 @@ window.Data = (function () {
       .concat(Array.from({ length: FORECAST_HORIZON_DAYS }, (_, index) => addDays(periodEnd, index + 1)));
     const branchNames = Array.from(new Set(records.map((row) => {
       const record = inventoryForecastRecord(row);
-      return String(record.branch_name || row.branch || "").trim();
+      return (window.ApuyaImsCatalog?.branchLabel(record.branch_name || row.branch) || String(record.branch_name || row.branch || "").trim());
     }).filter(Boolean))).sort((a, b) => a.localeCompare(b));
     return {
       rows,
@@ -2169,7 +2169,7 @@ async verifyCurrentPassword(password) {
         const source = row.record_data && typeof row.record_data === "object" ? row.record_data : {};
         return {
           source_record_id: row.source_record_id,
-          branch: row.branch,
+          branch: window.ApuyaImsCatalog?.branchLabel(row.branch) || row.branch,
           source_event_at: row.source_event_at,
           product: source.product,
           entry_date: source.entry_date,
@@ -2217,7 +2217,7 @@ async verifyCurrentPassword(password) {
         const source = row.record_data && typeof row.record_data === "object" ? row.record_data : {};
         return {
           source_record_id: row.source_record_id,
-          branch: row.branch,
+          branch: window.ApuyaImsCatalog?.branchLabel(row.branch) || row.branch,
           source_event_at: row.source_event_at,
           entry_date: source.entry_date,
           empties_released: source.empties_released,
@@ -2300,7 +2300,7 @@ async verifyCurrentPassword(password) {
 
     (Array.isArray(records) ? records : []).forEach((row) => {
       const record = inventoryForecastRecord(row);
-      const branch = String(record.branch_name || row.branch || "").trim();
+      const branch = (window.ApuyaImsCatalog?.branchLabel(record.branch_name || row.branch) || String(record.branch_name || row.branch || "").trim());
       const product = String(record.product || row.product || "").trim();
       if (selectedBranch && branch.toLocaleLowerCase() !== selectedBranch) return;
       if (selectedProduct && product.toLocaleLowerCase() !== selectedProduct) return;

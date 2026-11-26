@@ -8,15 +8,8 @@
 
   const FILTER_PROVINCE = "Camarines Norte";
 
-  const BRANCHES = [
-    { name: "Daet", province: "Camarines Norte" },
-    { name: "Basud", province: "Camarines Norte" },
-    { name: "San Lorenzo Ruiz", province: "Camarines Norte" },
-    { name: "San Roque", province: "Camarines Norte" },
-    { name: "Magang", province: "Camarines Norte" },
-    { name: "Pambuhan", province: "Camarines Norte" },
-    { name: "Alawihao", province: "Camarines Norte" }
-  ];
+  const catalog = window.ApuyaImsCatalog;
+  const BRANCHES = catalog.branches.map(([, name]) => ({ name, province: FILTER_PROVINCE }));
 
 
   const normalize = value =>
@@ -176,7 +169,7 @@
             <select id="apuyaBranch">
               <option value="">All Branches</option>
               ${BRANCHES.map(item =>
-                `<option value="${escapeHTML(item.name)}">${escapeHTML(item.name)}</option>`
+                `<option value="${escapeHTML(item.name)}">${escapeHTML(catalog.branchOptionLabel(item.name))}</option>`
               ).join("")}
             </select>
           </label>
@@ -243,7 +236,8 @@
     const dateFilter = $("apuyaDateRange");
     const message = $("apuyaFilterMessage");
 
-    const { role, branch: assignedBranch } = getRoleAndUser();
+    const { role, branch } = getRoleAndUser();
+    const assignedBranch = catalog.branchLabel(branch);
 
     const isOwner = ["owner", "admin"].includes(role);
     const isBranchLimited = [
@@ -288,7 +282,7 @@
 
       if (selected.branch) {
         if (rowBranch) {
-          if (rowBranch !== normalize(selected.branch)) return false;
+          if (catalog.branchKey(rowBranch) !== catalog.branchKey(selected.branch)) return false;
         } else if (!rowText.includes(normalize(selected.branch))) {
           return false;
         }

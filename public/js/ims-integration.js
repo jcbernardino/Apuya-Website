@@ -378,7 +378,7 @@
     $("imsDiscrepancyBadge").textContent = `${mismatches} Discrepancy${mismatches === 1 ? "" : "ies"}`;
 
     if (window.Data?.mode === "supabase" && state.liveFeedAvailable && state.liveHasEvents) {
-      setModeNote("is-connected", "DSS mirror is reachable. Connection details show the latest visible event by category. Check Feed only rereads DSS.");
+      setModeNote("is-connected", "Use the header link to confirm pending IMS updates. Check Feed reloads records already synced to DSS.");
     } else if (window.Data?.mode === "supabase" && state.liveFeedAvailable) {
       setModeNote("is-demo", "DSS mirror is reachable, but no source events are visible to this account yet. Check the IMS outbox if a saved record is missing.");
     } else if (window.Data?.mode === "supabase") {
@@ -405,7 +405,7 @@
           '<td><span class="ims-status ' + esc(run.status) + '">' + esc(statusLabel(run.status)) + '</span></td>' +
           '</tr>';
       }).join("") || '<tr><td colspan="5" class="ims-empty">' +
-        (state.liveFeedAvailable ? "No IMS sync events have arrived yet. New source updates will appear here automatically." : "No sync history is available. Select Check Feed to retry reading the DSS mirror.") +
+        (state.liveFeedAvailable ? "No IMS sync events have arrived yet. Use the header link to review pending updates." : "No sync history is available. Select Check Feed to retry reading the DSS mirror.") +
         '</td></tr>';
     }
 
@@ -452,7 +452,7 @@
     }
     if (modalMessage) {
       modalMessage.textContent = state.liveFeedAvailable
-        ? `${sourceEventSummary(state.liveRows)}. These timestamps describe events visible to your account. Check Feed only rereads DSS; it does not start a sync job in IMS. If a saved record is missing, check the IMS outbox delivery status.`
+        ? `${sourceEventSummary(state.liveRows)}. These timestamps describe events visible to your account. Check Feed only rereads DSS; it does not start a sync job in IMS. Use the header link to review and confirm pending updates.`
         : "The DSS mirror could not be read. Check your connection, session, or IMS Sync permission, then select Check Feed to retry.";
     }
     renderBranchFilter();
@@ -471,14 +471,23 @@
     const select = $("imsBranchFilter");
     if (!select) return;
     const selected = select.value;
-    const branches = new Set();
-    [...state.liveRows, ...state.runs, ...state.records].forEach((row) => {
-      const branch = String(row.branch || row.scope_branch || "").trim();
-      if (branch) branches.add(branch);
-    });
-    const sorted = [...branches].sort((a, b) => a.localeCompare(b));
-    select.innerHTML = `<option value="">All branches</option>${sorted.map((branch) => `<option value="${esc(branch)}">${esc(branch)}</option>`).join("")}`;
-    if (sorted.some((branch) => branch.toLowerCase() === selected.toLowerCase())) select.value = selected;
+    const catalog = window.ApuyaImsCatalog;
+    const user = window.Data?.user;
+    const allBranches = !user || ["owner", "admin"].includes(user.role);
+    const branches = new Map();
+    for (const [, name] of catalog.branches) {
+      if (allBranches || catalog.branchKey(name) === catalog.branchKey(user.branch)) {
+        branches.set(catalog.branchKey(name), name);
+      }
+    }
+    for (const row of [...state.liveRows, ...state.runs, ...state.records]) {
+      const name = row.branch || row.scope_branch;
+      const key = catalog.branchKey(name);
+      if (key && key !== "MAIN" && !branches.has(key)) branches.set(key, catalog.branchLabel(name));
+    }
+    select.replaceChildren(new Option("All branches", ""));
+    for (const [key, name] of branches) select.add(new Option(catalog.branchOptionLabel(name), key));
+    if (branches.has(selected)) select.value = selected;
   }
 
   function dateRangeBounds() {
@@ -498,10 +507,10 @@
 
   function applyPageFilters() {
     const query = String($("pageSearch")?.value || "").trim().toLowerCase();
-    const branch = String($("imsBranchFilter")?.value || "").toLowerCase();
+    const branch = window.ApuyaImsCatalog.branchKey($("imsBranchFilter")?.value);
     const bounds = dateRangeBounds();
     document.querySelectorAll("[data-filter-item]").forEach((row) => {
-      const rowBranch = String(row.dataset.branch || "").toLowerCase();
+      const rowBranch = window.ApuyaImsCatalog.branchKey(row.dataset.branch);
       const rowDate = new Date(row.dataset.date || "");
       const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
       const matchesBranch = !branch || rowBranch === branch;
@@ -519,14 +528,14 @@
     const record = row.record_data || {};
     if (row.source_table === "inventory_entries") {
       return {
-        label: `Inventory · ${record.product || "Product"}`,
+        label: `Inventory · ${window.ApuyaImsCatalog.productLabel(record.product) || "Product"}`,
         detail: `Added ${Number(record.added_stock || 0)} · Sold ${Number(record.sold || 0)} · Actual ${Number(record.actual_count || 0)}`,
         date: record.entry_date
       };
     }
     if (row.source_table === "tank_transactions") {
       return {
-        label: `Tank movement · ${record.product || "Product"}`,
+        label: `Tank movement · ${window.ApuyaImsCatalog.productLabel(record.product) || "Product"}`,
         detail: `${record.rider ? `Rider ${record.rider} · ` : ""}Released ${Number(record.empties_released || 0)} · Returned ${Number(record.empties_returned || 0)}`,
         date: record.entry_date
       };
@@ -548,7 +557,7 @@
     } else body.innerHTML = state.liveRows.map((row) => {
       const summary = liveRecordSummary(row);
       return `<tr data-filter-item data-date="${esc(summary.date || row.source_event_at)}" data-branch="${esc(row.branch || "")}">
-        <td>${esc(row.branch || "—")}</td>
+        <td>${esc(window.ApuyaImsCatalog.branchLabel(row.branch) || "—")}</td>
         <td><strong>${esc(summary.label)}</strong><small class="ims-live-detail">${esc(summary.detail)}</small></td>
         <td>${esc(formatDate(summary.date || row.source_event_at))}</td>
         <td>${esc(formatTime(row.source_event_at))}</td>
