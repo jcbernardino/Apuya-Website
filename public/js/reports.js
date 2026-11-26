@@ -495,6 +495,146 @@
 
     const branchSel = document.getElementById("rpBranch");
 
+    function createBranchPicker(select) {
+      const field = select.closest(".fm-field");
+      const picker = el("div", "reports-branch-picker");
+      const trigger = el("button", "reports-branch-trigger", "Select branch");
+      trigger.type = "button";
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.setAttribute("aria-controls", "rpBranchOptions");
+
+      const panel = el("div", "reports-branch-panel");
+      panel.id = "rpBranchOptions";
+      panel.hidden = true;
+      const options = el("div", "reports-branch-options");
+      options.setAttribute("role", "group");
+      options.setAttribute("aria-label", "Branch options");
+      const footer = el("div", "reports-branch-pagination");
+      const back = el("button", "reports-branch-page", "Back");
+      const next = el("button", "reports-branch-page", "Next");
+      back.type = next.type = "button";
+      const counter = el("span", "reports-branch-page-count");
+      counter.setAttribute("aria-live", "polite");
+      footer.append(back, counter, next);
+      panel.append(options, footer);
+      select.hidden = true;
+      field.insertBefore(picker, select);
+      picker.append(trigger, select, panel);
+
+      const pageSize = 6;
+      let page = 0;
+      let openEvents = null;
+
+      function syncTrigger() {
+        const selected = select.selectedOptions[0]?.textContent || "Select branch";
+        trigger.textContent = selected;
+        trigger.setAttribute("aria-label", "Branch: " + selected);
+      }
+
+      function close(restoreFocus = false) {
+        if (panel.hidden) return false;
+        openEvents?.abort();
+        openEvents = null;
+        panel.hidden = true;
+        panel.classList.remove("opens-up");
+        panel.style.removeProperty("--reports-branch-room");
+        picker.classList.remove("is-open");
+        trigger.setAttribute("aria-expanded", "false");
+        if (restoreFocus) trigger.focus({ preventScroll: true });
+        return true;
+      }
+
+      function render() {
+        const choices = [...select.options].filter((option) => option.value && !option.disabled);
+        const total = Math.max(1, Math.ceil(choices.length / pageSize));
+        page = Math.min(page, total - 1);
+        const start = page * pageSize;
+        options.replaceChildren(...choices.slice(start, start + pageSize).map((option) => {
+          const button = el("button", "reports-branch-option", option.textContent);
+          button.type = "button";
+          button.setAttribute("aria-pressed", String(option.value === select.value));
+          button.addEventListener("click", () => {
+            select.value = option.value;
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+            close(true);
+          });
+          return button;
+        }));
+        back.setAttribute("aria-disabled", String(page === 0));
+        next.setAttribute("aria-disabled", String(page === total - 1));
+        counter.textContent = "Page " + (page + 1) + " of " + total;
+      }
+
+      function updatePosition() {
+        const rect = trigger.getBoundingClientRect();
+        const headerBottom = document.querySelector(".topbar")?.getBoundingClientRect().bottom || 0;
+        const above = Math.max(0, rect.top - Math.max(8, headerBottom + 8));
+        const below = Math.max(0, window.innerHeight - rect.bottom - 8);
+        const opensUp = below < 190 && above > below;
+        const available = opensUp ? above : below;
+        panel.classList.toggle("opens-up", opensUp);
+        panel.style.setProperty("--reports-branch-room", Math.max(0, Math.min(240, available - 6)) + "px");
+      }
+
+      function open() {
+        openEvents = new AbortController();
+        const { signal } = openEvents;
+        document.addEventListener("pointerdown", (event) => {
+          if (!picker.contains(event.target)) close();
+        }, { signal });
+        document.addEventListener("focusin", (event) => {
+          if (!picker.contains(event.target)) close();
+        }, { signal });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && close(true)) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }, { signal });
+        window.addEventListener("resize", updatePosition, { passive: true, signal });
+        window.addEventListener("scroll", () => close(), { capture: true, passive: true, signal });
+        render();
+        panel.hidden = false;
+        picker.classList.add("is-open");
+        trigger.setAttribute("aria-expanded", "true");
+        updatePosition();
+      }
+
+      back.addEventListener("click", () => {
+        if (page > 0) {
+          page -= 1;
+          render();
+        }
+      });
+      next.addEventListener("click", () => {
+        const total = Math.ceil([...select.options].filter((option) => option.value && !option.disabled).length / pageSize);
+        if (page + 1 < total) {
+          page += 1;
+          render();
+        }
+      });
+      trigger.addEventListener("click", () => {
+        if (!close()) open();
+      });
+      select.addEventListener("change", () => {
+        syncTrigger();
+        render();
+      });
+      picker.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown" && event.target === trigger) {
+          event.preventDefault();
+          if (panel.hidden) open();
+          options.querySelector("button")?.focus();
+        }
+      });
+
+      syncTrigger();
+      render();
+      return { render, syncTrigger };
+    }
+
+    const branchPicker = createBranchPicker(branchSel);
+
     const typeSel = document.getElementById("rpType");
     const rangeSel = document.getElementById("rpRange");
     const formatSel = document.getElementById("rpFormat");
@@ -600,13 +740,41 @@
 
     function updateBranchOptions() {
       const previous = branchSel.value;
-      const branches = Array.from(new Set(liveInventoryRows.map((row) => String(row.branch || "").trim()).filter(Boolean)))
-        .sort((a, b) => a.localeCompare(b));
+      const catalog = window.ApuyaImsCatalog;
+      const branchKey = (name) => catalog?.branchKey
+        ? catalog.branchKey(name)
+        : String(name || "").trim().replace(/[\s_]+/g, " ").toLocaleUpperCase();
+      const sourceBranches = new Map();
+      liveInventoryRows.forEach((row) => {
+        const name = String(row.branch || "").trim();
+        const key = branchKey(name);
+        if (name && key && key !== "MAIN" && !sourceBranches.has(key)) sourceBranches.set(key, name);
+      });
+
+      const available = new Map();
+      (catalog?.branches || []).forEach(([key, label]) => {
+        const normalized = branchKey(key);
+        if (!normalized || normalized === "MAIN") return;
+        const value = sourceBranches.get(normalized) || label;
+        const display = catalog?.branchOptionLabel ? catalog.branchOptionLabel(value) : label;
+        available.set(normalized, { value, display });
+      });
+      [...sourceBranches.entries()]
+        .filter(([key]) => !available.has(key))
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .forEach(([key, value]) => available.set(key, {
+          value,
+          display: catalog?.branchOptionLabel ? catalog.branchOptionLabel(value) : value,
+        }));
+
+      const branches = [...available.values()];
       branchSel.replaceChildren(new Option("Select branch", "", true, true));
       branchSel.options[0].disabled = true;
       branchSel.add(new Option("All Branch", "All Branch"));
-      branches.forEach((name) => branchSel.add(new Option(name, name)));
-      branchSel.value = branches.includes(previous) || previous === "All Branch" ? previous : "";
+      branches.forEach(({ value, display }) => branchSel.add(new Option(display, value)));
+      branchSel.value = branches.some(({ value }) => value === previous) || previous === "All Branch" ? previous : "";
+      branchPicker.render();
+      branchPicker.syncTrigger();
     }
 
     renderLiveOverview = () => {
@@ -829,6 +997,8 @@
       customStartDate = customEndDate = "";
       syncCustomRangeLabel();
       branchSel.value = "";
+      branchPicker.syncTrigger();
+      branchPicker.render();
       formatSel.value = "";
       refreshPreviewState();
       setStatus("Selections cleared. Choose a report type, date range, and branch to start again.", "info");
