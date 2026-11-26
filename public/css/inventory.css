@@ -457,6 +457,115 @@
   max-width: 520px;
 }
 
+.dss-product-picker {
+  min-width: 0;
+}
+
+.ims-product-picker {
+  width: min(238px, 100%);
+}
+
+.dss-product-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1.5px solid var(--teal-line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font: 400 13px/1.3 Inter, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.dss-product-trigger::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-right: 1.5px solid var(--teal-ink);
+  border-bottom: 1.5px solid var(--teal-ink);
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.dss-product-trigger[aria-expanded="true"]::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.dss-product-panel {
+  margin-top: 5px;
+  padding: 6px;
+  border: 1px solid var(--teal-line);
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 4px 14px #00282612;
+  scroll-margin-bottom: 12px;
+}
+
+.dss-product-picker [hidden] { display: none; }
+
+.dss-product-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.dss-product-option,
+.dss-product-page-button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 5px;
+  border: 1px solid var(--teal-line);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--teal-ink);
+  font: 600 11px/1.25 Inter, sans-serif;
+  cursor: pointer;
+}
+
+.dss-product-option {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.dss-product-option:hover,
+.dss-product-option[aria-pressed="true"],
+.dss-product-page-button:not([aria-disabled="true"]):hover {
+  background: #e6f6f4;
+  border-color: var(--teal);
+}
+
+.dss-product-picker button:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.dss-product-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--teal-line);
+}
+
+.dss-product-page-button[aria-disabled="true"] {
+  opacity: .5;
+  cursor: default;
+}
+
+.dss-product-page-count {
+  color: var(--teal-ink);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 @media (max-width: 900px) {
   .tank-grid {
     grid-template-columns: 1fr;
