@@ -30,6 +30,10 @@ window.Access = (function () {
     return features.some(can);
   }
 
+  function canWriteInventoryRecords() {
+    return role === "inventory_checker";
+  }
+
   function hasCachedPermissions(snapshot, expectedRole) {
     return Boolean(
       snapshot &&
@@ -191,5 +195,5 @@ window.Access = (function () {
     return { role: role, allowed: Object.assign({}, allowed) };
   }
 
-  return { init: init, refresh: refresh, can: can, canAny: canAny, apply: apply, snapshot: snapshot, get role() { return role; } };
+  return { init: init, refresh: refresh, can: can, canAny: canAny, canWriteInventoryRecords: canWriteInventoryRecords, apply: apply, snapshot: snapshot, get role() { return role; } };
 })();

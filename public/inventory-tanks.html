@@ -15,7 +15,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/ims-catalog.js?v=confirmed-sync-v1"></script>
   <script src="js/data.js?v=confirmed-sync-v1"></script>
-  <script src="js/access.js?v=20261120-role-access-sync"></script>
+  <script src="js/access.js?v=20261126-checker-stock-role-v1"></script>
   <link rel="stylesheet" href="css/manual-sync.css?v=confirmed-sync-v1">
 </head>
 <body>
@@ -315,7 +315,8 @@
             <h2 class="section-title" id="invTitle">Inventory Status &mdash; All Branches</h2>
             <div class="head-actions">
               <span class="chip">Confidence: Avg 87%</span>
-              <button class="btn-add" type="button" id="addStockBtn"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Stock Record</button>
+              <span class="chip" id="stockReadOnlyNote" hidden>View-only: Inventory Checker enters stock records.</span>
+              <button class="btn-add" type="button" id="addStockBtn" hidden style="display:none"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Stock Record</button>
             </div>
           </div>
           <section class="card">
@@ -351,7 +352,7 @@
                     <th scope="col">Variance</th>
                     <th scope="col">Safety Level</th>
                     <th scope="col" class="ta-center">Status</th>
-                    <th scope="col" class="ta-center">Actions</th>
+                    <th scope="col" class="ta-center" id="inventoryActionsHead">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="invBody" aria-busy="true">
@@ -468,7 +469,7 @@
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
   <script src="js/portal.js?v=confirmed-sync-v1"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/inventory.js?v=dss-stock-entry-v1"></script>
+  <script src="js/inventory.js?v=20261126-checker-stock-role-v1"></script>
   <script src="js/filters.js?v=confirmed-sync-v1"></script>
 </body>
 </html>

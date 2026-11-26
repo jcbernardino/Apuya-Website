@@ -549,14 +549,46 @@
   }
 
   /* ---------------- inventory ---------------- */
+  function canWriteStockRecords() {
+    return Boolean(window.Access && typeof Access.canWriteInventoryRecords === "function" && Access.canWriteInventoryRecords());
+  }
+
+  function syncStockWriteControls(canWrite) {
+    const allowed = canWrite == null ? canWriteStockRecords() : Boolean(canWrite);
+    const addButton = document.getElementById("addStockBtn");
+    const readOnlyNote = document.getElementById("stockReadOnlyNote");
+    const actionsHead = document.getElementById("inventoryActionsHead");
+
+    if (addButton) {
+      addButton.hidden = !allowed;
+      addButton.style.display = allowed ? "" : "none";
+    }
+    if (readOnlyNote) {
+      readOnlyNote.hidden = allowed;
+      readOnlyNote.style.display = allowed ? "none" : "";
+    }
+    if (actionsHead) {
+      actionsHead.hidden = !allowed;
+      actionsHead.style.display = allowed ? "" : "none";
+    }
+    return allowed;
+  }
+
+  function requireStockWriteAccess() {
+    if (canWriteStockRecords()) return true;
+    Portal.toast("Only the Inventory Checker can add or change stock records.", 4800);
+    return false;
+  }
   function renderInventory() {
+    const canWrite = canWriteStockRecords();
+    syncStockWriteControls(canWrite);
     const body = document.getElementById("invBody");
     Portal.finishTableLoad(body);
     const bullets = document.getElementById("bulletList");
     body.replaceChildren();
     bullets.querySelectorAll(".bullet-row").forEach((n) => n.remove());
 
-    if (inventory.length === 0) body.appendChild(emptyRow(11, "No stock records yet. Use \u201CAdd Stock Record\u201D."));
+    if (inventory.length === 0) body.appendChild(emptyRow(canWrite ? 11 : 10, canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records."));
 
     inventory.forEach((r) => {
       const st = stockStatus(r);
@@ -579,12 +611,14 @@
         td(num(r.safety)),
         td(badge(st.label, st.badge), "ta-center")
       );
-      const actions = el("div", "row-btns");
-      actions.append(
-        iconBtn("edit", "Edit " + r.product + " stock at " + r.branch, "", () => editStock(r)),
-        iconBtn("trash", "Remove " + r.product + " stock at " + r.branch, "danger", () => removeStock(r))
-      );
-      tr.appendChild(td(actions, "ta-center"));
+      if (canWrite) {
+        const actions = el("div", "row-btns");
+        actions.append(
+          iconBtn("edit", "Edit " + r.product + " stock at " + r.branch, "", () => editStock(r)),
+          iconBtn("trash", "Remove " + r.product + " stock at " + r.branch, "danger", () => removeStock(r))
+        );
+        tr.appendChild(td(actions, "ta-center"));
+      }
       body.appendChild(tr);
 
     });
@@ -616,7 +650,7 @@
     });
 
     const empty = document.getElementById("invEmpty");
-    empty.textContent = inventory.length ? "No stock records match the selected filters." : "No stock records yet. Use \u201CAdd Stock Record\u201D.";
+    empty.textContent = inventory.length ? "No stock records match the selected filters." : (canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records.");
     if (window.ApuyaFilters) window.ApuyaFilters.apply();
     else applyStockTraceFilters();
     body.setAttribute("aria-busy", "false");
@@ -687,6 +721,7 @@
   }
 
   function addStock() {
+    if (!requireStockWriteAccess()) return;
     openForm({
       title: "Add Stock Record",
       note: "Save one record per product, branch and batch. Variance compares the physical tank count with the remaining quantity recorded by IMS; saving an existing batch updates its counts.",
@@ -695,6 +730,7 @@
       confirmText: "Save Record",
       validate: (v) => validateBatchNumber(v, null, true),
       onSave: async (v) => {
+        if (!requireStockWriteAccess()) return;
         try {
           const existing = inventory.find(
             (r) => r.product === v.product && r.branch.toLowerCase() === v.branch.toLowerCase() &&
@@ -721,12 +757,14 @@
   }
 
   function editStock(r) {
+    if (!requireStockWriteAccess()) return;
     openForm({
       title: "Edit Batch \u2014 " + (r.batchNumber || r.product + " \u00B7 " + r.branch),
       fields: stockFields(true),
       values: r,
       validate: (v) => validateBatchNumber(v, r),
       onSave: async (v) => {
+        if (!requireStockWriteAccess()) return;
         try {
           r.beginning = v.beginning;
           r.additional = v.additional;
@@ -747,6 +785,7 @@
   }
 
   async function removeStock(r) {
+    if (!requireStockWriteAccess()) return;
     const yes = await Portal.confirm({
       title: "Remove this stock record?",
       body: r.product + " stock at " + r.branch + " will be removed from the list.",
