@@ -317,9 +317,19 @@
       const topEdge = Math.max(0, topbar?.getBoundingClientRect().bottom ?? 0) + gap;
       const bottomEdge = viewport.clientHeight - gap;
       const rect = anchor.getBoundingClientRect();
-      if (rect.bottom <= topEdge || rect.top >= bottomEdge || bottomEdge - topEdge < 100) return;
+      const listRect = list.getBoundingClientRect();
+      const contentRect = anchor.closest(".dl-item-content").getBoundingClientRect();
+      const visibleTop = Math.max(topEdge, listRect.top, contentRect.top);
+      const visibleBottom = Math.min(bottomEdge, listRect.bottom, contentRect.bottom);
+      if (rect.bottom <= visibleTop || rect.top >= visibleBottom || bottomEdge - topEdge < 100) {
+        if (activePreview?.panel === panel) hideRoutePreview();
+        return;
+      }
 
-      if (activePreview?.panel !== panel) hideRoutePreview();
+      const opening = activePreview?.panel !== panel;
+      const previousWidth = panel.offsetWidth;
+      const previousHeight = panel.offsetHeight;
+      if (opening) hideRoutePreview();
       const width = Math.min(300, rightEdge - leftEdge);
       panel.style.width = width + "px";
       panel.style.maxHeight = bottomEdge - topEdge + "px";
@@ -337,15 +347,22 @@
       panel.style.top = Math.min(bottomEdge - height, Math.max(topEdge, top)) + "px";
       panel.classList.add("is-visible");
       panel.setAttribute("aria-hidden", "false");
-      activePreview = { anchor, panel };
-      window.requestAnimationFrame(() => {
-        if (activePreview?.panel !== panel) return;
-        mini.map.invalidateSize({ pan: false });
-        mini.map.fitBounds(L.latLngBounds(mini.plan.coords), { padding: [12, 12], maxZoom: 11, animate: false });
-      });
+      activePreview = { anchor, panel, mini };
+      if (opening || width !== previousWidth || height !== previousHeight) {
+        window.requestAnimationFrame(() => {
+          if (activePreview?.panel !== panel) return;
+          mini.map.invalidateSize({ pan: false });
+          mini.map.fitBounds(L.latLngBounds(mini.plan.coords), { padding: [12, 12], maxZoom: 11, animate: false });
+        });
+      }
     }
 
-    window.addEventListener("scroll", hideRoutePreview, { capture: true, passive: true });
+    window.addEventListener("scroll", () => {
+      if (!activePreview) return;
+      const { anchor, panel, mini } = activePreview;
+      if (document.activeElement === anchor) showRoutePreview(anchor, panel, mini);
+      else hideRoutePreview();
+    }, { capture: true, passive: true });
     window.addEventListener("resize", hideRoutePreview, { passive: true });
     document.addEventListener("pointerdown", (event) => {
       if (activePreview && !activePreview.anchor.contains(event.target)) hideRoutePreview();
