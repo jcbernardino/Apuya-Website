@@ -47,46 +47,60 @@ window.Fleet = (function () {
     return current > 0 && current < 100 ? current : 50;
   }
 
+  /* ---------------- routes ---------------- */
+  function routeOf(t) {
+    return t.route && t.route.length >= 2 ? t.route : [PLACES[t.from], PLACES[t.to]];
+  }
+
+  // Measure each leg so playback follows the road, including bends.
+  function measureRoute(coords) {
+    if (!Array.isArray(coords) || coords.length < 2 ||
+        coords.some((p) => !Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) return null;
+
+    const radians = Math.PI / 180;
+    const cumulative = [0];
+    for (let i = 1; i < coords.length; i++) {
+      const [lat1, lon1] = coords[i - 1];
+      const [lat2, lon2] = coords[i];
+      const a = Math.sin((lat2 - lat1) * radians / 2) ** 2 +
+        Math.cos(lat1 * radians) * Math.cos(lat2 * radians) * Math.sin((lon2 - lon1) * radians / 2) ** 2;
+      const segmentKm = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(a)));
+      cumulative.push(cumulative[i - 1] + segmentKm);
+    }
+    const totalKm = cumulative[cumulative.length - 1];
+    if (!(totalKm > 0)) return null;
+
+    function pointAtKm(km) {
+      if (km <= 0) return { pos: coords[0], index: 0 };
+      if (km >= totalKm) return { pos: coords[coords.length - 1], index: coords.length - 2 };
+      let left = 1;
+      let right = cumulative.length - 1;
+      while (left < right) {
+        const middle = (left + right) >> 1;
+        if (cumulative[middle] < km) left = middle + 1;
+        else right = middle;
+      }
+      const index = left - 1;
+      const fraction = (km - cumulative[index]) / (cumulative[left] - cumulative[index]);
+      const [lat, lon] = coords[index];
+      const [nextLat, nextLon] = coords[left];
+      return { pos: [lat + (nextLat - lat) * fraction, lon + (nextLon - lon) * fraction], index };
+    }
+
+    return { coords, totalKm, pointAtKm };
+  }
+
   function statusForProgress(p) {
     if (p <= 0) return "pending";
     if (p >= 100) return "closed";
     return "enroute";
   }
 
-  /* ---------------- routes ---------------- */
-  function routeOf(t) {
-    return t.route && t.route.length >= 2 ? t.route : [PLACES[t.from], PLACES[t.to]];
-  }
-
-  function dist(a, b) {
-    const k = Math.cos(((a[0] + b[0]) / 2) * (Math.PI / 180));
-    const dx = (b[1] - a[1]) * k;
-    const dy = b[0] - a[0];
-    return Math.sqrt(dx * dx + dy * dy);
-  }
-
-  // Point pct% along a polyline, plus how many vertices were passed.
   function pointAt(route, pct) {
-    if (route.length < 2) return { pos: route[0], index: 0 };
-    const seg = [];
-    let total = 0;
-    for (let i = 1; i < route.length; i++) {
-      const d = dist(route[i - 1], route[i]);
-      seg.push(d);
-      total += d;
-    }
-    let target = (total * Math.max(0, Math.min(100, pct))) / 100;
-    for (let i = 0; i < seg.length; i++) {
-      if (target <= seg[i] || i === seg.length - 1) {
-        const t = seg[i] === 0 ? 0 : Math.min(1, target / seg[i]);
-        return {
-          pos: [route[i][0] + (route[i + 1][0] - route[i][0]) * t, route[i][1] + (route[i + 1][1] - route[i][1]) * t],
-          index: i,
-        };
-      }
-      target -= seg[i];
-    }
-    return { pos: route[route.length - 1], index: route.length - 2 };
+    const measured = measureRoute(route);
+    if (!measured) return { pos: route[0], index: 0 };
+    const ratio = Math.max(0, Math.min(100, Number(pct) || 0)) / 100;
+    return measured.pointAtKm(measured.totalKm * ratio);
   }
 
   // Road route from the free OSRM demo server; falls back to a straight line.
@@ -128,9 +142,10 @@ window.Fleet = (function () {
     TRIP_STATUS: TRIP_STATUS,
     vehicleLabel: vehicleLabel,
     progressForStatus: progressForStatus,
-    statusForProgress: statusForProgress,
     routeOf: routeOf,
+    measureRoute: measureRoute,
     pointAt: pointAt,
+    statusForProgress: statusForProgress,
     ensureRoute: ensureRoute,
   };
 })();

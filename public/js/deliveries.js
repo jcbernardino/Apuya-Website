@@ -18,6 +18,13 @@
   };
 
   const MAP_STATUS = Fleet.MAP_STATUS;
+  const DEMO_KM_PER_SECOND = 1;
+
+  function kilometersLeft(value) {
+    if (value === 0) return "0 km remaining";
+    if (value < 0.05) return "<0.1 km remaining";
+    return value.toFixed(1) + " km remaining";
+  }
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -68,6 +75,11 @@
     const layers = {}; // trip id -> layerGroup + marker
     const miniMaps = {}; // trip id -> compact live route preview
     const saveTimers = {};
+    const routePlans = new WeakMap();
+    const demos = new Map();
+    const tripControls = new Map();
+    let demoFrame = 0;
+    let lastDemoPaint = 0;
     let vehicleCount = null;
 
     function fail(err, what) {
@@ -75,7 +87,7 @@
       Portal.toast("Couldn't " + what + ": " + (err && err.message ? err.message : "please try again"), 5200);
     }
 
-    // Saves are debounced so dragging the progress slider doesn't hit the database on every pixel.
+    // Only explicit trip status changes are saved.
     function scheduleSave(t) {
       window.clearTimeout(saveTimers[t.id]);
       saveTimers[t.id] = window.setTimeout(() => {
@@ -98,6 +110,94 @@
     function stopTripsFallbackPolling() {
       window.clearInterval(tripsPollTimer);
       tripsPollTimer = null;
+    }
+
+    function routePlan(t) {
+      const cached = routePlans.get(t);
+      if (cached && cached.source === t.route) return cached.plan;
+      const plan = Fleet.measureRoute(Fleet.routeOf(t));
+      routePlans.set(t, { source: t.route, plan });
+      return plan;
+    }
+
+    function routeView(t, now = performance.now()) {
+      const demo = demos.get(t.id);
+      const plan = demo?.plan || routePlan(t);
+      if (!plan) return null;
+      const savedRatio = Math.max(0, Math.min(100, Number(t.progress) || 0)) / 100;
+      const distance = demo
+        ? Math.min(plan.totalKm, Math.max(0, now - demo.startedAt) / 1000 * DEMO_KM_PER_SECOND)
+        : plan.totalKm * savedRatio;
+      const remaining = Math.max(0, plan.totalKm - distance);
+      const point = plan.pointAtKm(distance);
+      return {
+        plan,
+        point,
+        percent: distance / plan.totalKm * 100,
+        remaining,
+        demo,
+        running: Boolean(demo && remaining > 0),
+      };
+    }
+
+    function demoLabel(view) {
+      return view?.demo ? (view.running ? "Demo moving" : "Demo arrived") : "";
+    }
+
+    function distanceLabel(view) {
+      const estimate = view.plan.coords.length === 2 && view.remaining > 0 ? "≈ " : "";
+      return estimate + kilometersLeft(view.remaining);
+    }
+
+    function updateTripControls(t, view) {
+      const controls = tripControls.get(t.id);
+      if (!controls) return;
+      controls.meter.value = view?.percent ?? 0;
+      controls.distance.textContent = view ? distanceLabel(view) : "Route distance unavailable";
+      const label = view?.running ? "Demo moving · 1 km/s" : demoLabel(view);
+      if (controls.demoStatus.textContent !== label) controls.demoStatus.textContent = label;
+      controls.demoButton.disabled = !view;
+      const action = view?.running ? "Stop demo" : view?.demo ? "Replay demo" : "Start demo";
+      if (controls.demoButton.textContent !== action) controls.demoButton.textContent = action;
+    }
+
+    function paintTrip(t, view) {
+      const layer = layers[t.id];
+      if (layer && layer.plan !== view?.plan) {
+        drawTrip(t, view);
+        return;
+      }
+      updateTripControls(t, view);
+      updateMiniMap(t, view);
+      if (!layer || !view) return;
+      const { plan, point } = view;
+      layer.traveled.setLatLngs(plan.coords.slice(0, point.index + 1).concat([point.pos]));
+      layer.marker.setLatLng(point.pos);
+      layer.distance.textContent = (view.demo ? demoLabel(view) + " · " : "") + distanceLabel(view);
+    }
+
+    function animateDemos(now) {
+      demoFrame = 0;
+      if (now - lastDemoPaint >= 70) {
+        lastDemoPaint = now;
+        for (const t of trips) {
+          const demo = demos.get(t.id);
+          if (!demo?.playing) continue;
+          const view = routeView(t, now);
+          demo.playing = view.running;
+          paintTrip(t, view);
+        }
+      }
+      if ([...demos.values()].some((demo) => demo.playing)) demoFrame = requestAnimationFrame(animateDemos);
+    }
+
+    function startDemo(t) {
+      const plan = routePlan(t);
+      if (!plan) return;
+      const startedAt = performance.now();
+      demos.set(t.id, { plan, startedAt, playing: true, from: t.from, to: t.to });
+      paintTrip(t, routeView(t, startedAt));
+      if (!demoFrame) demoFrame = requestAnimationFrame(animateDemos);
     }
 
     /* ---------------- map legend ---------------- */
@@ -132,24 +232,20 @@
       });
     }
 
-    function updateMiniMap(t) {
+    function updateMiniMap(t, view) {
       const preview = miniMaps[t.id];
-      if (!preview) return;
-      const route = Fleet.routeOf(t);
-      if (!route || route.length < 2) return;
-
-      const here = Fleet.pointAt(route, t.progress);
-      const traveled = route.slice(0, here.index + 1).concat([here.pos]);
-      preview.route.setLatLngs(route);
-      preview.traveled.setLatLngs(traveled);
-      preview.start.setLatLng(route[0]);
-      preview.end.setLatLng(route[route.length - 1]);
-      preview.vehicle.setLatLng(here.pos);
-      const routeKey = [route.length, route[0].join(","), route[route.length - 1].join(",")].join("|");
-      if (preview.routeKey !== routeKey) {
+      if (!preview || !view) return;
+      const { plan, point } = view;
+      const route = plan.coords;
+      if (preview.plan !== plan) {
+        preview.route.setLatLngs(route);
+        preview.start.setLatLng(route[0]);
+        preview.end.setLatLng(route[route.length - 1]);
         preview.map.fitBounds(L.latLngBounds(route), { padding: [12, 12], maxZoom: 11, animate: false });
-        preview.routeKey = routeKey;
+        preview.plan = plan;
       }
+      preview.traveled.setLatLngs(route.slice(0, point.index + 1).concat([point.pos]));
+      preview.vehicle.setLatLng(point.pos);
       if (preview.pinStatus !== t.status) {
         preview.vehicle.setIcon(L.divIcon({
           className: "dl-mini-vehicle-wrap",
@@ -159,14 +255,15 @@
         }));
         preview.pinStatus = t.status;
       }
-      preview.progress.textContent = MAP_STATUS[t.status].label + " · " + Math.round(t.progress) + "%";
+      preview.progress.textContent = (demoLabel(view) || MAP_STATUS[t.status].label) + " · " + distanceLabel(view);
       preview.progress.className = "dl-map-progress " + MAP_STATUS[t.status].badge;
     }
 
     function initMiniMap(t, container, progressLabel) {
       if (!window.L || !container) return;
-      const route = Fleet.routeOf(t);
-      if (!route || route.length < 2 || route.some((point) => !point || !Number.isFinite(point[0]) || !Number.isFinite(point[1]))) return;
+      const view = routeView(t);
+      if (!view) return;
+      const route = view.plan.coords;
 
       const mini = L.map(container, {
         zoomControl: false,
@@ -190,12 +287,12 @@
       const endpointOptions = { radius: 4, color: "#0a6b65", weight: 1.5, fillColor: "#fff", fillOpacity: 1 };
       const start = L.circleMarker(route[0], endpointOptions).bindTooltip("From: " + t.from, { direction: "top" }).addTo(mini);
       const end = L.circleMarker(route[route.length - 1], endpointOptions).bindTooltip("To: " + t.to, { direction: "top" }).addTo(mini);
-      const vehicle = L.marker(Fleet.pointAt(route, t.progress).pos, { keyboard: false }).addTo(mini);
+      const vehicle = L.marker(view.point.pos, { keyboard: false }).addTo(mini);
       const bounds = L.latLngBounds(route);
       mini.fitBounds(bounds, { padding: [12, 12], maxZoom: 11 });
 
-      miniMaps[t.id] = { map: mini, route: routeLine, traveled: traveledLine, start: start, end: end, vehicle: vehicle, progress: progressLabel, routeKey: null, pinStatus: null };
-      updateMiniMap(t);
+      miniMaps[t.id] = { map: mini, route: routeLine, traveled: traveledLine, start: start, end: end, vehicle: vehicle, progress: progressLabel, plan: view.plan, pinStatus: null };
+      updateMiniMap(t, view);
       window.setTimeout(() => mini.invalidateSize({ pan: false }), 80);
     }
 
@@ -220,11 +317,13 @@
       row("Vehicle use", Fleet.vehicleLabel(t));
       row("Plate number", t.plate);
       row("Route", t.from + " \u2192 " + t.to);
-      row("Status", MAP_STATUS[t.status].label + " (" + Math.round(t.progress) + "%)");
+      row("Status", MAP_STATUS[t.status].label);
+      const distance = el("div", "rider-popup-distance");
+      box.appendChild(distance);
       row("Full goods", String(t.full));
       if (t.approved && t.empties > 0) row("Empty tanks", t.empties + " picked up (approved)");
       else row("Empty tanks", t.empties == null ? "not recorded yet" : t.empties + " recorded, waiting for approval");
-      return box;
+      return { box, distance };
     }
 
     function pickupPopup(t) {
@@ -249,20 +348,22 @@
       delete layers[id];
     }
 
-    function drawTrip(t) {
-      updateMiniMap(t);
+    function drawTrip(t, view = routeView(t)) {
+      updateTripControls(t, view);
+      updateMiniMap(t, view);
       if (!map || !window.L) return;
       removeLayers(t.id);
+      if (!view) return;
 
-      const route = Fleet.routeOf(t);
+      const route = view.plan.coords;
       const group = L.layerGroup().addTo(map);
       const st = MAP_STATUS[t.status];
 
       L.polyline(route, { color: "#0a6b65", weight: 4, opacity: 0.35, dashArray: "8 8" }).addTo(group);
 
-      const here = Fleet.pointAt(route, t.progress);
-      const done = route.slice(0, here.index + 1).concat([here.pos]);
-      L.polyline(done, { color: "#00857e", weight: 5, opacity: 0.95 }).addTo(group);
+      const { point } = view;
+      const done = route.slice(0, point.index + 1).concat([point.pos]);
+      const traveled = L.polyline(done, { color: "#00857e", weight: 5, opacity: 0.95 }).addTo(group);
 
       [[route[0], "From: " + t.from], [route[route.length - 1], "To: " + t.to]].forEach((pt) => {
         L.circleMarker(pt[0], { radius: 6, color: "#0a6b65", weight: 2, fillColor: "#fff", fillOpacity: 1 })
@@ -293,12 +394,14 @@
         iconAnchor: [20, 50],
         popupAnchor: [0, -46],
       });
-      const marker = L.marker(here.pos, { icon: icon, title: Fleet.vehicleLabel(t) + " - " + t.plate, zIndexOffset: 1000 })
-        .bindPopup(popupContent(t))
+      const { box, distance } = popupContent(t);
+      distance.textContent = (view.demo ? demoLabel(view) + " · " : "") + distanceLabel(view);
+      const marker = L.marker(point.pos, { icon: icon, title: Fleet.vehicleLabel(t) + " - " + t.plate, zIndexOffset: 1000 })
+        .bindPopup(box)
         .bindTooltip(t.plate, { permanent: true, direction: "right", offset: [16, -22], className: "rider-tip" })
         .addTo(group);
 
-      layers[t.id] = { group: group, marker: marker };
+      layers[t.id] = { group, marker, traveled, distance, plan: view.plan };
     }
 
     function redrawAll() {
@@ -309,7 +412,7 @@
     function locate(t) {
       if (!map || !layers[t.id]) return;
       if (host) host.scrollIntoView({ behavior: "smooth", block: "center" });
-      map.flyToBounds(L.latLngBounds(Fleet.routeOf(t)), { padding: [50, 50], maxZoom: 12 });
+      map.flyToBounds(L.latLngBounds(layers[t.id].plan.coords), { padding: [50, 50], maxZoom: 12 });
       window.setTimeout(() => layers[t.id] && layers[t.id].marker.openPopup(), 900);
     }
 
@@ -346,6 +449,7 @@
 
     function render() {
       clearMiniMaps();
+      tripControls.clear();
       list.querySelectorAll(".dl-item").forEach((n) => n.remove());
       empty.hidden = trips.length > 0;
       list.setAttribute("aria-busy", "false");
@@ -404,40 +508,42 @@
         Object.keys(MAP_STATUS).forEach((k) => sel.appendChild(new Option(MAP_STATUS[k].label, k)));
         sel.value = t.status;
 
-        const prog = el("label", "dl-progress");
-        const range = el("input");
-        range.type = "range";
-        range.min = "0";
-        range.max = "100";
-        range.step = "1";
-        range.value = String(Math.round(t.progress));
-        range.setAttribute("aria-label", "Progress along the route");
-        const pct = el("span", null, Math.round(t.progress) + "%");
-        prog.append(range, pct);
+        const prog = el("div", "dl-progress");
+        prog.tabIndex = 0;
+        const meter = el("progress", "dl-progress-meter");
+        meter.max = 100;
+        meter.setAttribute("aria-label", "Progress along the route");
+        const distance = el("span", "dl-distance");
+        const demoStatus = el("span", "dl-demo-status");
+        prog.append(meter, distance, demoStatus);
+
+        const demoButton = el("button", "dl-mini-btn", "Start demo");
+        demoButton.type = "button";
+        demoButton.title = "Play the route at 1 km per second";
+        demoButton.addEventListener("click", () => {
+          if (routeView(t)?.running) {
+            demos.delete(t.id);
+            paintTrip(t, routeView(t));
+          } else {
+            startDemo(t);
+          }
+        });
+        tripControls.set(t.id, { meter, distance, demoStatus, demoButton });
+        updateTripControls(t, routeView(t));
 
         let previewHideTimer;
 
-        function apply() {
-          t.status = Fleet.statusForProgress(t.progress);
+        sel.addEventListener("change", () => {
+          demos.delete(t.id);
+          t.status = sel.value;
+          t.progress = Fleet.progressForStatus(t.status, t.progress);
           if (t.status === "closed" && !t.timeOut) t.timeOut = nowHM();
-          sel.value = t.status;
-          range.value = String(Math.round(t.progress));
-          pct.textContent = Math.round(t.progress) + "%";
           badge.className = "badge " + MAP_STATUS[t.status].badge;
           badge.textContent = MAP_STATUS[t.status].label;
           drawTrip(t);
           scheduleSave(t);
           updateCount();
-        }
-
-        sel.addEventListener("change", () => {
-          t.progress = Fleet.progressForStatus(sel.value, t.progress);
-          apply();
-        });
-        range.addEventListener("input", () => {
-          showRoutePreview();
-          t.progress = Number(range.value);
-          apply();
+          if (t.status === "enroute") startDemo(t);
         });
 
         const locBtn = el("button", "dl-mini-btn", "Locate");
@@ -459,6 +565,7 @@
           try {
             await Data.trips.remove(t.id);
             removeLayers(t.id);
+            demos.delete(t.id);
             trips = trips.filter((x) => x.id !== t.id);
             render();
             Portal.toast("Trip removed.");
@@ -467,7 +574,7 @@
           }
         });
 
-        controls.append(sel, prog, locBtn, tripLink, delBtn);
+        controls.append(sel, prog, demoButton, locBtn, tripLink, delBtn);
         content.appendChild(controls);
 
         const preview = el("aside", "dl-route-preview");
@@ -524,14 +631,10 @@
           }, 850);
         }
 
-        range.addEventListener("pointerenter", showRoutePreview);
-        range.addEventListener("pointerleave", scheduleRoutePreviewHide);
-        range.addEventListener("pointerdown", showRoutePreview);
-        range.addEventListener("pointerup", scheduleRoutePreviewHide);
-        range.addEventListener("pointercancel", scheduleRoutePreviewHide);
-        range.addEventListener("focus", showRoutePreview);
-        range.addEventListener("blur", scheduleRoutePreviewHide);
-        range.addEventListener("change", scheduleRoutePreviewHide);
+        prog.addEventListener("pointerenter", showRoutePreview);
+        prog.addEventListener("pointerleave", scheduleRoutePreviewHide);
+        prog.addEventListener("focus", showRoutePreview);
+        prog.addEventListener("blur", scheduleRoutePreviewHide);
 
         item.append(content, preview);
         list.appendChild(item);
@@ -611,6 +714,7 @@
       Data.log("Added trip " + t.id + " \u2014 " + t.from + " \u2192 " + t.to + " (" + Fleet.vehicleLabel(t) + ", " + t.plate + ")");
       drawTrip(t);
       render();
+      startDemo(t);
 
       submit.disabled = false;
       submit.textContent = "Add Rider to Map";
@@ -645,6 +749,11 @@
       if (!trips.length) render();
       try {
         trips = await Data.trips.list();
+        const byId = new Map(trips.map((trip) => [trip.id, trip]));
+        for (const [id, demo] of demos) {
+          const trip = byId.get(id);
+          if (!trip || trip.from !== demo.from || trip.to !== demo.to) demos.delete(id);
+        }
         tripsLoadState = "ready";
         showError("");
         redrawAll();
@@ -694,6 +803,7 @@
     window.addEventListener("pagehide", () => {
       stopTripsFallbackPolling();
       stopTripUpdates();
+      cancelAnimationFrame(demoFrame);
     }, { once: true });
 
     // Arrived from the Trip table ("View on map"): zoom to that trip.
