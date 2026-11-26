@@ -28,7 +28,12 @@ $$;
 -- ---------- 2. Inventory per product and branch ----------
 create table if not exists public.inventory_records (
   id           uuid primary key default gen_random_uuid(),
-  product      text not null check (product in ('5kg', '11kg', '22kg', '50kg')),
+  product      text not null check (product in (
+    'T-PHNX', 'PREMIUM', 'T-GASUL', 'TOWN GRIPO', 'T-SOLANE', 'PHNX GRIPO', 'PHNX SALPAK', 'FIESTA',
+    '5kg', '11kg', 'TOWNPO', '50kg', 'MEDIUM', '2.7 KG', 'DEFECTIVE', 'PHNXPO',
+    'PHNXPAK', 'PHNX 50', 'ISLAND', 'ISLAND GAS', 'REGASCO', 'SEAGAS', 'PRYCEGAS', 'ECOSAVERS',
+    'PETRON', 'SOLANE', 'MABUHAY GAS', 'BRENT/SUPERKALAN', '22kg'
+  )),
   branch       text not null,
   beginning    integer not null check (beginning >= 0),
   additional   integer not null default 0 check (additional >= 0),

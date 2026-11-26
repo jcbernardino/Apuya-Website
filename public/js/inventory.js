@@ -5,7 +5,12 @@
 (function () {
   "use strict";
 
-  const PRODUCTS = ["5kg", "11kg", "22kg", "50kg"];
+  const TANK_SIZES = ["5kg", "11kg", "22kg", "50kg"];
+  const STOCK_PRODUCTS = window.ApuyaImsCatalog.stockProducts.map(([code, label]) => ({
+    value: TANK_SIZES.find((size) => size.toUpperCase() === code) || code,
+    label,
+  }));
+  STOCK_PRODUCTS.push({ value: "22kg", label: "22kg" });
   const BRANCHES = window.ApuyaImsCatalog.branches.map(([, label]) => label);
   const TANK_STATUS = {
     full: { label: "Full", badge: "badge-green", color: "#05d77f" },
@@ -510,7 +515,7 @@
 
   function stockFields(lockKeys) {
     return [
-      { key: "product", label: "Product", type: "select", options: PRODUCTS, readonly: lockKeys },
+      { key: "product", label: "Product", type: "select", options: STOCK_PRODUCTS, readonly: lockKeys },
       { key: "branch", label: "Branch", type: "text", list: BRANCHES, placeholder: "e.g. Daet", maxlength: 40, readonly: lockKeys },
       { key: "batchNumber", label: "Batch number", type: "text", placeholder: "e.g. BATCH-2026-001", maxlength: 40 },
       { key: "beginning", label: "Beginning stock", type: "number" },
@@ -780,7 +785,7 @@
       title: "Add Tank",
       fields: [
         { key: "id", label: "Tank ID", type: "text", placeholder: "e.g. TK-0090", maxlength: 12 },
-        { key: "size", label: "Size", type: "select", options: PRODUCTS },
+        { key: "size", label: "Size", type: "select", options: TANK_SIZES },
         { key: "status", label: "Status", type: "select", options: Object.keys(TANK_STATUS).map((k) => ({ value: k, label: TANK_STATUS[k].label })) },
         { key: "location", label: "Location", type: "text", list: BRANCHES, placeholder: "e.g. Daet", maxlength: 40 },
       ],
