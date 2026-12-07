@@ -33,6 +33,24 @@
   };
   const stampAgo = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
 
+  function localDateKey(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return "";
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function parseFilterDate(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return null;
+    const dateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (dateOnly) return new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 12, 0, 0);
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
   const state = {
     runs: [],
     records: [],
@@ -41,6 +59,8 @@
     remote: false,
     liveHasEvents: false,
     realtimeChannel: null,
+    realtimeDebounce: 0,
+    realtimePoll: 0,
     remoteUnavailable: false,
     moduleReadError: null,
     syncReadError: null,
@@ -49,6 +69,7 @@
     liveFeedError: null,
     lastCheckedAt: null,
     customDateBounds: null,
+    filterDate: "",
     loading: false,
     user: null,
     branch: "",
@@ -229,26 +250,57 @@
     render();
   }
 
+  function scheduleRealtimeReload() {
+    window.clearTimeout(state.realtimeDebounce);
+    state.realtimeDebounce = window.setTimeout(() => {
+      void reloadMonitorData().catch((error) => console.warn("[APUYA IMS] Live feed refresh failed:", error));
+    }, 250);
+  }
+
+  function startRealtimePolling() {
+    if (state.realtimePoll) return;
+    state.realtimePoll = window.setInterval(() => {
+      if (!document.hidden && window.Data?.mode === "supabase") {
+        void reloadMonitorData().catch((error) => console.warn("[APUYA IMS] Poll refresh failed:", error));
+      }
+    }, 30000);
+  }
+
+  function stopRealtimePolling() {
+    window.clearInterval(state.realtimePoll);
+    state.realtimePoll = 0;
+  }
+
   function connectRealtime() {
     const client = window.Data?.client;
     if (window.Data?.mode !== "supabase" || !client || state.realtimeChannel) return;
     state.realtimeChannel = client
       .channel("dss-ims-live-feed")
-      .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records" }, () => {
-        void reloadMonitorData().catch((error) => console.warn("[APUYA IMS] Live feed refresh failed:", error));
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "ims_sync_runs" }, () => {
-        void reloadMonitorData().catch((error) => console.warn("[APUYA IMS] Sync history refresh failed:", error));
-      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "ims_live_records" }, scheduleRealtimeReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "ims_sync_runs" }, scheduleRealtimeReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "ims_transaction_records" }, scheduleRealtimeReload)
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
+          stopRealtimePolling();
           renderConnectionStatus();
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           // A realtime subscription can be unavailable while the authenticated
           // live-feed query still works. Keep connection state tied to that query.
+          startRealtimePolling();
           renderConnectionStatus();
         }
       });
+  }
+
+  function cleanupRealtime() {
+    window.clearTimeout(state.realtimeDebounce);
+    state.realtimeDebounce = 0;
+    stopRealtimePolling();
+    const client = window.Data?.client;
+    if (state.realtimeChannel && client && typeof client.removeChannel === "function") {
+      client.removeChannel(state.realtimeChannel);
+    }
+    state.realtimeChannel = null;
   }
 
   async function loadData() {
@@ -352,7 +404,7 @@
     const totalReceived = runs.reduce((sum, run) => sum + Number(run.records_received || 0), 0);
     const successfulRuns = runs.filter((run) => run.status === "success" || run.status === "warning").length;
     const rate = runs.length ? Math.round((successfulRuns / runs.length) * 100) : 0;
-    const todayRuns = runs.filter((run) => String(run.started_at || "").slice(0, 10) === todayISO());
+    const todayRuns = runs.filter((run) => localDateKey(run.started_at) === todayISO());
     const todaySuccesses = todayRuns.filter((run) => run.status === "success" || run.status === "warning").length;
     const todayFailures = todayRuns.filter((run) => run.status === "failed").length;
     const todayTotal = todaySuccesses + todayFailures;
@@ -375,7 +427,7 @@
     $("imsMismatchCount").textContent = mismatches.toLocaleString("en-PH");
     $("imsPendingCount").textContent = pending.toLocaleString("en-PH");
     $("imsSyncCount").textContent = runs.length.toLocaleString("en-PH");
-    $("imsDiscrepancyBadge").textContent = `${mismatches} Discrepancy${mismatches === 1 ? "" : "ies"}`;
+    $("imsDiscrepancyBadge").textContent = `${mismatches} ${mismatches === 1 ? "Discrepancy" : "Discrepancies"}`;
 
     if (window.Data?.mode === "supabase" && state.liveFeedAvailable && state.liveHasEvents) {
       setModeNote("is-connected", "Use the header link to confirm pending IMS updates. Check Feed reloads records already synced to DSS.");
@@ -395,7 +447,7 @@
       Portal.beginTableLoad(syncBody, 5, "Loading sync history")
         .fail("Could not load sync history.", () => { void refreshData(); });
     } else {
-      syncBody.innerHTML = runs.slice(0, 5).map((run) => {
+      syncBody.innerHTML = runs.map((run) => {
         const syncCode = run.sync_code || String(run.id || "").slice(0, 8);
         return '<tr data-filter-item data-date="' + esc(run.started_at || "") + '" data-branch="' + esc(run.scope_branch || "") + '">' +
           '<td><strong title="' + esc(syncCode) + '">' + esc(syncCode) + '</strong></td>' +
@@ -439,7 +491,10 @@
         </tr>`;
     }).join("") || `<tr><td colspan="8" class="ims-empty">${window.Data?.mode === "supabase" ? "No imported transaction rows yet. The live IMS mirror sends inventory, tank movement, and daily report records; use Import CSV to validate an external file." : "No transaction records match this filter."}</td></tr>`;
 
-    $("imsNoValidation").hidden = Boolean(state.validationReadError) || visibleRecords.length > 0;
+    const noValidation = $("imsNoValidation");
+    if (noValidation) {
+      noValidation.hidden = Boolean(state.validationReadError) || records.length === 0 || visibleRecords.length > 0;
+    }
     $("imsLastSyncStatus").textContent = latest ? statusLabel(latest.status) : (state.liveFeedAvailable ? "Waiting for IMS" : "Unavailable");
     $("imsConnectionState").textContent = state.liveFeedAvailable ? (state.liveHasEvents ? "DSS mirror available" : "Waiting for source events") : "DSS mirror unavailable";
     $("imsConnectionState").className = `ims-connection-pill ${state.liveFeedAvailable ? (state.liveHasEvents ? "is-connected" : "is-pending") : "is-error"}`;
@@ -491,37 +546,84 @@
   }
 
   function dateRangeBounds() {
-    const value = $("dateRange")?.value || "";
-    if (value === "custom-applied") return state.customDateBounds;
+    const controlValue = $("dateRange")?.value || "";
+    if (controlValue === "custom-applied") return state.customDateBounds;
+    const value = controlValue || state.filterDate || "";
     if (!value) return null;
     const end = new Date();
     end.setHours(23, 59, 59, 999);
     const start = new Date(end);
-    if (value === "today") start.setHours(0, 0, 0, 0);
-    else if (value === "7d") { start.setDate(start.getDate() - 6); start.setHours(0, 0, 0, 0); }
-    else if (value === "30d") { start.setDate(start.getDate() - 29); start.setHours(0, 0, 0, 0); }
-    else if (value === "month") { start.setDate(1); start.setHours(0, 0, 0, 0); }
-    else return null;
+    if (value === "today") {
+      start.setHours(0, 0, 0, 0);
+    } else if (value === "week") {
+      const day = (start.getDay() + 6) % 7;
+      start.setDate(start.getDate() - day);
+      start.setHours(0, 0, 0, 0);
+    } else if (value === "7d") {
+      start.setDate(start.getDate() - 6);
+      start.setHours(0, 0, 0, 0);
+    } else if (value === "30d") {
+      start.setDate(start.getDate() - 29);
+      start.setHours(0, 0, 0, 0);
+    } else if (value === "month") {
+      start.setDate(1);
+      start.setHours(0, 0, 0, 0);
+    } else {
+      return null;
+    }
     return { start, end };
   }
 
   function applyPageFilters() {
     const query = String($("pageSearch")?.value || "").trim().toLowerCase();
-    const branch = window.ApuyaImsCatalog.branchKey($("imsBranchFilter")?.value);
+    const catalog = window.ApuyaImsCatalog;
+    const branchKey = catalog ? catalog.branchKey($("imsBranchFilter")?.value) : String($("imsBranchFilter")?.value || "").trim().toUpperCase();
     const bounds = dateRangeBounds();
-    document.querySelectorAll("[data-filter-item]").forEach((row) => {
-      const rowBranch = window.ApuyaImsCatalog.branchKey(row.dataset.branch);
-      const rowDate = new Date(row.dataset.date || "");
+    const isFiltered = Boolean(query || branchKey || bounds);
+
+    document.querySelectorAll("[data-filter-managed] [data-filter-item]").forEach((row) => {
+      const rowBranch = catalog ? catalog.branchKey(row.dataset.branch) : String(row.dataset.branch || "").trim().toUpperCase();
+      const rowDate = parseFilterDate(row.dataset.date);
       const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
-      const matchesBranch = !branch || rowBranch === branch;
-      const matchesDate = !bounds || (Number.isFinite(rowDate.getTime()) && rowDate >= bounds.start && rowDate <= bounds.end);
+      const matchesBranch = !branchKey || rowBranch === branchKey;
+      const matchesDate = !bounds || (rowDate !== null && rowDate >= bounds.start && rowDate <= bounds.end);
       row.hidden = !(matchesQuery && matchesBranch && matchesDate);
     });
-    document.querySelectorAll("[data-filter-group]").forEach((group) => {
-      const rows = [...group.querySelectorAll("[data-filter-item]")];
-      const empty = group.querySelector(".empty-note");
-      if (empty && rows.length) empty.hidden = rows.some((row) => !row.hidden);
-    });
+
+    const syncRows = [...document.querySelectorAll("#imsSyncWrap [data-filter-item]")];
+    const syncVisible = syncRows.filter((row) => !row.hidden).length;
+    const syncLabel = $("imsSyncBatchLabel");
+    if (syncLabel) {
+      if (!syncRows.length) syncLabel.textContent = "No batches";
+      else if (isFiltered) syncLabel.textContent = `${syncVisible} of ${syncRows.length} recent`;
+      else syncLabel.textContent = `Latest ${syncRows.length} batches`;
+    }
+    const noSync = $("imsNoSyncMatch");
+    if (noSync) noSync.hidden = !syncRows.length || syncVisible > 0;
+
+    const liveRows = [...document.querySelectorAll("#imsLiveWrap [data-filter-item]")];
+    const liveVisible = liveRows.filter((row) => !row.hidden).length;
+    const liveCount = $("imsLiveRecordCount");
+    if (liveCount) {
+      liveCount.textContent = isFiltered && liveRows.length
+        ? `${liveVisible.toLocaleString("en-PH")} of ${liveRows.length.toLocaleString("en-PH")}`
+        : state.liveRows.length.toLocaleString("en-PH");
+    }
+    const noLive = $("imsNoLiveMatch");
+    if (noLive) noLive.hidden = !liveRows.length || liveVisible > 0;
+
+    const valRows = [...document.querySelectorAll("#imsValidationWrap [data-filter-item]")];
+    const valVisible = valRows.filter((row) => !row.hidden).length;
+    const noValidation = $("imsNoValidation");
+    if (noValidation) {
+      if (state.validationReadError || state.records.length === 0) {
+        noValidation.hidden = true;
+      } else if (!valRows.length) {
+        noValidation.hidden = false;
+      } else {
+        noValidation.hidden = valVisible > 0;
+      }
+    }
   }
 
   function liveRecordSummary(row) {
@@ -942,6 +1044,124 @@
     }
   }
 
+  const IMS_EXPAND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+  const IMS_EXIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+
+  function initImsFullscreenToggles() {
+    const entries = [
+      {
+        card: $("imsSyncCard"),
+        button: $("imsSyncFullscreenBtn"),
+        openLabel: "Open synchronization history in full screen",
+        exitLabel: "Exit synchronization history full screen",
+      },
+      {
+        card: $("imsLiveCard"),
+        button: $("imsLiveFullscreenBtn"),
+        openLabel: "Open live IMS operations in full screen",
+        exitLabel: "Exit live IMS operations full screen",
+      },
+      {
+        card: $("imsValidationCard"),
+        button: $("imsValidationFullscreenBtn"),
+        openLabel: "Open transaction validation in full screen",
+        exitLabel: "Exit transaction validation full screen",
+      },
+    ].filter((entry) => entry.card && entry.button);
+
+    if (!entries.length) return [];
+
+    const syncBodyLock = () => {
+      if (!document.body) return;
+      const anyOpen = entries.some((entry) => entry.card.classList.contains("is-fullscreen"));
+      document.body.classList.toggle("ims-fullscreen-open", anyOpen);
+    };
+
+    const handles = entries.map((entry) => {
+      const { card, button, openLabel, exitLabel } = entry;
+      const isFullscreen = () => document.fullscreenElement === card || card.classList.contains("is-fullscreen");
+
+      const sync = () => {
+        if (document.fullscreenElement === card && card.classList.contains("is-fullscreen")) {
+          card.classList.remove("is-fullscreen");
+        }
+        const active = isFullscreen();
+        const label = active ? "Exit full screen" : "View full screen";
+        button.innerHTML = active ? IMS_EXIT_ICON : IMS_EXPAND_ICON;
+        button.removeAttribute("title");
+        button.dataset.tooltip = label;
+        button.setAttribute("aria-label", active ? exitLabel : openLabel);
+        button.setAttribute("aria-pressed", String(active));
+        syncBodyLock();
+      };
+
+      const handleClick = async () => {
+        if (document.fullscreenElement === card && typeof document.exitFullscreen === "function") {
+          try {
+            await document.exitFullscreen();
+          } catch (error) {
+            console.error("[APUYA IMS] Could not exit full screen:", error);
+          } finally {
+            card.classList.remove("is-fullscreen");
+            sync();
+          }
+          return;
+        }
+
+        if (card.classList.contains("is-fullscreen")) {
+          card.classList.remove("is-fullscreen");
+          sync();
+          return;
+        }
+
+        if (document.fullscreenEnabled !== false && typeof card.requestFullscreen === "function") {
+          try {
+            let timer;
+            await Promise.race([
+              Promise.resolve(card.requestFullscreen()),
+              new Promise((resolve) => { timer = window.setTimeout(resolve, 250); }),
+            ]);
+            window.clearTimeout(timer);
+            if (document.fullscreenElement === card) {
+              sync();
+              return;
+            }
+          } catch (error) {
+            // Fall back to viewport-fixed full screen when native fullscreen is blocked.
+          }
+        }
+
+        card.classList.add("is-fullscreen");
+        sync();
+      };
+
+      button.addEventListener("click", handleClick);
+      sync();
+      return { card, button, sync, handleClick };
+    });
+
+    const onFullscreenChange = () => handles.forEach((h) => h.sync());
+    const onKeydown = (event) => {
+      if (event.key !== "Escape") return;
+      handles.forEach((h) => {
+        if (h.card.classList.contains("is-fullscreen")) {
+          h.card.classList.remove("is-fullscreen");
+          h.sync();
+        }
+      });
+    };
+
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    document.addEventListener("keydown", onKeydown);
+    window.addEventListener("pagehide", () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      document.removeEventListener("keydown", onKeydown);
+      if (document.body) document.body.classList.remove("ims-fullscreen-open");
+    }, { once: true });
+
+    return handles;
+  }
+
   function bindEvents() {
     $("imsCheckFeedBtn").addEventListener("click", refreshData);
     $("imsImportCsvBtn").addEventListener("click", () => $("imsCsvInput").click());
@@ -959,9 +1179,25 @@
       try { await importReference(file); } catch (error) { showToast(error.message, "error"); }
     });
     $("imsValidationFilter").addEventListener("change", render);
-    $("imsBranchFilter").addEventListener("change", applyPageFilters);
+    $("imsBranchFilter").addEventListener("change", () => {
+      const branchControl = $("apuyaBranch");
+      const catalog = window.ApuyaImsCatalog;
+      if (branchControl && !branchControl.disabled) {
+        const selectedKey = $("imsBranchFilter").value;
+        const label = selectedKey && catalog ? catalog.branchLabel(selectedKey) : "";
+        const hasOpt = Array.from(branchControl.options || []).some((opt) => opt.value === label);
+        branchControl.value = hasOpt ? label : "";
+      }
+      applyPageFilters();
+    });
     $("pageSearch").addEventListener("input", applyPageFilters);
-    $("dateRange").addEventListener("change", applyPageFilters);
+    $("dateRange").addEventListener("change", () => {
+      const val = $("dateRange").value || "";
+      if (val === "custom" || val === "custom-applied") return;
+      state.customDateBounds = null;
+      state.filterDate = val;
+      applyPageFilters();
+    });
     document.addEventListener("daterange:change", (event) => {
       if (event.detail?.start && event.detail?.end) {
         const start = new Date(event.detail.start);
@@ -969,9 +1205,31 @@
         start.setHours(0, 0, 0, 0);
         end.setHours(23, 59, 59, 999);
         state.customDateBounds = { start, end };
-      } else state.customDateBounds = null;
+        state.filterDate = "";
+      } else {
+        state.customDateBounds = null;
+      }
       applyPageFilters();
     });
+    const onFiltersApplied = (event) => {
+      const detail = event.detail || {};
+      if (detail.source === "panel-apply" || detail.source === "panel-reset") {
+        const branchSelect = $("imsBranchFilter");
+        const catalog = window.ApuyaImsCatalog;
+        if (branchSelect) {
+          const targetKey = detail.branch && catalog ? catalog.branchKey(detail.branch) : "";
+          const hasOpt = Array.from(branchSelect.options || []).some((opt) => opt.value === targetKey);
+          branchSelect.value = hasOpt ? targetKey : "";
+        }
+        state.filterDate = String(detail.date || "").trim();
+        if ($("dateRange")?.value !== "custom-applied") {
+          state.customDateBounds = null;
+        }
+      }
+      applyPageFilters();
+    };
+    document.addEventListener("apuya:filters-applied", onFiltersApplied);
+
     $("imsExportBtn").addEventListener("click", exportCSV);
     $("imsTransactionBody").addEventListener("click", async (event) => {
       const button = event.target.closest("[data-review]");
@@ -988,10 +1246,30 @@
     $("imsConnectionModal").addEventListener("click", (event) => {
       if (event.target === $("imsConnectionModal")) $("imsConnectionModal").hidden = true;
     });
+    const onModalEscape = (event) => {
+      const modal = $("imsConnectionModal");
+      if (event.key === "Escape" && modal && !modal.hidden) modal.hidden = true;
+    };
+    document.addEventListener("keydown", onModalEscape);
+
+    const onVisibility = () => {
+      if (!document.hidden && window.Data?.mode === "supabase") {
+        void reloadMonitorData().catch((error) => console.warn("[APUYA IMS] Visibility refresh failed:", error));
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("apuya:ims-refresh", refreshData);
+    window.addEventListener("pagehide", () => {
+      cleanupRealtime();
+      document.removeEventListener("apuya:filters-applied", onFiltersApplied);
+      document.removeEventListener("keydown", onModalEscape);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("apuya:ims-refresh", refreshData);
+    }, { once: true });
   }
 
   async function init() {
+    initImsFullscreenToggles();
     try {
       await (window.Data?.ready || Promise.resolve());
       await loadData();
@@ -1007,6 +1285,15 @@
       });
     }
   }
+
+  window.ApuyaImsIntegration = {
+    localDateKey,
+    parseFilterDate,
+    dateRangeBounds,
+    initImsFullscreenToggles,
+    _setFilterDate: (val) => { state.filterDate = val; },
+    _setCustomDateBounds: (val) => { state.customDateBounds = val; },
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init, { once: true });

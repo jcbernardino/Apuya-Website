@@ -4,17 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>APUYA: DSS - IMS Integration &amp; Validation</title>
+  <link rel="icon" href="assets/images/apuya-logo-dss.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261126-mobile-header-buttons-v1" />
   <link rel="stylesheet" href="css/inventory.css" />
-  <link rel="stylesheet" href="css/ims-integration.css?v=20261125-feed-status-v1" />
-  <link rel="stylesheet" href="css/filters.css">
+  <link rel="stylesheet" href="css/ims-integration.css?v=20261207-ims-audit-v1" />
+  <link rel="stylesheet" href="css/filters.css?v=20261207-filter-layer-v1">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/ims-catalog.js?v=confirmed-sync-v1"></script>
-  <script src="js/data.js?v=confirmed-sync-v1"></script>
+  <script src="js/data.js?v=20261207-analytics-audit-v1"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
   <link rel="stylesheet" href="css/manual-sync.css?v=confirmed-sync-v1">
 </head>
@@ -379,12 +380,25 @@
             </div>
           </div>
           <div class="ims-sync-layout">
-            <section class="card ims-sync-table-card">
+            <section class="card ims-sync-table-card ims-fullscreen-card" id="imsSyncCard">
               <div class="ims-card-heading">
                 <h3 class="card-title">Synchronization History</h3>
-                <span class="ims-mini-label">Latest 5 batches</span>
+                <div class="ims-card-actions">
+                  <span class="ims-mini-label" id="imsSyncBatchLabel">Latest batches</span>
+                  <button
+                    class="ims-view-btn"
+                    id="imsSyncFullscreenBtn"
+                    type="button"
+                    aria-controls="imsSyncWrap"
+                    aria-label="Open synchronization history in full screen"
+                    aria-pressed="false"
+                    data-tooltip="View full screen"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+                  </button>
+                </div>
               </div>
-              <div class="table-wrap" data-filter-group>
+              <div class="table-wrap" id="imsSyncWrap" data-filter-group data-filter-managed="ims-sync" tabindex="0" role="region" aria-label="Synchronization history table">
                 <table class="data-table ims-table">
                   <caption class="sr-only">Recent IMS synchronization batches</caption>
                   <thead>
@@ -400,6 +414,7 @@
                     <tr><td colspan="5" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading synchronization history…</span></td></tr>
                   </tbody>
                 </table>
+                <p class="empty-note" id="imsNoSyncMatch" data-search-empty hidden>No sync batches match your search or filters.</p>
               </div>
             </section>
             <aside class="card ims-sync-side-card">
@@ -416,16 +431,29 @@
           </div>
         </section>
 
-        <section class="section mt" aria-labelledby="imsLiveTitle" data-feature="ims_sync">
+        <section class="section mt ims-fullscreen-section" id="imsLiveCard" aria-labelledby="imsLiveTitle" data-feature="ims_sync">
           <div class="section-head ims-section-head">
             <div>
               <h2 class="section-title" id="imsLiveTitle">Live IMS Operations</h2>
 
             </div>
-            <span class="ims-refresh-stamp"><strong id="imsLiveRecordCount">0</strong> records · live updates</span>
+            <div class="ims-head-actions">
+              <span class="ims-refresh-stamp"><strong id="imsLiveRecordCount">0</strong> records · live updates</span>
+              <button
+                class="ims-view-btn"
+                id="imsLiveFullscreenBtn"
+                type="button"
+                aria-controls="imsLiveWrap"
+                aria-label="Open live IMS operations in full screen"
+                aria-pressed="false"
+                data-tooltip="View full screen"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
           </div>
           <section class="card ims-live-card">
-            <div class="table-wrap">
+            <div class="table-wrap" id="imsLiveWrap" data-filter-group data-filter-managed="ims-live" tabindex="0" role="region" aria-label="Live IMS operations table">
               <table class="data-table ims-table ims-live-table">
                 <caption class="sr-only">Recent live records from the iMobileApuya inventory system</caption>
                 <thead>
@@ -440,6 +468,7 @@
                   <tr><td colspan="4" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Connecting to IMS records…</span></td></tr>
                 </tbody>
               </table>
+              <p class="empty-note" id="imsNoLiveMatch" data-search-empty hidden>No live IMS records match your search or filters.</p>
             </div>
 
           </section>
@@ -459,24 +488,37 @@
               </button>
             </div>
           </div>
-          <section class="card">
+          <section class="card ims-fullscreen-card" id="imsValidationCard">
             <div class="ims-validation-toolbar">
               <div>
                 <strong>Validation Records</strong>
                 <span class="ims-mini-label">Matched · Mismatched · Pending · Reviewed</span>
               </div>
-              <label class="ims-status-filter">
-                <span>Show status</span>
-                <select id="imsValidationFilter">
-                  <option value="">All statuses</option>
-                  <option value="matched">Matched</option>
-                  <option value="mismatched">Mismatched</option>
-                  <option value="pending">Pending</option>
-                  <option value="reviewed">Reviewed</option>
-                </select>
-              </label>
+              <div class="ims-card-actions">
+                <label class="ims-status-filter">
+                  <span>Show status</span>
+                  <select id="imsValidationFilter">
+                    <option value="">All statuses</option>
+                    <option value="matched">Matched</option>
+                    <option value="mismatched">Mismatched</option>
+                    <option value="pending">Pending</option>
+                    <option value="reviewed">Reviewed</option>
+                  </select>
+                </label>
+                <button
+                  class="ims-view-btn"
+                  id="imsValidationFullscreenBtn"
+                  type="button"
+                  aria-controls="imsValidationWrap"
+                  aria-label="Open transaction validation in full screen"
+                  aria-pressed="false"
+                  data-tooltip="View full screen"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+                </button>
+              </div>
             </div>
-            <div class="table-wrap ims-validation-wrap" data-filter-group>
+            <div class="table-wrap ims-validation-wrap" id="imsValidationWrap" data-filter-group data-filter-managed="ims-validation" tabindex="0" role="region" aria-label="Transaction validation table">
               <table class="data-table ims-table ims-validation-table">
                 <caption class="sr-only">IMS and DSS transaction validation results</caption>
                 <thead>
@@ -495,7 +537,7 @@
                   <tr><td colspan="8" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading validation records…</span></td></tr>
                 </tbody>
               </table>
-              <p class="empty-note" id="imsNoValidation" hidden>No transaction records match your search or status filter.</p>
+              <p class="empty-note" id="imsNoValidation" data-search-empty hidden>No transaction records match your search or status filter.</p>
             </div>
           </section>
         </section>
@@ -532,12 +574,11 @@
     </div>
   </div>
 
-  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v1"></script>
+  <script src="js/dashboard-alert-model.js?v=20261207-dashboard-audit-v1"></script>
 
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
-  <script src="js/portal.js?v=confirmed-sync-v1"></script>
-  <script src="js/ims-integration.js?v=confirmed-sync-v1"></script>
-  <script src="js/filters.js?v=confirmed-sync-v1"></script>
-<script>document.getElementById("imsImportDssHelpBtn")?.addEventListener("click", () => document.getElementById("dssCsvInput")?.click()); document.getElementById("imsModalCloseBottom")?.addEventListener("click", () => { document.getElementById("imsConnectionModal").hidden = true; });</script>
+  <script src="js/portal.js?v=20261207-analytics-audit-v1"></script>
+  <script src="js/ims-integration.js?v=20261207-ims-audit-v1"></script>
+  <script src="js/filters.js?v=20261207-filter-layer-v1"></script>
 </body>
 </html>

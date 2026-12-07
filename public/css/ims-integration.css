@@ -284,3 +284,184 @@
 }
 
 .ims-sync-table-card .ims-table td:first-child strong { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* ---------------- Full-screen controls & sticky headers ---------------- */
+.ims-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ims-fullscreen-card > .ims-card-heading,
+.ims-fullscreen-card > .ims-validation-toolbar,
+.ims-fullscreen-section > .ims-section-head {
+  position: relative;
+  z-index: 3;
+}
+
+.ims-view-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--teal-line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--teal-ink);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.ims-view-btn:hover {
+  background: #dcf6f4;
+  border-color: var(--teal);
+  transform: translateY(-1px);
+}
+
+.ims-view-btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.ims-view-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ims-view-btn::before {
+  content: "";
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 12px;
+  z-index: 21;
+  width: 8px;
+  height: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  background: var(--teal-1);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.ims-view-btn::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 20;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--teal-1), var(--teal-2));
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 92, 86, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.ims-view-btn:hover::before,
+.ims-view-btn:focus-visible::before {
+  opacity: 1;
+  transform: translateY(0) rotate(45deg);
+}
+
+.ims-view-btn:hover::after,
+.ims-view-btn:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.ims-sync-table-card .table-wrap thead th,
+.ims-live-card .table-wrap thead th,
+.ims-validation-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 -6px 0 var(--card);
+}
+
+.ims-sync-table-card .table-wrap:focus-visible,
+.ims-live-card .table-wrap:focus-visible,
+.ims-validation-wrap:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.ims-fullscreen-card.is-fullscreen,
+.ims-fullscreen-section.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  margin: 0;
+}
+
+.ims-fullscreen-card:fullscreen,
+.ims-fullscreen-card.is-fullscreen,
+.ims-fullscreen-section:fullscreen,
+.ims-fullscreen-section.is-fullscreen {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: #f3fbfa;
+}
+
+.ims-fullscreen-card:fullscreen .table-wrap,
+.ims-fullscreen-card.is-fullscreen .table-wrap,
+.ims-fullscreen-card:fullscreen .ims-validation-wrap,
+.ims-fullscreen-card.is-fullscreen .ims-validation-wrap {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+
+.ims-fullscreen-section:fullscreen .ims-live-card,
+.ims-fullscreen-section.is-fullscreen .ims-live-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ims-fullscreen-section:fullscreen .ims-live-card .table-wrap,
+.ims-fullscreen-section.is-fullscreen .ims-live-card .table-wrap {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+
+.ims-fullscreen-card:fullscreen thead th,
+.ims-fullscreen-card.is-fullscreen thead th,
+.ims-fullscreen-section:fullscreen thead th,
+.ims-fullscreen-section.is-fullscreen thead th {
+  box-shadow: 0 -6px 0 #f3fbfa;
+}
+
+body.ims-fullscreen-open {
+  overflow: hidden;
+}

@@ -305,3 +305,16 @@ test("filters.css layers .apuya-filter-root above card headers and filters.js co
   const countIdx = filtersJs.indexOf("updateMessageCount(records)");
   assert.ok(dispatchIdx > 0 && countIdx > dispatchIdx, "filters.js must update visible count after dispatching apuya:filters-applied");
 });
+
+test("data.js marks zero-stock forecast rows Critical before checking insufficient forecast history", () => {
+  const dataSrc = fs.readFileSync(path.join(PUBLIC_JS, "data.js"), "utf8");
+  const statusBlockMatch = dataSrc.match(/let status;[\s\S]*?else status = \{ label: "Good", tone: "green" \};/);
+  assert.ok(statusBlockMatch, "Missing forecast status decision block in data.js");
+  const block = statusBlockMatch[0];
+  const zeroStockIdx = block.indexOf('group.currentStock !== null && group.currentStock <= 0');
+  const criticalIdx = block.indexOf('{ label: "Critical", tone: "red" }', zeroStockIdx);
+  const collectingIdx = block.indexOf('model.state !== "ready"');
+  assert.ok(zeroStockIdx > 0, "Expected explicit non-null <= 0 stock check");
+  assert.ok(criticalIdx > zeroStockIdx, "Expected zero-stock branch to return Critical (red)");
+  assert.ok(collectingIdx > criticalIdx, "Zero-stock Critical check must precede model.state !== ready (Collecting data)");
+});

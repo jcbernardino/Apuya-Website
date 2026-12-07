@@ -673,8 +673,9 @@ window.Data = (function () {
 
       let status;
       if (model.state === "invalid") status = { label: "Check source data", tone: "orange" };
+      else if (group.currentStock !== null && group.currentStock <= 0) status = { label: "Critical", tone: "red" };
       else if (group.currentStock === null || model.state !== "ready") status = { label: "Collecting data", tone: "orange" };
-      else if (group.currentStock <= 0 || (depletionInDays !== null && depletionInDays <= 3)) status = { label: "Critical", tone: "red" };
+      else if (depletionInDays !== null && depletionInDays <= 3) status = { label: "Critical", tone: "red" };
       else if (depletionInDays !== null || forecastDemand7 >= group.currentStock) status = { label: "Watch", tone: "orange" };
       else status = { label: "Good", tone: "green" };
 
