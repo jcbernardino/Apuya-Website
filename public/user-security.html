@@ -4,16 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>APUYA: DSS - User Access &amp; Security</title>
+  <link rel="icon" href="assets/images/apuya-logo-dss.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261207-smooth-loading-v1" />
-  <link rel="stylesheet" href="css/security.css?v=20261123-owner-access-hover-v1" />
+  <link rel="stylesheet" href="css/security.css?v=20261207-security-audit-v1" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/ims-catalog.js?v=confirmed-sync-v1"></script>
-  <script src="js/data.js?v=confirmed-sync-v1"></script>
+  <script src="js/data.js?v=20261207-inventory-audit-v1"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
   <link rel="stylesheet" href="css/manual-sync.css?v=confirmed-sync-v1">
 </head>
@@ -337,18 +338,23 @@
           </div>
         </section>
 
-        <section class="section mt" aria-labelledby="usersTitle">
+        <section class="section mt sec-fullscreen-section" id="usersSection" aria-labelledby="usersTitle">
           <div class="section-head">
             <div>
               <h2 class="section-title" id="usersTitle">Staff Accounts</h2>
               <p class="section-sub">Who can sign in and which role they have</p>
             </div>
-            <button class="btn-add" type="button" id="addUserBtn">
-              <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add User
-            </button>
+            <div class="sec-head-actions">
+              <button class="btn-add" type="button" id="addUserBtn">
+                <svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add User
+              </button>
+              <button class="sec-view-btn" type="button" id="usersFullscreenBtn" aria-controls="usersSection" aria-label="Open staff accounts in full screen" data-tooltip="View full screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
           </div>
           <section class="card">
-            <div class="table-wrap" data-filter-group>
+            <div class="table-wrap sec-scroll-wrap" data-filter-group>
               <table class="data-table">
                 <caption class="sr-only">Staff accounts with email, role and branch</caption>
                 <thead>
@@ -364,14 +370,23 @@
                   <tr><td colspan="5" class="muted ta-center"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading staff accounts…</span></td></tr>
                 </tbody>
               </table>
-              <p class="empty-note" hidden>No accounts match your search.</p>
+              <p class="empty-note" id="userEmpty" data-search-empty hidden>No accounts match your search.</p>
             </div>
           </section>
         </section>
 
-        <section class="section mt" aria-labelledby="logTitle">
-          <h2 class="section-title" id="logTitle">System Activity Log</h2>
-          <p class="section-sub" style="margin-bottom:12px">Audit Trail &mdash; entries cannot be edited or deleted</p>
+        <section class="section mt sec-fullscreen-section" id="logSection" aria-labelledby="logTitle">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title" id="logTitle">System Activity Log</h2>
+              <p class="section-sub">Audit Trail &mdash; entries cannot be edited or deleted</p>
+            </div>
+            <div class="sec-head-actions">
+              <button class="sec-view-btn" type="button" id="logFullscreenBtn" aria-controls="logSection" aria-label="Open activity log in full screen" data-tooltip="View full screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
+          </div>
           <section class="card">
             <div class="log-filter-panel" aria-label="System activity log filters">
               <label class="log-filter-field" for="logSearch">
@@ -429,7 +444,7 @@
                   <tr><td colspan="4" class="muted ta-center"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading activity log…</span></td></tr>
                 </tbody>
               </table>
-              <p class="empty-note" id="logEmpty" hidden>No activity logs match these filters.</p>
+              <p class="empty-note" id="logEmpty" data-search-empty hidden>No activity logs match these filters.</p>
             </div>
           </section>
         </section>
@@ -437,11 +452,11 @@
     </div>
   </div>
 
-  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v1"></script>
+  <script src="js/dashboard-alert-model.js?v=20261207-dashboard-audit-v1"></script>
 
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
   <script src="js/portal.js?v=20261207-smooth-loading-v1"></script>
   <script src="js/forms.js"></script>
-  <script src="js/security.js?v=confirmed-sync-v1"></script>
+  <script src="js/security.js?v=20261207-security-audit-v1"></script>
 </body>
 </html>

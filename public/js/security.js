@@ -113,6 +113,133 @@
   let users = [];
   let log = [];
   let permissionSaveInFlight = false;
+  let customLogDateRange = null;
+
+  const EXPAND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+  const EXIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+
+  function logDateBounds(key, customRange, nowRef) {
+    const active = String(key || "").trim();
+    if (!active || active === "all") return null;
+    if (active === "custom-applied" && customRange && customRange.start instanceof Date && customRange.end instanceof Date) {
+      const start = new Date(customRange.start.getFullYear(), customRange.start.getMonth(), customRange.start.getDate(), 0, 0, 0, 0).getTime();
+      const end = new Date(customRange.end.getFullYear(), customRange.end.getMonth(), customRange.end.getDate(), 23, 59, 59, 999).getTime();
+      return { start, end };
+    }
+    const now = nowRef instanceof Date && Number.isFinite(nowRef.getTime()) ? nowRef : new Date();
+    const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
+    if (active === "today") return { start: startDate.getTime(), end };
+    if (active === "week") {
+      const day = (startDate.getDay() + 6) % 7;
+      startDate.setDate(startDate.getDate() - day);
+      return { start: startDate.getTime(), end };
+    }
+    if (active === "7d") {
+      startDate.setDate(startDate.getDate() - 6);
+      return { start: startDate.getTime(), end };
+    }
+    if (active === "30d") {
+      startDate.setDate(startDate.getDate() - 29);
+      return { start: startDate.getTime(), end };
+    }
+    if (active === "month") {
+      startDate.setDate(1);
+      return { start: startDate.getTime(), end };
+    }
+    return null;
+  }
+
+  function bindSecurityFullscreenToggle(config) {
+    const target = config && config.target;
+    const button = config && config.button;
+    if (!target || !button) return { handleClick: async () => {}, destroy: () => {} };
+
+    const openLabel = config.openLabel || "Open in full screen";
+    const exitLabel = config.exitLabel || "Exit full screen";
+    const bodyClass = config.bodyClass || "sec-fullscreen-open";
+    button.removeAttribute("title");
+
+    const isFullscreen = () => document.fullscreenElement === target || target.classList.contains("is-fullscreen");
+
+    const sync = () => {
+      const active = isFullscreen();
+      button.innerHTML = active ? EXIT_ICON : EXPAND_ICON;
+      button.setAttribute("aria-label", active ? exitLabel : openLabel);
+      button.setAttribute("aria-pressed", String(active));
+      button.dataset.tooltip = active ? "Exit full screen" : "View full screen";
+      button.removeAttribute("title");
+      const anyFallback = Boolean(document.querySelector(".sec-fullscreen-section.is-fullscreen"));
+      document.body.classList.toggle(bodyClass, anyFallback);
+    };
+
+    const enterFallback = () => {
+      target.classList.add("is-fullscreen");
+      sync();
+    };
+
+    const exitFallback = () => {
+      target.classList.remove("is-fullscreen");
+      sync();
+    };
+
+    const handleClick = async () => {
+      if (document.fullscreenElement === target) {
+        try {
+          if (document.exitFullscreen) await document.exitFullscreen();
+        } catch (err) {
+          /* ignore */
+        }
+        exitFallback();
+        return;
+      }
+      if (target.classList.contains("is-fullscreen")) {
+        exitFallback();
+        return;
+      }
+      if (typeof target.requestFullscreen === "function") {
+        let timer = null;
+        try {
+          await Promise.race([
+            target.requestFullscreen(),
+            new Promise((_, reject) => {
+              timer = window.setTimeout(() => reject(new Error("Fullscreen request timed out")), 250);
+            }),
+          ]);
+          if (document.fullscreenElement !== target) enterFallback();
+          else sync();
+        } catch (err) {
+          enterFallback();
+        } finally {
+          if (timer !== null) window.clearTimeout(timer);
+        }
+      } else {
+        enterFallback();
+      }
+    };
+
+    const onKeyDown = (event) => {
+      if (event && event.key === "Escape" && target.classList.contains("is-fullscreen")) {
+        exitFallback();
+      }
+    };
+
+    button.addEventListener("click", handleClick);
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("keydown", onKeyDown);
+    sync();
+
+    return {
+      handleClick,
+      sync,
+      destroy: () => {
+        button.removeEventListener("click", handleClick);
+        document.removeEventListener("fullscreenchange", sync);
+        document.removeEventListener("keydown", onKeyDown);
+        if (target.classList.contains("is-fullscreen")) exitFallback();
+      },
+    };
+  }
 
   function setPermissionControlsPending(pending) {
     document.querySelectorAll("#roleGrid .switch").forEach((sw) => {
@@ -177,6 +304,7 @@
     });
     grid.classList.remove("is-loading");
     grid.setAttribute("aria-busy", "false");
+    if (window.Portal && typeof window.Portal.reveal === "function") window.Portal.reveal(grid);
     setPermissionControlsPending(permissionSaveInFlight);
   }
 
@@ -452,38 +580,39 @@
   }
 
   function applyLogFilters() {
-    const query = (document.getElementById("logSearch").value || "").trim().toLowerCase();
-    const category = document.getElementById("logCategoryFilter").value;
-    const result = document.getElementById("logResultFilter").value;
-    const range = document.getElementById("logDateFilter").value;
-    const now = new Date();
-    let start = null;
-    if (range === "today") {
-      start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    } else if (range === "7d" || range === "30d") {
-      const days = range === "7d" ? 7 : 30;
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      firstDay.setDate(firstDay.getDate() - days + 1);
-      start = firstDay.getTime();
-    }
+    const query = (document.getElementById("logSearch")?.value || "").trim().toLowerCase();
+    const pageQuery = (document.getElementById("pageSearch")?.value || "").trim().toLowerCase();
+    const category = document.getElementById("logCategoryFilter")?.value || "all";
+    const result = document.getElementById("logResultFilter")?.value || "all";
+    const logRange = document.getElementById("logDateFilter")?.value || "all";
+    const topRange = document.getElementById("dateRange")?.value || "";
+    const activeRange = logRange !== "all" ? logRange : (topRange && topRange !== "custom" ? topRange : "all");
+    const bounds = logDateBounds(activeRange, customLogDateRange);
 
     const rows = Array.from(document.querySelectorAll("#logBody tr[data-log-entry]"));
     let visible = 0;
     rows.forEach((row) => {
+      const ts = Number(row.dataset.timestamp);
       const matches =
         (!query || row.dataset.searchText.includes(query)) &&
+        (!pageQuery || row.dataset.searchText.includes(pageQuery)) &&
         (category === "all" || row.dataset.category === category) &&
         (result === "all" || row.dataset.result === result) &&
-        (start == null || Number(row.dataset.timestamp) >= start);
+        (!bounds || (ts >= bounds.start && ts <= bounds.end));
       row.hidden = !matches;
       if (matches) visible += 1;
     });
 
     const empty = document.getElementById("logEmpty");
-    empty.textContent = log.length ? "No activity logs match these filters." : "No activity recorded yet.";
-    empty.hidden = !log.length || visible > 0;
-    document.getElementById("logFilterCount").textContent =
-      "Showing " + visible + " of " + log.length + " loaded entries (latest 100)";
+    if (empty) {
+      empty.textContent = log.length ? "No activity logs match these filters." : "No activity recorded yet.";
+      empty.hidden = !log.length || visible > 0;
+    }
+    const countEl = document.getElementById("logFilterCount");
+    if (countEl) {
+      countEl.textContent =
+        "Showing " + visible + " of " + log.length + " loaded entries (latest 100)";
+    }
   }
 
   function renderLog() {
@@ -532,21 +661,89 @@
     document.getElementById("addUserBtn").addEventListener("click", addUser);
     ["logSearch", "logCategoryFilter", "logResultFilter", "logDateFilter"].forEach((id) => {
       const control = document.getElementById(id);
-      control.addEventListener(control.tagName === "INPUT" ? "input" : "change", applyLogFilters);
+      if (control) control.addEventListener(control.tagName === "INPUT" ? "input" : "change", applyLogFilters);
     });
+
+    const pageSearchEl = document.getElementById("pageSearch");
+    if (pageSearchEl) pageSearchEl.addEventListener("input", applyLogFilters);
+
+    const dateRangeEl = document.getElementById("dateRange");
+    const logDateFilterEl = document.getElementById("logDateFilter");
+    const onTopDateChange = () => {
+      if (!dateRangeEl || dateRangeEl.value === "custom") return;
+      if (dateRangeEl.value !== "custom-applied") customLogDateRange = null;
+      if (logDateFilterEl) {
+        logDateFilterEl.value = ["today", "7d", "30d"].includes(dateRangeEl.value) ? dateRangeEl.value : "all";
+      }
+      applyLogFilters();
+    };
+    if (dateRangeEl) dateRangeEl.addEventListener("change", onTopDateChange);
+
+    const onCustomDateRange = (event) => {
+      const detail = event.detail || {};
+      if (!(detail.start instanceof Date) || !(detail.end instanceof Date)) return;
+      customLogDateRange = { start: detail.start, end: detail.end };
+      if (logDateFilterEl) logDateFilterEl.value = "all";
+      applyLogFilters();
+    };
+    document.addEventListener("daterange:change", onCustomDateRange);
+
     document.getElementById("logFilterReset").addEventListener("click", () => {
       document.getElementById("logSearch").value = "";
       document.getElementById("logCategoryFilter").value = "all";
       document.getElementById("logResultFilter").value = "all";
       document.getElementById("logDateFilter").value = "all";
+      customLogDateRange = null;
+      if (dateRangeEl && dateRangeEl.value) dateRangeEl.value = "";
       applyLogFilters();
     });
 
-    await Data.ready; // signed-in + role check (redirects people without User Management)
-    await Promise.all([refreshPerms(), refreshUsers(), refreshLog()]);
+    const fullscreenHandles = [
+      bindSecurityFullscreenToggle({
+        target: document.getElementById("usersSection"),
+        button: document.getElementById("usersFullscreenBtn"),
+        openLabel: "Open staff accounts in full screen",
+        exitLabel: "Exit staff accounts full screen",
+      }),
+      bindSecurityFullscreenToggle({
+        target: document.getElementById("logSection"),
+        button: document.getElementById("logFullscreenBtn"),
+        openLabel: "Open activity log in full screen",
+        exitLabel: "Exit activity log full screen",
+      }),
+    ];
 
-    Data.permissions.subscribe(refreshPerms);
-    Data.users.subscribe(refreshUsers);
-    Data.activity.subscribe(refreshLog);
+    await Data.ready; // signed-in + role check (redirects people without User Management)
+    const refreshAll = () => Promise.all([refreshPerms(), refreshUsers(), refreshLog()]);
+    await refreshAll();
+
+    const onImsRefresh = () => { void refreshAll(); };
+    const onVisibilityChange = () => { if (!document.hidden) void refreshAll(); };
+    window.addEventListener("apuya:ims-refresh", onImsRefresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    const unsubscribes = [];
+    const registerUnsub = (fn) => { if (typeof fn === "function") unsubscribes.push(fn); };
+    registerUnsub(Data.permissions.subscribe(refreshPerms));
+    registerUnsub(Data.users.subscribe(refreshUsers));
+    registerUnsub(Data.activity.subscribe(refreshLog));
+
+    window.addEventListener("pagehide", () => {
+      unsubscribes.forEach((unsub) => {
+        try { unsub(); } catch (err) { /* ignore */ }
+      });
+      fullscreenHandles.forEach((handle) => handle.destroy());
+      if (pageSearchEl) pageSearchEl.removeEventListener("input", applyLogFilters);
+      if (dateRangeEl) dateRangeEl.removeEventListener("change", onTopDateChange);
+      document.removeEventListener("daterange:change", onCustomDateRange);
+      window.removeEventListener("apuya:ims-refresh", onImsRefresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }, { once: true });
   });
+
+  window.ApuyaSecurity = {
+    logCategory,
+    logDateBounds,
+    bindSecurityFullscreenToggle,
+  };
 })();
