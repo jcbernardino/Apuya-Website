@@ -4,17 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>APUYA: DSS - Reports &amp; Management</title>
+  <link rel="icon" href="assets/images/apuya-logo-dss.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/portal.css?v=20261126-mobile-header-buttons-v1" />
-  <link rel="stylesheet" href="css/reports.css?v=20261126-no-dead-space-v1" />
-  <link rel="stylesheet" href="css/filters.css">
+  <link rel="stylesheet" href="css/portal.css?v=20261207-smooth-loading-v1" />
+  <link rel="stylesheet" href="css/reports.css?v=20261207-reports-audit-v1" />
+  <link rel="stylesheet" href="css/filters.css?v=20261207-filter-layer-v1">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/ims-catalog.js?v=confirmed-sync-v1"></script>
-  <script src="js/data.js?v=confirmed-sync-v1"></script>
+  <script src="js/data.js?v=20261207-inventory-audit-v1"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
   <link rel="stylesheet" href="css/manual-sync.css?v=confirmed-sync-v1">
 </head>
@@ -311,9 +312,14 @@
         </div>
 
         <div class="report-pair">
-          <section class="card" aria-labelledby="forecastTitle">
-            <h2 class="card-title" id="forecastTitle" style="margin-bottom:12px">Demand Forecast — Next 7 Days</h2>
-            <div class="table-wrap" data-filter-group data-filter-managed="reports-live-forecast">
+          <section class="card reports-fullscreen-card" id="reportForecastCard" aria-labelledby="forecastTitle">
+            <div class="reports-card-heading">
+              <h2 class="card-title" id="forecastTitle">Demand Forecast — Next 7 Days</h2>
+              <button class="reports-view-btn" type="button" id="reportForecastFullscreenBtn" aria-controls="reportForecastCard" aria-label="Open demand forecast in full screen" data-tooltip="View full screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
+            <div class="table-wrap reports-scroll-wrap" id="reportForecastWrap" data-filter-managed="reports-live-forecast">
               <table class="data-table compact">
                 <caption class="sr-only">Seven-day demand projections based on dated sold quantities from the IMS mirror</caption>
                 <thead>
@@ -328,13 +334,18 @@
                 </thead>
                 <tbody id="forecastBody"></tbody>
               </table>
-              <p class="empty-note" hidden>No rows match your search.</p>
+              <p class="empty-note" id="reportForecastEmpty" data-search-empty hidden>No rows match your search.</p>
             </div>
           </section>
 
-          <section class="card" aria-labelledby="branchTitle">
-            <h2 class="card-title" id="branchTitle" style="margin-bottom:12px">Branch Comparative Analysis</h2>
-            <div class="table-wrap" data-filter-group data-filter-managed="reports-live-items">
+          <section class="card reports-fullscreen-card" id="reportBranchCard" aria-labelledby="branchTitle">
+            <div class="reports-card-heading">
+              <h2 class="card-title" id="branchTitle">Branch Comparative Analysis</h2>
+              <button class="reports-view-btn" type="button" id="reportBranchFullscreenBtn" aria-controls="reportBranchCard" aria-label="Open branch comparative analysis in full screen" data-tooltip="View full screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
+            <div class="table-wrap reports-scroll-wrap" id="reportBranchWrap" data-filter-managed="reports-live-items">
               <table class="data-table compact">
                 <caption class="sr-only">Branches ranked by sold quantities in the selected period, from synced IMS inventory records</caption>
                 <thead>
@@ -347,20 +358,25 @@
                 </thead>
                 <tbody id="branchBody"></tbody>
               </table>
-              <p class="empty-note" hidden>No rows match your search.</p>
+              <p class="empty-note" id="reportBranchEmpty" data-search-empty hidden>No rows match your search.</p>
             </div>
           </section>
         </div>
 
-        <section class="card mt report-export" aria-labelledby="exportTitle">
+        <section class="card mt report-export reports-fullscreen-card" id="reportExportCard" aria-labelledby="exportTitle">
           <div class="export-section-header">
             <h2 class="card-title" id="exportTitle">Export &amp; Generate Report</h2>
-            <button class="btn-outline btn-reset" type="button" id="resetReportBtn" aria-label="Clear report settings and preview" title="Clear report settings and generated preview" disabled>
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span>Reset</span>
-            </button>
+            <div class="export-header-actions">
+              <button class="btn-outline btn-reset" type="button" id="resetReportBtn" aria-label="Clear report settings and preview" title="Clear report settings and generated preview" disabled>
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Reset</span>
+              </button>
+              <button class="reports-view-btn" type="button" id="reportExportFullscreenBtn" aria-controls="reportExportCard" aria-label="Open report preview in full screen" data-tooltip="View full screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
           </div>
 
           <div class="export-controls">
@@ -435,12 +451,12 @@
     </div>
   </div>
 
-  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v1"></script>
+  <script src="js/dashboard-alert-model.js?v=20261207-dashboard-audit-v1"></script>
 
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
-  <script src="js/portal.js?v=confirmed-sync-v1"></script>
+  <script src="js/portal.js?v=20261207-smooth-loading-v1"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/reports.js?v=20261126-no-heat-map-v1"></script>
-  <script src="js/filters.js?v=confirmed-sync-v1"></script>
+  <script src="js/reports.js?v=20261207-smooth-loading-v1"></script>
+  <script src="js/filters.js?v=20261207-filter-layer-v1"></script>
 </body>
 </html>

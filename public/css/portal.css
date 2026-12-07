@@ -1549,6 +1549,12 @@ svg.icon {
   color: #a42a2a;
 }
 
+.notification-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .notification-clear {
   padding: 6px;
   border: 0;
@@ -1566,6 +1572,30 @@ svg.icon {
 .notification-clear:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.notification-close {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #087e75;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.notification-close:hover {
+  background: #e9f8f6;
+  color: #045b54;
+}
+
+.notification-close:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
 }
 
 .notification-list {
@@ -2342,15 +2372,26 @@ svg.icon {
 @keyframes apuya-ui-spin { to { transform:rotate(360deg); } }
 .apuya-table-loading-row td { height:35px; padding-top:8px; padding-bottom:8px; background:#f3f8f7 !important; }
 .apuya-table-loading-row:hover td { background:#f3f8f7 !important; }
-.apuya-table-skeleton { display:block; height:11px; min-width:24px; border-radius:6px; background:linear-gradient(100deg,#e1eeec 18%,#f8ffff 48%,#e1eeec 78%); background-size:220% 100%; animation:apuya-skeleton-sweep 1.25s ease-in-out infinite; }
-@keyframes apuya-skeleton-sweep { to { background-position-x:-220%; } }
+.apuya-table-skeleton { display:block; height:11px; min-width:24px; border-radius:6px; background:linear-gradient(90deg,#e3f0ee 25%,#f5fcfb 50%,#e3f0ee 75%); background-size:200% 100%; background-position:200% 0; animation:apuya-skeleton-sweep 1.35s ease-in-out infinite; }
+@keyframes apuya-skeleton-sweep { from { background-position:200% 0; } to { background-position:-200% 0; } }
+@keyframes apuya-content-reveal { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+@keyframes apuya-kpi-pulse { 0%, 100% { opacity:.42; } 50% { opacity:.78; } }
+.apuya-reveal { animation:apuya-content-reveal 200ms cubic-bezier(.22,1,.36,1) both; }
+.apuya-is-refreshing { opacity:.68; transition:opacity 160ms ease; pointer-events:none; }
+.apuya-skeleton-card { display:grid; gap:10px; padding:14px 16px; border:1px solid #d9ece9; border-radius:10px; background:#f7fcfb; margin-bottom:10px; }
+.apuya-skeleton-line { display:block; height:11px; border-radius:6px; background:linear-gradient(90deg,#e3f0ee 25%,#f5fcfb 50%,#e3f0ee 75%); background-size:200% 100%; background-position:200% 0; animation:apuya-skeleton-sweep 1.35s ease-in-out infinite; }
+.apuya-skeleton-line.is-title { width:42%; height:13px; }
+.apuya-skeleton-line.is-wide { width:86%; }
+.apuya-skeleton-line.is-mid { width:64%; }
+.apuya-chart-loading { min-height:260px; display:grid; place-items:center; border-radius:10px; background:linear-gradient(90deg,#eaf5f3 25%,#f6fcfb 50%,#eaf5f3 75%); background-size:200% 100%; background-position:200% 0; animation:apuya-skeleton-sweep 1.5s ease-in-out infinite; }
+.kpi-card.is-loading .kpi-value { opacity:.55; animation:apuya-kpi-pulse 1.2s ease-in-out infinite; }
 .apuya-table-error-row td { padding:12px !important; white-space:normal !important; }
 .apuya-table-error-content { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px 12px; text-align:center; color:var(--muted); }
 .apuya-table-retry { padding:5px 11px; border:1px solid var(--teal-line); border-radius:6px; background:var(--soft); color:var(--teal-ink); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 .apuya-table-retry:hover { background:#c3f6f2; }
 .apuya-loading-message { display:inline-flex; align-items:center; justify-content:center; gap:8px; color:var(--muted); }
 .apuya-loading-spinner { width:14px; height:14px; flex:0 0 14px; border:2px solid rgba(0,133,126,.2); border-top-color:var(--teal); border-radius:50%; animation:apuya-ui-spin .75s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .apuya-auth-check-spinner, .apuya-navigation-progress-bar, .apuya-table-skeleton, .apuya-loading-spinner { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .apuya-auth-check-spinner, .apuya-navigation-progress-bar, .apuya-table-skeleton, .apuya-skeleton-line, .apuya-chart-loading, .apuya-reveal, .kpi-card.is-loading .kpi-value, .apuya-loading-spinner { animation:none; } }
 
 /* Keep shared layouts shrinkable and scrollable inside their own panels. */
 .main,

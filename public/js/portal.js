@@ -137,34 +137,64 @@ window.Portal = (function () {
 
   const tableLoadStates = new WeakMap();
 
-  function finishTableLoad(body) {
-    const state = body && tableLoadStates.get(body);
-    if (!state) return false;
-    window.clearTimeout(state.timer);
-    tableLoadStates.delete(body);
-    body.setAttribute("aria-busy", "false");
-    return true;
+  function reveal(el) {
+    if (!el || !el.classList) return;
+    el.classList.remove("apuya-reveal");
+    if (typeof el.offsetWidth === "number") void el.offsetWidth;
+    el.classList.add("apuya-reveal");
+    window.setTimeout(() => {
+      if (el.classList) el.classList.remove("apuya-reveal");
+    }, 240);
   }
 
-  function beginTableLoad(body, columns, label) {
+  function hasLiveTableRows(body) {
+    const rows = Array.from(body && body.rows ? body.rows : (body && body.children ? body.children : []));
+    return rows.some((row) => {
+      if (!row || !row.classList) return false;
+      if (row.classList.contains("apuya-table-loading-row") || row.classList.contains("apuya-table-error-row")) return false;
+      const cells = row.cells || row.children || [];
+      if (cells.length === 1 && Number(cells[0].colSpan || 1) > 1) return false;
+      return true;
+    });
+  }
+
+  function finishTableLoad(body) {
+    if (!body) return false;
+    const state = tableLoadStates.get(body);
+    if (state) {
+      window.clearTimeout(state.timer);
+      tableLoadStates.delete(body);
+    }
+    if (body.classList) body.classList.remove("apuya-is-refreshing");
+    body.setAttribute("aria-busy", "false");
+    reveal(body);
+    return Boolean(state);
+  }
+
+  function beginTableLoad(body, columns, label, options) {
     if (!body) return { isCurrent: () => false, finish: () => false, fail: () => false };
     const previousState = tableLoadStates.get(body);
     if (previousState) window.clearTimeout(previousState.timer);
     const state = { timer: 0 };
     tableLoadStates.set(body, state);
     body.setAttribute("aria-busy", "true");
-    state.timer = window.setTimeout(() => {
-      if (tableLoadStates.get(body) !== state) return;
-      const count = Math.max(3, Math.min(6, body.rows.length || 3));
+
+    const opts = options || {};
+    const colCount = Math.max(1, Number(columns) || 1);
+    if (hasLiveTableRows(body) && !opts.forceSkeleton) {
+      if (body.classList) body.classList.add("apuya-is-refreshing");
+    } else {
+      const requested = Number(opts.rows) || 5;
+      const count = Math.max(3, Math.min(6, requested));
       const rows = Array.from({ length: count }, (_, rowIndex) => {
         const row = document.createElement("tr");
         row.className = "apuya-table-loading-row";
-        for (let columnIndex = 0; columnIndex < columns; columnIndex += 1) {
+        for (let columnIndex = 0; columnIndex < colCount; columnIndex += 1) {
           const cell = document.createElement("td");
           if (rowIndex === 0 && columnIndex === 0) {
             const status = document.createElement("span");
             status.className = "sr-only";
-            status.textContent = label;
+            status.textContent = label || "Loading data";
             cell.appendChild(status);
           }
           const bar = document.createElement("span");
@@ -177,7 +207,8 @@ window.Portal = (function () {
         return row;
       });
       body.replaceChildren(...rows);
-    }, 150);
+    }
+
     const isCurrent = () => tableLoadStates.get(body) === state;
     const finish = () => isCurrent() && finishTableLoad(body);
     const fail = (message, retry) => {
@@ -185,7 +216,7 @@ window.Portal = (function () {
       const row = document.createElement("tr");
       row.className = "apuya-table-error-row";
       const cell = document.createElement("td");
-      cell.colSpan = Math.max(1, Number(columns) || 1);
+      cell.colSpan = colCount;
       const content = document.createElement("div");
       content.className = "apuya-table-error-content";
       const copy = document.createElement("span");
@@ -207,7 +238,59 @@ window.Portal = (function () {
     return { isCurrent, finish, fail };
   }
 
-  return { toast: toast, confirm: confirmDialog, beginTableLoad: beginTableLoad, finishTableLoad: finishTableLoad };
+  function renderSkeletonCards(container, count, label) {
+    if (!container) return;
+    const hasExisting = Boolean(container.querySelector && container.querySelector(".rec-card, .alert-card, .dl-item, [data-filter-item]"));
+    container.setAttribute("aria-busy", "true");
+    if (hasExisting) {
+      if (container.classList) container.classList.add("apuya-is-refreshing");
+      return;
+    }
+    if (container.querySelectorAll) {
+      container.querySelectorAll(".apuya-skeleton-card, .apuya-skeleton-status").forEach((n) => n.remove());
+    }
+    const cardCount = Math.max(1, Math.min(6, Number(count) || 3));
+    const fragment = document.createDocumentFragment();
+    if (label) {
+      const status = document.createElement("span");
+      status.className = "sr-only apuya-skeleton-status";
+      status.setAttribute("role", "status");
+      status.textContent = label;
+      fragment.appendChild(status);
+    }
+    for (let i = 0; i < cardCount; i += 1) {
+      const card = document.createElement("div");
+      card.className = "apuya-skeleton-card";
+      card.setAttribute("aria-hidden", "true");
+      ["is-title", "is-wide", "is-mid"].forEach((cls) => {
+        const line = document.createElement("span");
+        line.className = "apuya-skeleton-line " + cls;
+        card.appendChild(line);
+      });
+      fragment.appendChild(card);
+    }
+    container.prepend(fragment);
+  }
+
+  function clearSkeletonCards(container) {
+    if (!container) return;
+    if (container.querySelectorAll) {
+      container.querySelectorAll(".apuya-skeleton-card, .apuya-skeleton-status").forEach((n) => n.remove());
+    }
+    if (container.classList) container.classList.remove("apuya-is-refreshing");
+    container.setAttribute("aria-busy", "false");
+    reveal(container);
+  }
+
+  return {
+    toast: toast,
+    confirm: confirmDialog,
+    beginTableLoad: beginTableLoad,
+    finishTableLoad: finishTableLoad,
+    renderSkeletonCards: renderSkeletonCards,
+    clearSkeletonCards: clearSkeletonCards,
+    reveal: reveal,
+  };
 })();
 
 /* ------------------------------------------------------------------
@@ -1083,7 +1166,12 @@ document.addEventListener("DOMContentLoaded", () => {
     panel.innerHTML = `
       <div class="notification-header">
         <strong>NOTIFICATIONS <span id="notificationCount" class="notification-count" hidden></span></strong>
-        <button type="button" id="notificationClear" class="notification-clear" disabled>Mark all read</button>
+        <div class="notification-header-actions">
+          <button type="button" id="notificationClear" class="notification-clear" disabled>Mark all read</button>
+          <button type="button" id="notificationClose" class="notification-close" aria-label="Close notifications">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
       </div>
       <p id="notificationStatus" class="notification-status" role="status" aria-live="polite">Loading live alerts…</p>
       <div id="notificationList" class="notification-list"></div>
@@ -1102,6 +1190,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const emptyMessageEl = panel.querySelector("#notificationEmptyMessage");
     const statusEl = panel.querySelector("#notificationStatus");
     const clearBtn = panel.querySelector("#notificationClear");
+    const closeBtn = panel.querySelector("#notificationClose");
     const retryBtn = panel.querySelector("#notificationRetry");
     let notifications = [];
     let refreshPromise = null;
@@ -1319,6 +1408,14 @@ document.addEventListener("DOMContentLoaded", () => {
     window.addEventListener("resize", () => {
       if (!panel.hidden) positionPanel();
     });
+    if (closeBtn) {
+      closeBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        panel.hidden = true;
+        bell.setAttribute("aria-expanded", "false");
+        bell.focus({ preventScroll: true });
+      });
+    }
     clearBtn.addEventListener("click", async () => {
       const unread = notifications.filter((item) => !item.read);
       if (!unread.length || busy) return;

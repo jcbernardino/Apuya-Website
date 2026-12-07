@@ -535,6 +535,14 @@
       clearMiniMaps();
       tripControls.clear();
       list.querySelectorAll(".dl-item").forEach((n) => n.remove());
+      if (!trips.length && tripsLoadState === "loading" && window.Portal && typeof window.Portal.renderSkeletonCards === "function") {
+        empty.hidden = true;
+        window.Portal.renderSkeletonCards(list, 3, "Loading deliveries…");
+        return;
+      }
+      if (window.Portal && typeof window.Portal.clearSkeletonCards === "function") {
+        window.Portal.clearSkeletonCards(list);
+      }
       empty.hidden = trips.length > 0;
       list.setAttribute("aria-busy", "false");
       if (!trips.length) {

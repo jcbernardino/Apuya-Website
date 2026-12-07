@@ -418,26 +418,38 @@
     if (!panel || !panelState || !summary) return;
     panel.dataset.alertsReady = "false";
     if (summaryWrap) summaryWrap.dataset.alertsReady = "false";
-    panel.querySelectorAll(".alert-card").forEach((card) => card.remove());
-    panelState.replaceChildren(document.createTextNode(message));
-    panelState.hidden = false;
-    if (retryable) appendAlertRetry(panelState);
     const isLoading = message.startsWith("Loading");
-    panel.setAttribute("aria-busy", String(isLoading));
+    if (isLoading && window.Portal && typeof window.Portal.renderSkeletonCards === "function") {
+      panel.querySelectorAll(".alert-card").forEach((card) => card.remove());
+      panelState.hidden = true;
+      window.Portal.renderSkeletonCards(panel, 3, message);
+    } else {
+      if (window.Portal && typeof window.Portal.clearSkeletonCards === "function") window.Portal.clearSkeletonCards(panel);
+      panel.querySelectorAll(".alert-card").forEach((card) => card.remove());
+      panelState.replaceChildren(document.createTextNode(message));
+      panelState.hidden = false;
+      if (retryable) appendAlertRetry(panelState);
+      panel.setAttribute("aria-busy", String(isLoading));
+    }
 
     if (summaryState) {
       summaryState.textContent = "";
       summaryState.hidden = true;
     }
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.className = "muted ta-center";
-    cell.colSpan = 6;
-    cell.appendChild(document.createTextNode(message));
-    if (retryable) appendAlertRetry(cell);
-    row.appendChild(cell);
-    summary.replaceChildren(row);
-    summary.setAttribute("aria-busy", String(isLoading));
+    if (isLoading && window.Portal && typeof window.Portal.beginTableLoad === "function") {
+      window.Portal.beginTableLoad(summary, 6, message, { rows: 4 });
+    } else {
+      if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(summary);
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.className = "muted ta-center";
+      cell.colSpan = 6;
+      cell.appendChild(document.createTextNode(message));
+      if (retryable) appendAlertRetry(cell);
+      row.appendChild(cell);
+      summary.replaceChildren(row);
+      summary.setAttribute("aria-busy", String(isLoading));
+    }
     updateAlertEmptyNotes();
   }
 
@@ -503,6 +515,8 @@
       });
       summary.replaceChildren(rows);
     }
+    if (window.Portal && typeof window.Portal.clearSkeletonCards === "function") window.Portal.clearSkeletonCards(panel);
+    if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(summary);
     panel.setAttribute("aria-busy", "false");
     summary.setAttribute("aria-busy", "false");
     const search = document.getElementById("pageSearch");
@@ -664,6 +678,11 @@
 
     function showBranchSoldTableMessage(message, isLoading) {
       if (!branchSoldTableBody) return;
+      if (isLoading && window.Portal && typeof window.Portal.beginTableLoad === "function") {
+        window.Portal.beginTableLoad(branchSoldTableBody, 4, message, { rows: 5 });
+        return;
+      }
+      if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(branchSoldTableBody);
       const row = document.createElement("tr");
       const cell = document.createElement("td");
       cell.className = "muted ta-center";
@@ -737,6 +756,7 @@
       });
 
       branchSoldTableBody.replaceChildren(fragment);
+      if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(branchSoldTableBody);
       branchSoldTableBody.setAttribute("aria-busy", "false");
       const search = document.getElementById("pageSearch");
       if (search && search.value.trim()) search.dispatchEvent(new Event("input", { bubbles: true }));
@@ -745,6 +765,13 @@
     function showBranchPerformanceMessage(message, state) {
       hideBranchPerformanceTooltip();
       if (!branchPerformanceRows || !branchPerformanceState) return;
+      if (state === "loading" && window.Portal && typeof window.Portal.renderSkeletonCards === "function") {
+        branchPerformanceRows.replaceChildren();
+        branchPerformanceState.hidden = true;
+        window.Portal.renderSkeletonCards(branchPerformanceRows, 4, message);
+        return;
+      }
+      if (window.Portal && typeof window.Portal.clearSkeletonCards === "function") window.Portal.clearSkeletonCards(branchPerformanceRows);
       branchPerformanceRows.replaceChildren();
       branchPerformanceRows.setAttribute("aria-busy", String(state === "loading"));
       branchPerformanceState.dataset.state = state || "empty";
@@ -802,6 +829,7 @@
       });
 
       branchPerformanceRows.replaceChildren(fragment);
+      if (window.Portal && typeof window.Portal.clearSkeletonCards === "function") window.Portal.clearSkeletonCards(branchPerformanceRows);
       branchPerformanceRows.setAttribute("aria-busy", "false");
       branchPerformanceState.hidden = true;
       const search = document.getElementById("pageSearch");

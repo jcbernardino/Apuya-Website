@@ -116,7 +116,7 @@ function setChartState(message, options) {
   if (!host) return;
   const settings = options || {};
   const state = document.createElement("div");
-  state.className = "chart-state" + (settings.error ? " is-error" : "") + (settings.loading ? " is-loading" : "");
+  state.className = "chart-state" + (settings.error ? " is-error" : "") + (settings.loading ? " is-loading apuya-chart-loading" : "");
   state.setAttribute("role", settings.error ? "alert" : "status");
   if (settings.loading) {
     const spinner = document.createElement("span");
@@ -197,6 +197,7 @@ function renderForecastTable(forecast) {
   });
 
   body.replaceChildren(fragment);
+  if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
   applyForecastFilters();
 }
 
@@ -437,6 +438,7 @@ function renderChart(branch, forecast) {
 
   host.setAttribute("aria-busy", "false");
   host.replaceChildren(svg);
+  if (window.Portal && typeof window.Portal.reveal === "function") window.Portal.reveal(host);
 }
 
 function initLiveDemandForecast() {
@@ -485,11 +487,15 @@ function initLiveDemandForecast() {
   };
 
   const setLoading = () => {
-    body.innerHTML = '<tr><td class="muted ta-center" colspan="7" role="status">Loading live IMS forecast&hellip;</td></tr>';
+    if (window.Portal && typeof window.Portal.beginTableLoad === "function") {
+      window.Portal.beginTableLoad(body, 7, "Loading live IMS forecast…", { rows: 6 });
+    } else {
+      body.innerHTML = '<tr><td class="muted ta-center" colspan="7" role="status">Loading live IMS forecast&hellip;</td></tr>';
+    }
     chart.setAttribute("aria-busy", "true");
     setChartState("Loading dated IMS sold-quantity history…", { loading: true });
     syncErrorMessage = "";
-    forecastStateMessage = "Loading forecast from the Apuya DSS IMS mirror…";
+    forecastStateMessage = "";
     renderStatus();
     if (chip) chip.textContent = "Loading IMS";
   };
@@ -810,6 +816,7 @@ function initClusters() {
       return;
     }
     tableBody.replaceChildren(rows);
+    if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(tableBody);
     tableBody.setAttribute("aria-busy", "false");
     details.panel?.classList.remove("is-empty");
     if (details.name) details.name.textContent = "Choose a cluster";
@@ -975,8 +982,12 @@ function initClusters() {
       return refreshPromise;
     }
     const version = ++loadVersion;
-    setTableMessage("Loading verified branch coordinates from DSS…", false, "loading");
-    tableBody.setAttribute("aria-busy", "true");
+    if (window.Portal && typeof window.Portal.beginTableLoad === "function") {
+      window.Portal.beginTableLoad(tableBody, 5, "Loading verified branch coordinates from DSS…", { rows: 4 });
+    } else {
+      setTableMessage("Loading verified branch coordinates from DSS…", false, "loading");
+      tableBody.setAttribute("aria-busy", "true");
+    }
     refreshPromise = (async () => {
       const data = window.Data;
       if (!data || data.mode !== "supabase" || !data.client) throw new Error("The Apuya DSS database is not configured.");
@@ -1277,6 +1288,7 @@ function initRecommendations() {
 
     panel.insertBefore(fragment, noMatchMessage);
     emptyMessage.hidden = recommendations.length > 0 || Boolean(stateMessage.textContent);
+    if (window.Portal && typeof window.Portal.clearSkeletonCards === "function") window.Portal.clearSkeletonCards(panel);
     panel.setAttribute("aria-busy", "false");
 
     applyRecommendationFilters();
@@ -1303,12 +1315,14 @@ function initRecommendations() {
         : "No synced IMS inventory entries are available yet. Sync inventory data to generate recommendations.";
     emptyMessage.hidden = false;
     pendingChip.textContent = "0 Pending Approval";
+    if (window.Portal && typeof window.Portal.clearSkeletonCards === "function") window.Portal.clearSkeletonCards(panel);
     panel.setAttribute("aria-busy", "false");
   }
 
   function showError(error) {
     const message = recommendationErrorMessage(error);
     pendingChip.textContent = "Unavailable";
+    if (window.Portal && typeof window.Portal.clearSkeletonCards === "function") window.Portal.clearSkeletonCards(panel);
     if (!hasLoaded) {
       recommendations = [];
       decisions = new Map();
@@ -1324,9 +1338,15 @@ function initRecommendations() {
     const version = ++refreshVersion;
     retryButton.disabled = true;
     if (!hasLoaded) {
-      setMessage("Loading recommendations from IMS…", { busy: true });
+      if (window.Portal && typeof window.Portal.renderSkeletonCards === "function") {
+        setMessage("", { busy: true });
+        window.Portal.renderSkeletonCards(panel, 3, "Loading recommendations from IMS…");
+      } else {
+        setMessage("Loading recommendations from IMS…", { busy: true });
+      }
     } else {
       panel.setAttribute("aria-busy", "true");
+      panel.classList.add("apuya-is-refreshing");
       panel.querySelectorAll(".rec-btn").forEach((button) => { button.disabled = true; });
     }
 

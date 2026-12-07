@@ -35,17 +35,150 @@
   color: var(--teal-ink);
 }
 
-/* ---------------- Export & generate ---------------- */
+/* ---------------- Scrollable cards & full-screen views ---------------- */
+.reports-card-heading,
 .export-section-header {
+  position: relative;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin-bottom: 12px;
+}
+
+.export-section-header {
   margin-bottom: 14px;
 }
 
+.reports-card-heading .card-title,
 .export-section-header .card-title {
   margin: 0;
+}
+
+.export-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reports-scroll-wrap {
+  max-height: 360px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--teal) #e5f1ef;
+}
+
+.reports-scroll-wrap::-webkit-scrollbar { width: 9px; height: 9px; }
+.reports-scroll-wrap::-webkit-scrollbar-track { background: #e5f1ef; border-radius: 8px; }
+.reports-scroll-wrap::-webkit-scrollbar-thumb { background: var(--teal); border: 2px solid #e5f1ef; border-radius: 8px; }
+
+.reports-scroll-wrap thead th,
+.report-doc .table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.reports-view-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--teal-line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--teal-ink);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.reports-view-btn:hover {
+  background: #dcf6f4;
+  border-color: var(--teal);
+  transform: translateY(-1px);
+}
+
+.reports-view-btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.reports-view-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.reports-view-btn[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, var(--teal-1), var(--teal-2));
+  color: #fff;
+  font: 600 11px/1.2 Inter, sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 77, 73, 0.22);
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  z-index: 4;
+}
+
+.reports-view-btn[data-tooltip]:hover::after,
+.reports-view-btn[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.reports-fullscreen-card:fullscreen,
+.reports-fullscreen-card.is-fullscreen {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: #f3fbfa;
+}
+
+.reports-fullscreen-card.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  margin: 0;
+}
+
+.reports-fullscreen-card:fullscreen .reports-scroll-wrap,
+.reports-fullscreen-card.is-fullscreen .reports-scroll-wrap,
+.reports-fullscreen-card:fullscreen .report-doc .table-wrap,
+.reports-fullscreen-card.is-fullscreen .report-doc .table-wrap {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+}
+
+body.reports-fullscreen-open {
+  overflow: hidden;
 }
 
 .btn-reset {

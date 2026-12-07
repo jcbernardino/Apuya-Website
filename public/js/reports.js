@@ -20,6 +20,113 @@
   let liveDataError = null;
   let liveForecastError = null;
   let appliedCustomBounds = null;
+  let overviewFilterState = { branch: "", date: "", search: "" };
+
+  const EXPAND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+  const EXIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+
+  function normalizedBranchKey(value) {
+    if (window.ApuyaImsCatalog && typeof window.ApuyaImsCatalog.branchKey === "function") {
+      return window.ApuyaImsCatalog.branchKey(value);
+    }
+    return String(value || "").trim().toLowerCase();
+  }
+
+  function formatProjectedDemand(value) {
+    const amount = Number(value);
+    return Number.isFinite(amount) ? num(Math.ceil(Math.max(0, amount))) : "Insufficient history";
+  }
+
+  function bindReportsFullscreenToggle(config) {
+    const target = config && config.target;
+    const button = config && config.button;
+    if (!target || !button) return { handleClick: async () => {}, destroy: () => {} };
+
+    const openLabel = config.openLabel || "Open in full screen";
+    const exitLabel = config.exitLabel || "Exit full screen";
+    const bodyClass = config.bodyClass || "reports-fullscreen-open";
+    button.removeAttribute("title");
+
+    const isFullscreen = () => document.fullscreenElement === target || target.classList.contains("is-fullscreen");
+
+    const sync = () => {
+      const active = isFullscreen();
+      button.innerHTML = active ? EXIT_ICON : EXPAND_ICON;
+      button.setAttribute("aria-label", active ? exitLabel : openLabel);
+      button.setAttribute("aria-pressed", String(active));
+      button.dataset.tooltip = active ? "Exit full screen" : "View full screen";
+      button.removeAttribute("title");
+      const anyFallback = Boolean(document.querySelector(".reports-fullscreen-card.is-fullscreen"));
+      document.body.classList.toggle(bodyClass, anyFallback);
+    };
+
+    const enterFallback = () => {
+      target.classList.add("is-fullscreen");
+      sync();
+    };
+
+    const exitFallback = () => {
+      target.classList.remove("is-fullscreen");
+      sync();
+    };
+
+    const handleClick = async () => {
+      if (document.fullscreenElement === target) {
+        try {
+          if (document.exitFullscreen) await document.exitFullscreen();
+        } catch (err) {
+          /* ignore */
+        }
+        exitFallback();
+        return;
+      }
+      if (target.classList.contains("is-fullscreen")) {
+        exitFallback();
+        return;
+      }
+      if (typeof target.requestFullscreen === "function") {
+        let timer = null;
+        try {
+          await Promise.race([
+            target.requestFullscreen(),
+            new Promise((_, reject) => {
+              timer = window.setTimeout(() => reject(new Error("Fullscreen request timed out")), 250);
+            }),
+          ]);
+          if (document.fullscreenElement !== target) enterFallback();
+          else sync();
+        } catch (err) {
+          enterFallback();
+        } finally {
+          if (timer !== null) window.clearTimeout(timer);
+        }
+      } else {
+        enterFallback();
+      }
+    };
+
+    const onKeyDown = (event) => {
+      if (event && event.key === "Escape" && target.classList.contains("is-fullscreen")) {
+        exitFallback();
+      }
+    };
+
+    button.addEventListener("click", handleClick);
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("keydown", onKeyDown);
+    sync();
+
+    return {
+      handleClick,
+      sync,
+      destroy: () => {
+        button.removeEventListener("click", handleClick);
+        document.removeEventListener("fullscreenchange", sync);
+        document.removeEventListener("keydown", onKeyDown);
+        if (target.classList.contains("is-fullscreen")) exitFallback();
+      },
+    };
+  }
 
   function localDateValue(date) {
     return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
@@ -74,20 +181,24 @@
 
   function selectedOverviewFilters() {
     const selected = window.ApuyaFilters?.getSelected?.() || {};
-    const range = selected.date || document.getElementById("dateRange")?.value || "";
+    const branch = selected.branch !== undefined ? String(selected.branch || "").trim() : overviewFilterState.branch;
+    const range = selected.date || document.getElementById("dateRange")?.value || overviewFilterState.date || "";
+    const searchEl = document.getElementById("pageSearch");
+    const search = searchEl ? String(searchEl.value || "").trim().toLowerCase() : overviewFilterState.search;
     const bounds = range === "custom-applied" ? appliedCustomBounds : periodBounds(range);
-    return { branch: selected.branch || "", bounds };
+    overviewFilterState = { branch, date: range, search };
+    return { branch, bounds, search };
   }
 
   function filterSoldRows(rows, bounds, branch) {
-    const selectedBranch = String(branch || "").trim().toLocaleLowerCase();
+    const selectedBranchKey = normalizedBranchKey(branch);
     const today = localDateValue(new Date());
     return rows.filter((row) => {
       const name = String(row.branch || "").trim();
       const day = entryDateKey(row);
       const quantity = validSoldQuantity(row.sold);
       if (!name || !day || day > today || quantity === null) return false;
-      if (selectedBranch && name.toLocaleLowerCase() !== selectedBranch) return false;
+      if (selectedBranchKey && normalizedBranchKey(name) !== selectedBranchKey) return false;
       return !bounds || (day >= bounds.start && day <= bounds.end);
     });
   }
@@ -138,29 +249,62 @@
     body.replaceChildren(row);
   }
 
+  function applyReportsSearchFilter(query) {
+    const q = query !== undefined
+      ? String(query || "").trim().toLowerCase()
+      : String(document.getElementById("pageSearch")?.value || overviewFilterState.search || "").trim().toLowerCase();
+
+    [
+      { bodyId: "forecastBody", emptyId: "reportForecastEmpty" },
+      { bodyId: "branchBody", emptyId: "reportBranchEmpty" },
+    ].forEach(({ bodyId, emptyId }) => {
+      const body = document.getElementById(bodyId);
+      const empty = document.getElementById(emptyId);
+      if (!body) return;
+      const items = Array.from(body.querySelectorAll("tr[data-filter-item]"));
+      let visible = 0;
+      items.forEach((row) => {
+        const match = !q || row.textContent.toLowerCase().includes(q);
+        row.hidden = !match;
+        if (match) visible += 1;
+      });
+      if (empty) empty.hidden = !items.length || visible > 0 || !q;
+    });
+  }
+
   function renderForecastTable(forecast, error, branch) {
     const body = document.getElementById("forecastBody");
+    const empty = document.getElementById("reportForecastEmpty");
     if (error) {
+      if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
       setTableMessage(body, 6, "Demand forecast is unavailable. Check the IMS mirror connection and refresh.");
+      if (empty) empty.hidden = true;
       return;
     }
     if (!forecast) {
-      setTableMessage(body, 6, "Loading live IMS demand projections…");
+      if (window.Portal && typeof window.Portal.beginTableLoad === "function") {
+        window.Portal.beginTableLoad(body, 6, "Loading live IMS demand projections…", { rows: 5 });
+      } else {
+        setTableMessage(body, 6, "Loading live IMS demand projections…");
+      }
+      if (empty) empty.hidden = true;
       return;
     }
-    const selectedBranch = String(branch || "").trim().toLocaleLowerCase();
-    const rows = (forecast.rows || []).filter((row) => !selectedBranch || String(row.branch || "").toLocaleLowerCase() === selectedBranch);
+    const selectedBranchKey = normalizedBranchKey(branch);
+    const rows = (forecast.rows || []).filter((row) => !selectedBranchKey || normalizedBranchKey(row.branch) === selectedBranchKey);
     if (!rows.length) {
+      if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
       setTableMessage(body, 6, "No IMS sold-quantity history is available for this branch yet.");
+      if (empty) empty.hidden = true;
       return;
     }
     const fragment = document.createDocumentFragment();
     rows.forEach((item) => {
       const row = el("tr");
       row.dataset.filterItem = "";
-      row.dataset.branch = item.branch;
+      row.dataset.branch = normalizedBranchKey(item.branch);
       const currentStock = item.currentStock == null ? "Unavailable" : num(item.currentStock);
-      const projected = item.forecastDemand7 == null ? "Insufficient history" : num(item.forecastDemand7);
+      const projected = item.forecastDemand7 == null ? "Insufficient history" : formatProjectedDemand(item.forecastDemand7);
       [
         el("td", null, item.branch),
         el("td", null, item.product),
@@ -172,22 +316,27 @@
       fragment.appendChild(row);
     });
     body.replaceChildren(fragment);
+    if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
+    applyReportsSearchFilter();
   }
 
   function renderBranchTable(rows, bounds, branch, error) {
     const body = document.getElementById("branchBody");
+    const empty = document.getElementById("reportBranchEmpty");
     const filteredRows = filterSoldRows(rows, bounds, branch);
     if (!filteredRows.length) {
+      if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
       setTableMessage(body, 4, error
         ? "Items sold are unavailable. Check the IMS mirror connection and refresh."
         : "No dated IMS sold quantities are recorded for this selection.");
+      if (empty) empty.hidden = true;
       return;
     }
 
     const grouped = new Map();
     filteredRows.forEach((item) => {
       const name = String(item.branch).trim();
-      const key = name.toLocaleLowerCase();
+      const key = normalizedBranchKey(name);
       if (!grouped.has(key)) grouped.set(key, { branch: name, sold: 0, products: new Set() });
       const group = grouped.get(key);
       group.sold += validSoldQuantity(item.sold);
@@ -199,7 +348,7 @@
     sorted.forEach((item, index) => {
       const row = el("tr");
       row.dataset.filterItem = "";
-      row.dataset.branch = item.branch;
+      row.dataset.branch = normalizedBranchKey(item.branch);
       [
         el("td", null, item.branch),
         el("td", "strong", num(item.sold)),
@@ -209,12 +358,15 @@
       fragment.appendChild(row);
     });
     body.replaceChildren(fragment);
+    if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
+    applyReportsSearchFilter();
   }
 
   /* ---------------- report builders ---------------- */
   async function build(type, range, branch, customPeriod) {
     const all = branch === "All Branch";
-    const matchesPlace = (name) => String(name).toLowerCase().includes(branch.toLowerCase());
+    const branchKey = normalizedBranchKey(branch);
+    const matchesPlace = (name) => normalizedBranchKey(name) === branchKey || String(name).toLowerCase().includes(branch.toLowerCase());
 
     if (type === "items-sold") {
       if (liveDataError) throw liveDataError;
@@ -222,7 +374,7 @@
       const rows = filterSoldRows(liveInventoryRows, bounds, all ? "" : branch);
       const grouped = new Map();
       rows.forEach((record) => {
-        const key = String(record.branch).trim().toLocaleLowerCase();
+        const key = normalizedBranchKey(record.branch);
         if (!grouped.has(key)) grouped.set(key, { branch: String(record.branch).trim(), sold: 0, products: new Set() });
         const group = grouped.get(key);
         group.sold += validSoldQuantity(record.sold);
@@ -243,14 +395,14 @@
     if (type === "forecast") {
       if (!Data.demandForecast?.list) throw new Error("The live IMS demand forecast is unavailable in this build.");
       const forecast = await Data.demandForecast.list();
-      const rows = (forecast.rows || []).filter((row) => all || String(row.branch).toLocaleLowerCase() === branch.toLocaleLowerCase());
+      const rows = (forecast.rows || []).filter((row) => all || normalizedBranchKey(row.branch) === branchKey);
       return {
         columns: ["Branch", "Product", "Current Stock", "Projected (7d)", "Est. Depletion", "Data Status"],
         rows: rows.map((row) => [
           row.branch,
           row.product,
           row.currentStock == null ? "Unavailable" : num(row.currentStock),
-          row.forecastDemand7 == null ? "Insufficient history" : num(row.forecastDemand7),
+          row.forecastDemand7 == null ? "Insufficient history" : formatProjectedDemand(row.forecastDemand7),
           row.depletionDate || "Unavailable",
           row.status?.label || "Unavailable",
         ]),
@@ -261,7 +413,7 @@
     }
 
     if (type === "inventory") {
-      const data = (await Data.inventory.list()).filter((r) => all || r.branch === branch);
+      const data = (await Data.inventory.list()).filter((r) => all || normalizedBranchKey(r.branch) === branchKey);
       return {
         columns: ["Product", "Branch", "Batch #", "Beginning", "Additional", "Remaining (IMS)", "Physical Count", "Variance", "Safety Level", "Status"],
         rows: data.map((r) => [r.product, r.branch, r.batchNumber || "--", num(r.beginning), num(r.additional), num(r.remaining), r.physicalCount == null ? "--" : num(r.physicalCount), inventoryVariance(r), num(r.safety), stockStatus(r)]),
@@ -271,7 +423,7 @@
 
     if (type === "tanks") {
       const labels = { full: "Full", empty: "Empty", defective: "Defective" };
-      const data = (await Data.tanks.list()).filter((t) => all || t.location === branch);
+      const data = (await Data.tanks.list()).filter((t) => all || normalizedBranchKey(t.location) === branchKey);
       return {
         columns: ["Tank ID", "Size", "Status", "Location", "Last Updated"],
         rows: data.map((t) => [t.id, t.size, labels[t.status], t.location, new Date(t.updated).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })]),
@@ -425,7 +577,12 @@
   /* ---------------- boot ---------------- */
   document.addEventListener("DOMContentLoaded", async () => {
     renderForecastTable(null, null, "");
-    setTableMessage(document.getElementById("branchBody"), 4, "Loading sold quantities from IMS…");
+    const branchBodyEl = document.getElementById("branchBody");
+    if (window.Portal && typeof window.Portal.beginTableLoad === "function") {
+      window.Portal.beginTableLoad(branchBodyEl, 4, "Loading sold quantities from IMS…", { rows: 5 });
+    } else {
+      setTableMessage(branchBodyEl, 4, "Loading sold quantities from IMS…");
+    }
 
     const branchSel = document.getElementById("rpBranch");
 
@@ -711,12 +868,41 @@
       branchPicker.syncTrigger();
     }
 
-    renderLiveOverview = () => {
+    renderLiveOverview = (override) => {
       const filters = selectedOverviewFilters();
+      if (override) {
+        if (override.branch !== undefined) filters.branch = String(override.branch || "").trim();
+        if (override.date !== undefined) {
+          const range = String(override.date || "").trim();
+          filters.bounds = range === "custom-applied" ? appliedCustomBounds : periodBounds(range);
+        }
+        if (override.search !== undefined) filters.search = String(override.search || "").trim().toLowerCase();
+      }
       renderBranchTable(liveInventoryRows, filters.bounds, filters.branch, liveDataError);
       renderForecastTable(liveForecast, liveForecastError, filters.branch);
-      window.ApuyaFilters?.apply?.();
+      applyReportsSearchFilter(filters.search);
     };
+
+    const fullscreenHandles = [
+      bindReportsFullscreenToggle({
+        target: document.getElementById("reportForecastCard"),
+        button: document.getElementById("reportForecastFullscreenBtn"),
+        openLabel: "Open demand forecast in full screen",
+        exitLabel: "Exit demand forecast full screen",
+      }),
+      bindReportsFullscreenToggle({
+        target: document.getElementById("reportBranchCard"),
+        button: document.getElementById("reportBranchFullscreenBtn"),
+        openLabel: "Open branch comparative analysis in full screen",
+        exitLabel: "Exit branch comparative analysis full screen",
+      }),
+      bindReportsFullscreenToggle({
+        target: document.getElementById("reportExportCard"),
+        button: document.getElementById("reportExportFullscreenBtn"),
+        openLabel: "Open report preview in full screen",
+        exitLabel: "Exit report preview full screen",
+      }),
+    ];
 
     let activeRefresh = null;
     async function refreshLiveData() {
@@ -763,7 +949,12 @@
     }
 
     let livePoll = null;
+    let liveDebounce = null;
     let liveChannel = null;
+    const scheduleLiveRefresh = () => {
+      window.clearTimeout(liveDebounce);
+      liveDebounce = window.setTimeout(() => { void refreshLiveData(); }, 250);
+    };
     const startLivePoll = () => {
       if (livePoll) return;
       livePoll = window.setInterval(() => { void refreshLiveData(); }, 30000);
@@ -772,7 +963,7 @@
       liveChannel = Data.client.channel("reports-ims-inventory-live")
         .on("postgres_changes", {
           event: "*", schema: "public", table: "ims_live_records", filter: "source_table=eq.inventory_entries",
-        }, () => { void refreshLiveData(); })
+        }, scheduleLiveRefresh)
         .subscribe((state) => {
           if (state === "SUBSCRIBED") {
             window.clearInterval(livePoll);
@@ -786,16 +977,47 @@
       startLivePoll();
     }
 
-    document.getElementById("dateRange")?.addEventListener("change", () => window.setTimeout(renderLiveOverview, 0));
-    document.addEventListener("click", (event) => {
-      if (event.target.closest("#apuyaFilterApply, #apuyaFilterReset")) {
-        window.setTimeout(renderLiveOverview, 0);
+    const searchInput = document.getElementById("pageSearch");
+    const onSearchInput = () => applyReportsSearchFilter();
+    if (searchInput) searchInput.addEventListener("input", onSearchInput);
+
+    const onDateChange = () => {
+      if (sharedDateRange && sharedDateRange.value !== "custom" && sharedDateRange.value !== "custom-applied") {
+        appliedCustomBounds = null;
       }
-    });
-    window.addEventListener("apuya:ims-refresh", () => { void refreshLiveData(); });
+      renderLiveOverview({ date: sharedDateRange ? sharedDateRange.value : "" });
+    };
+    if (sharedDateRange) sharedDateRange.addEventListener("change", onDateChange);
+
+    const onFiltersApplied = (event) => {
+      const detail = event.detail || {};
+      if (detail.date !== "custom-applied") appliedCustomBounds = null;
+      renderLiveOverview({
+        branch: detail.branch || "",
+        date: detail.date || "",
+        search: detail.search || "",
+      });
+    };
+    document.addEventListener("apuya:filters-applied", onFiltersApplied);
+
+    const onImsRefresh = () => { void refreshLiveData(); };
+    window.addEventListener("apuya:ims-refresh", onImsRefresh);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) void refreshLiveData();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     window.addEventListener("pagehide", () => {
+      window.clearTimeout(liveDebounce);
       window.clearInterval(livePoll);
       if (liveChannel && Data.client?.removeChannel) void Data.client.removeChannel(liveChannel);
+      fullscreenHandles.forEach((handle) => handle.destroy());
+      if (searchInput) searchInput.removeEventListener("input", onSearchInput);
+      if (sharedDateRange) sharedDateRange.removeEventListener("change", onDateChange);
+      document.removeEventListener("apuya:filters-applied", onFiltersApplied);
+      window.removeEventListener("apuya:ims-refresh", onImsRefresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     }, { once: true });
     await refreshLiveData();
 
@@ -956,4 +1178,11 @@
     });
     setStatus("Select a report type, date range, and branch to begin.", "info");
   });
+
+  window.ApuyaReports = {
+    periodBounds,
+    filterSoldRows,
+    formatProjectedDemand,
+    bindReportsFullscreenToggle,
+  };
 })();

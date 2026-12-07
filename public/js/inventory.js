@@ -607,7 +607,11 @@
     const body = el("tbody");
     body.id = "imsInventoryBody";
     body.setAttribute("aria-busy", "true");
-    body.appendChild(emptyRow(16, "Loading IMS inventory entries…"));
+    if (window.Portal && typeof window.Portal.beginTableLoad === "function") {
+      window.Portal.beginTableLoad(body, 16, "Loading IMS inventory entries…", { rows: 6 });
+    } else {
+      body.appendChild(emptyRow(16, "Loading IMS inventory entries…"));
+    }
     table.append(caption, thead, body);
     const emptyNote = el("p", "empty-note", "No IMS inventory entries match the selected filters.");
     emptyNote.id = "imsInventoryEmpty";
@@ -690,22 +694,27 @@
     const refresh = document.getElementById("imsInventoryRefreshBtn");
     if (!body || !status) return;
 
+    if (imsInventoryLoading && imsInventoryEntries.length === 0) {
+      status.textContent = "Loading the latest inventory entries from IMS…";
+      if (window.Portal && typeof window.Portal.beginTableLoad === "function") {
+        window.Portal.beginTableLoad(body, 16, "Loading IMS inventory entries…", { rows: 6 });
+      } else {
+        body.replaceChildren(emptyRow(16, "Loading IMS inventory entries…"));
+      }
+      return;
+    }
+
     body.replaceChildren();
     body.setAttribute("aria-busy", String(imsInventoryLoading));
     if (refresh) refresh.disabled = imsInventoryLoading;
 
     if (imsInventoryError) {
+      if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
       const accessError = [401, 403].includes(Number(imsInventoryError.status)) || imsInventoryError.code === "42501";
       status.textContent = accessError
         ? "This account does not have permission to read the IMS inventory feed. Ask the DSS owner to enable IMS Sync access."
         : "Unable to load the live IMS inventory feed. Use Refresh IMS Entries to retry.";
       body.appendChild(emptyRow(16, accessError ? "IMS inventory access is not enabled for this account." : "IMS inventory could not be loaded."));
-      return;
-    }
-
-    if (imsInventoryLoading && imsInventoryEntries.length === 0) {
-      status.textContent = "Loading the latest inventory entries from IMS…";
-      body.appendChild(emptyRow(16, "Loading IMS inventory entries…"));
       return;
     }
 
@@ -770,6 +779,7 @@
       body.appendChild(tr);
     });
 
+    if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
     applyInventoryPageFilters();
   }
 
