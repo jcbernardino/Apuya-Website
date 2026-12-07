@@ -36,6 +36,11 @@
   }
 
   function displayName(value) {
+    const catalog = typeof window !== "undefined" ? window.ApuyaImsCatalog : null;
+    if (catalog && typeof catalog.branchLabel === "function") {
+      const labeled = catalog.branchLabel(value);
+      if (labeled) return labeled;
+    }
     return String(value || "").trim().replace(/[\s_]+/g, " ").split(" ").filter(Boolean)
       .map((word) => word[0].toLocaleUpperCase() + word.slice(1).toLocaleLowerCase()).join(" ");
   }
@@ -143,13 +148,17 @@
       }
     });
 
-    const firstHistoryDay = dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29));
+    const stockEnd = range && range.end instanceof Date
+      ? new Date(range.end.getFullYear(), range.end.getMonth(), range.end.getDate())
+      : today;
+    const stockEndKey = dayKey(stockEnd);
+    const firstHistoryDay = dayKey(new Date(stockEnd.getFullYear(), stockEnd.getMonth(), stockEnd.getDate() - 29));
     const stockGroups = new Map();
     inventoryRows.forEach((row) => {
       if (filters.branch && normalized(row.branch) !== normalized(filters.branch)) return;
       const date = dateOf(row);
       if (!date) return;
-      if (date < firstHistoryDay || date > todayKey) return;
+      if (date < firstHistoryDay || date > stockEndKey) return;
       const branch = String(row.branch || "").trim();
       const product = String(row.product || "").trim();
       if (!branch || !product) return;
@@ -198,7 +207,12 @@
         linkText: "Review inventory records",
       }, row);
 
-      const forecast = window.Data?.ims?.forecastDemand?.(group.rows, { branch: group.branch, now: today });
+      const forecast = window.Data?.ims?.forecastDemand?.(group.rows, {
+        branch: group.branch,
+        startDate: firstHistoryDay,
+        endDate: stockEndKey,
+        now: today,
+      });
       if (!forecast || forecast.state !== "ready" || !Array.isArray(forecast.predictedDays)) return;
       let projected = 0;
       const depletion = forecast.predictedDays.find((day) => {

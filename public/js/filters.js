@@ -235,6 +235,15 @@
     const branchSelect = $("apuyaBranch");
     const dateFilter = $("apuyaDateRange");
     const message = $("apuyaFilterMessage");
+    let customDateBounds = null;
+
+    function syncToolbarDateSelect(value) {
+      if (!dateSelect) return;
+      const target = String(value || "");
+      const hasOption = Array.from(dateSelect.options || []).some(opt => opt.value === target);
+      dateSelect.value = hasOption ? target : "";
+      dateSelect.classList.toggle("is-placeholder", dateSelect.value === "");
+    }
 
     const { role, branch } = getRoleAndUser();
     const assignedBranch = catalog.branchLabel(branch);
@@ -306,9 +315,12 @@
     }
 
     function matchesDate(element, selected) {
-      if (!selected.date) return true;
-
-      const bounds = getDateRangeBounds(selected.date);
+      let bounds = null;
+      if (customDateBounds) {
+        bounds = customDateBounds;
+      } else if (selected.date) {
+        bounds = getDateRangeBounds(selected.date);
+      }
       if (!bounds) return true;
 
       const recordDate = getRecordDate(element);
@@ -329,7 +341,7 @@
         .includes(selected.search);
     }
 
-    function applyFilters() {
+    function applyFilters(source) {
       const selected = getSelectedFilters();
       let visibleCount = 0;
 
@@ -365,7 +377,7 @@
 
       document.dispatchEvent(
         new CustomEvent("apuya:filters-applied", {
-          detail: selected
+          detail: { ...selected, source: typeof source === "string" ? source : "api" }
         })
       );
 
@@ -384,7 +396,9 @@
     });
 
     $("apuyaFilterApply").addEventListener("click", () => {
-      applyFilters();
+      customDateBounds = null;
+      syncToolbarDateSelect(dateFilter.value);
+      applyFilters("panel-apply");
 
       panel.hidden = true;
       toggle.setAttribute("aria-expanded", "false");
@@ -396,26 +410,42 @@
       }
 
       dateFilter.value = "";
+      customDateBounds = null;
+      syncToolbarDateSelect("");
 
       if (isBranchLimited && assignedBranch) {
         branchSelect.value = assignedBranch;
       }
 
-      applyFilters();
+      applyFilters("panel-reset");
     });
 
     // Search updates results immediately.
     if (searchInput) {
-      searchInput.addEventListener("input", applyFilters);
+      searchInput.addEventListener("input", () => applyFilters("search"));
     }
 
     // Keep the existing date dropdown working too.
     if (dateSelect) {
       dateSelect.addEventListener("change", () => {
+        if (dateSelect.value === "custom" || dateSelect.value === "custom-applied") return;
+        customDateBounds = null;
         dateFilter.value = dateSelect.value;
-        applyFilters();
+        applyFilters("date-select");
       });
     }
+
+    document.addEventListener("daterange:change", event => {
+      const detail = event.detail || {};
+      if (!(detail.start instanceof Date) || !(detail.end instanceof Date)) return;
+      const start = new Date(detail.start);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(detail.end);
+      end.setHours(23, 59, 59, 999);
+      customDateBounds = { start, end };
+      dateFilter.value = "";
+      applyFilters("custom-date");
+    });
 
     // Close when clicking outside the dropdown.
     document.addEventListener("click", event => {

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261126-mobile-header-buttons-v1" />
-  <link rel="stylesheet" href="css/dashboard.css?v=20261125-live-branch-performance-v1" />
+  <link rel="stylesheet" href="css/dashboard.css?v=20261207-dashboard-audit-v3" />
   <link rel="stylesheet" href="css/filters.css">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
@@ -374,12 +374,26 @@
         </section>
 
         <div class="two-col">
-          <section class="card" aria-labelledby="snapTitle">
+          <section class="card dash-fullscreen-card" id="branchSnapshotCard" aria-labelledby="snapTitle">
             <div class="card-head">
               <h3 class="card-title" id="snapTitle">Branch Performance Snapshot</h3>
-              <span class="chip">Live Ranking</span>
+              <div class="dash-head-actions">
+                <span class="chip">Live Ranking</span>
+                <button
+                  class="dash-view-btn"
+                  id="branchSnapshotFullscreenBtn"
+                  type="button"
+                  data-fullscreen-target="branchSnapshotCard"
+                  aria-controls="branchSnapshotScroll"
+                  aria-label="Open branch performance snapshot in full screen"
+                  aria-pressed="false"
+                  data-tooltip="View full screen"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+                </button>
+              </div>
             </div>
-            <div class="scroll card-scroll" data-filter-group>
+            <div class="scroll card-scroll" id="branchSnapshotScroll" data-filter-group data-filter-managed="dashboard-ims-sold" tabindex="0" role="region" aria-label="Branch performance snapshot">
               <div id="branchPerformanceRows" aria-busy="true"></div>
               <p class="branch-performance-state" id="branchPerformanceState" role="status" aria-live="polite">Loading branch sold quantities from IMS&hellip;</p>
               <p class="empty-note" hidden>No branches match your search.</p>
@@ -392,11 +406,25 @@
             </div>
           </section>
 
-          <section class="card" aria-labelledby="cmpTitle">
+          <section class="card dash-fullscreen-card" id="branchTableCard" aria-labelledby="cmpTitle">
             <div class="card-head">
               <h3 class="card-title" id="cmpTitle">Comparative Branch Table</h3>
+              <div class="dash-head-actions">
+                <button
+                  class="dash-view-btn"
+                  id="branchTableFullscreenBtn"
+                  type="button"
+                  data-fullscreen-target="branchTableCard"
+                  aria-controls="branchTableScroll"
+                  aria-label="Open comparative branch table in full screen"
+                  aria-pressed="false"
+                  data-tooltip="View full screen"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+                </button>
+              </div>
             </div>
-            <div class="scroll card-scroll table-wrap" data-filter-group data-filter-managed="dashboard-ims-sold">
+            <div class="scroll card-scroll table-wrap" id="branchTableScroll" data-filter-group data-filter-managed="dashboard-ims-sold" tabindex="0" role="region" aria-label="Comparative branch table">
               <table class="data-table compact">
                 <caption class="sr-only">Items sold by branch from synced IMS inventory records. Rank and status are derived from sold quantities.</caption>
                 <thead>
@@ -416,20 +444,50 @@
           </section>
         </div>
 
-        <section class="section mt" id="alerts" aria-labelledby="alertsTitle">
-          <h2 class="section-title" id="alertsTitle" style="margin-bottom:12px">Intelligent Alerts &amp; Monitoring</h2>
+        <section class="section mt dash-fullscreen-card" id="alerts" aria-labelledby="alertsTitle">
+          <div class="section-head alerts-section-head">
+            <h2 class="section-title" id="alertsTitle">Intelligent Alerts &amp; Monitoring</h2>
+            <div class="dash-head-actions">
+              <button
+                class="dash-view-btn"
+                id="alertsFullscreenBtn"
+                type="button"
+                data-fullscreen-target="alerts"
+                aria-controls="alertsPanel"
+                aria-label="Open intelligent alerts and monitoring in full screen"
+                aria-pressed="false"
+                data-tooltip="View full screen"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
+          </div>
 
-          <div class="scroll alerts-panel" id="alertsPanel" data-filter-group data-alerts-ready="false" aria-busy="true">
+          <div class="scroll alerts-panel" id="alertsPanel" data-filter-group data-alerts-ready="false" aria-busy="true" tabindex="0" role="region" aria-label="Intelligent alerts and monitoring">
             <p class="alert-state-note" id="alertsState" role="status" aria-live="polite">Loading alerts from IMS&hellip;</p>
             <p class="empty-note" hidden>No alerts match your search.</p>
           </div>
         </section>
 
-        <section class="card mt" aria-labelledby="sumTitle">
+        <section class="card mt dash-fullscreen-card" id="alertSummaryCard" aria-labelledby="sumTitle">
           <div class="card-head">
             <h3 class="card-title" id="sumTitle">Alert Summary Table</h3>
+            <div class="dash-head-actions">
+              <button
+                class="dash-view-btn"
+                id="alertSummaryFullscreenBtn"
+                type="button"
+                data-fullscreen-target="alertSummaryCard"
+                aria-controls="alertSummaryWrap"
+                aria-label="Open alert summary table in full screen"
+                aria-pressed="false"
+                data-tooltip="View full screen"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
           </div>
-          <div class="scroll summary-scroll table-wrap" id="alertSummaryWrap" data-filter-group data-alerts-ready="false">
+          <div class="scroll summary-scroll table-wrap" id="alertSummaryWrap" data-filter-group data-alerts-ready="false" tabindex="0" role="region" aria-label="Alert summary table">
             <table class="data-table">
               <caption class="sr-only">Detected alerts with severity and suggested action</caption>
               <thead>
@@ -454,12 +512,12 @@
     </div>
   </div>
 
-  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v2"></script>
+  <script src="js/dashboard-alert-model.js?v=20261207-dashboard-audit-v1"></script>
 
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
-  <script src="js/portal.js?v=confirmed-sync-v1"></script>
+  <script src="js/portal.js?v=20261207-dashboard-audit-v1"></script>
   <div class="dashboard-tooltip" id="branchPerformanceTooltip" role="tooltip" hidden></div>
-  <script src="js/dashboard.js?v=confirmed-sync-v1"></script>
-  <script src="js/filters.js?v=confirmed-sync-v1"></script>
+  <script src="js/dashboard.js?v=20261207-dashboard-audit-v1"></script>
+  <script src="js/filters.js?v=20261207-dashboard-audit-v1"></script>
 </body>
 </html>

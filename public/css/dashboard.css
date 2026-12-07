@@ -30,8 +30,8 @@
 
 .kpi-card:hover,
 .kpi-card:focus-within {
-  /* Stay above nearby cards but below the sticky topbar while scrolling. */
-  z-index: 2;
+  /* Stay above nearby cards and headers, but below the sticky topbar while scrolling. */
+  z-index: 8;
 }
 
 .kpi-card:focus-visible {
@@ -365,7 +365,7 @@
 
 .dashboard-tooltip {
   position: fixed;
-  z-index: 9;
+  z-index: 10010;
   box-sizing: border-box;
   width: max-content;
   max-width: min(290px, calc(100vw - 24px));
@@ -592,4 +592,180 @@
 /* Keep the branch snapshot's existing fill animation. */
 .content [aria-labelledby="snapTitle"] .bar-fill {
   animation: grow 0.9s ease-out both;
+}
+
+/* ---------------- Dashboard full-screen toggles & sticky table headers ---------------- */
+.dash-fullscreen-card > .card-head,
+.dash-fullscreen-card > .alerts-section-head {
+  position: relative;
+  z-index: 3;
+}
+
+.dash-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alerts-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.alerts-section-head .section-title {
+  margin: 0;
+}
+
+.dash-view-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--teal-line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--teal-ink);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.dash-view-btn:hover {
+  background: #dcf6f4;
+  border-color: var(--teal);
+  transform: translateY(-1px);
+}
+
+.dash-view-btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.dash-view-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dash-view-btn::before {
+  content: "";
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 12px;
+  z-index: 21;
+  width: 8px;
+  height: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  background: var(--teal-1);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.dash-view-btn::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 20;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--teal-1), var(--teal-2));
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 92, 86, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.dash-view-btn:hover::before,
+.dash-view-btn:focus-visible::before {
+  opacity: 1;
+  transform: translateY(0) rotate(45deg);
+}
+
+.dash-view-btn:hover::after,
+.dash-view-btn:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.card-scroll:focus-visible,
+.alerts-panel:focus-visible,
+.summary-scroll:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.card-scroll .data-table thead th,
+.summary-scroll .data-table thead th {
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 -6px 0 var(--card);
+}
+
+.dash-fullscreen-card.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  margin: 0;
+}
+
+.dash-fullscreen-card:fullscreen,
+.dash-fullscreen-card.is-fullscreen {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: #f3fbfa;
+}
+
+.dash-fullscreen-card:fullscreen .card-scroll,
+.dash-fullscreen-card.is-fullscreen .card-scroll,
+.dash-fullscreen-card:fullscreen .alerts-panel,
+.dash-fullscreen-card.is-fullscreen .alerts-panel,
+.dash-fullscreen-card:fullscreen .summary-scroll,
+.dash-fullscreen-card.is-fullscreen .summary-scroll {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+
+.dash-fullscreen-card:fullscreen .data-table,
+.dash-fullscreen-card.is-fullscreen .data-table {
+  min-width: 100%;
+}
+
+.dash-fullscreen-card:fullscreen .data-table thead th,
+.dash-fullscreen-card.is-fullscreen .data-table thead th {
+  box-shadow: 0 -6px 0 #f3fbfa;
+}
+
+body.dashboard-fullscreen-open {
+  overflow: hidden;
 }

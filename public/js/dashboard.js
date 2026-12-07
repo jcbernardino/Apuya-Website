@@ -94,6 +94,11 @@
   }
 
   function displayBranchName(value) {
+    const catalog = window.ApuyaImsCatalog;
+    if (catalog && typeof catalog.branchLabel === "function") {
+      const labeled = catalog.branchLabel(value);
+      if (labeled) return labeled;
+    }
     return String(value || "")
       .trim()
       .replace(/[\s_]+/g, " ")
@@ -238,10 +243,36 @@
     return { total: Math.round(total * 100) / 100, products: latestByProduct.size, future };
   }
 
-  function summarizeTanks(rows, selectedBranch) {
+  function summarizeTanks(rows, selectedBranch, range, referenceDay) {
     const normalizedBranch = String(selectedBranch || "").trim().toLocaleLowerCase();
-    const scopedRows = rows.filter((row) => !normalizedBranch || String(row.branch || "").trim().toLocaleLowerCase() === normalizedBranch);
-    if (!scopedRows.length) return { empty: true, message: normalizedBranch ? "No tank movement records have synced for this branch." : "No tank movement records have synced from IMS yet." };
+    let undated = 0;
+    let future = 0;
+    const scopedRows = [];
+    rows.forEach((row) => {
+      if (normalizedBranch && String(row.branch || "").trim().toLocaleLowerCase() !== normalizedBranch) return;
+      const businessDate = parseBusinessDate(row.entry_date);
+      if (!businessDate) {
+        if (range) undated += 1;
+        else scopedRows.push(row);
+        return;
+      }
+      if (referenceDay && businessDate > referenceDay) {
+        future += 1;
+        return;
+      }
+      if (range && !rangeContains(range, businessDate)) return;
+      scopedRows.push(row);
+    });
+    if (undated) return { error: "Some IMS tank movements have no valid date; the period total may be incomplete." };
+    if (!scopedRows.length) {
+      if (range) {
+        return { empty: true, message: "No tank movement records are present for this period." };
+      }
+      if (future) {
+        return { empty: true, message: "Only future-dated tank movements were found; no current outstanding total is available." };
+      }
+      return { empty: true, message: normalizedBranch ? "No tank movement records have synced for this branch." : "No tank movement records have synced from IMS yet." };
+    }
 
     let released = 0;
     let returned = 0;
@@ -605,17 +636,19 @@
     }
 
     function kpiFilterKey(filters) {
+      const customKey = customRange ? dateKey(localDay(customRange.start)) + ".." + dateKey(localDay(customRange.end)) : "";
       return [
         String(filters.branch || "").trim().toLocaleLowerCase(),
         String(filters.date || ""),
+        customKey,
       ].join("\u0000");
     }
 
     function selectedRange(filters) {
-      if (dateSelect && dateSelect.value === "custom-applied" && customRange) return buildDateRange("custom-applied", customRange);
+      if (customRange) return buildDateRange("custom-applied", customRange);
       const dateValue = String(filters.date || "");
-      if (dateValue === "custom") return null;
-      return buildDateRange(dateValue || (filterSelection ? "" : dateSelect && dateSelect.value), customRange);
+      if (dateValue === "custom" || dateValue === "custom-applied") return null;
+      return buildDateRange(dateValue || (filterSelection ? "" : dateSelect && dateSelect.value), null);
     }
 
     function showLoading() {
@@ -705,6 +738,8 @@
 
       branchSoldTableBody.replaceChildren(fragment);
       branchSoldTableBody.setAttribute("aria-busy", "false");
+      const search = document.getElementById("pageSearch");
+      if (search && search.value.trim()) search.dispatchEvent(new Event("input", { bubbles: true }));
     }
 
     function showBranchPerformanceMessage(message, state) {
@@ -809,20 +844,22 @@
       render(itemsSoldCard, "ready", numberFormat.format(current.total), comparison, "Source: IMS inventory entries · " + scope + " · " + latestEventLabel(rows, filters.branch), current.total === 1 ? "item sold" : "items sold");
     }
 
-    function renderStock(rows, filters, todayKey) {
-      const result = summarizeStock(rows, filters.branch, todayKey);
+    function renderStock(rows, filters, range, todayKey) {
+      const stockRefDay = range ? dateKey(range.end) : todayKey;
+      const result = summarizeStock(rows, filters.branch, stockRefDay);
       if (result.error) {
         render(stockCard, "error", "—", "Check IMS data", result.error, "units in stock");
       } else if (result.empty) {
         render(stockCard, "empty", "—", "No stock snapshot", result.message + " Recheck reloads DSS; it does not start an IMS sync.", "units in stock");
       } else {
         const branch = filters.branch || (window.Data.user && window.Data.user.branch) || "All branches";
-        render(stockCard, "ready", numberFormat.format(result.total), "Current total", result.products + " branch/product snapshots · latest physical counts · " + branch + " · " + latestEventLabel(rows, filters.branch), result.total === 1 ? "unit in stock" : "units in stock");
+        const asOfLabel = range && stockRefDay < todayKey ? "Snapshot as of " + stockRefDay : "Current total";
+        render(stockCard, "ready", numberFormat.format(result.total), asOfLabel, result.products + " branch/product snapshots · latest physical counts through " + stockRefDay + " · " + branch + " · " + latestEventLabel(rows, filters.branch), result.total === 1 ? "unit in stock" : "units in stock");
       }
     }
 
-    function renderTanks(rows, filters) {
-      const result = summarizeTanks(rows, filters.branch);
+    function renderTanks(rows, filters, range, todayKey) {
+      const result = summarizeTanks(rows, filters.branch, range, todayKey);
       if (result.error) {
         render(tanksCard, "error", "—", "Check IMS data", result.error, "empty tanks outstanding");
       } else if (result.empty) {
@@ -833,13 +870,17 @@
         const outstanding = Math.round(result.total * 100) / 100;
         const unreturnedPercent = result.released > 0 ? Math.round((outstanding / result.released) * 100) : 0;
         const status = result.released > 0 ? unreturnedPercent + "% unreturned" : "No empties released";
-        const detail = numberFormat.format(result.released) + " released · " + numberFormat.format(result.returned) + " returned · " + branch + " · " + latestEventLabel(rows, filters.branch);
+        const periodLabel = range ? formatPeriod(range) : "All dates";
+        const detail = numberFormat.format(result.released) + " released · " + numberFormat.format(result.returned) + " returned · " + branch + ", " + periodLabel + " · " + latestEventLabel(rows, filters.branch);
         render(tanksCard, "ready", numberFormat.format(outstanding), status, detail, outstanding === 1 ? "empty tank outstanding" : "empty tanks outstanding");
       }
     }
 
-    function renderForecast(rows, filters) {
-      const forecast = window.Data.ims.forecastDemand(rows, { branch: filters.branch, now: new Date() });
+    function renderForecast(rows, filters, range, todayKey) {
+      const endDateObj = range ? localDay(range.end) : localDay(new Date());
+      const endKey = range ? dateKey(endDateObj) : todayKey;
+      const startKey = dateKey(shiftDay(endDateObj, -29));
+      const forecast = window.Data.ims.forecastDemand(rows, { branch: filters.branch, startDate: startKey, endDate: endKey, now: new Date() });
       const branch = filters.branch || (window.Data.user && window.Data.user.branch) || "All branches";
       if (forecast.state === "invalid") {
         render(forecastCard, "error", "—", "Check IMS data", forecast.reason + " Forecast uses the latest 30 calendar days and is scoped to " + branch + ".", "items expected over the next seven days");
@@ -853,12 +894,12 @@
       const status = forecast.marginPercent === null
         ? (forecast.historyDays < 7 ? "Next 7 days · limited history" : "Next 7 days")
         : "Next 7 days (±" + forecast.marginPercent + "%)";
-      const range = forecast.margin === null
+      const modelRange = forecast.margin === null
         ? "A prediction range needs at least four dated history days."
         : forecast.marginPercent === null
           ? "Approximate 95% model range: ±" + numberFormat.format(forecast.margin) + " items. A percentage range isn't available when the forecast is zero."
           : "Approximate 95% model range: ±" + numberFormat.format(forecast.margin) + " items (±" + forecast.marginPercent + "%).";
-      const detail = "Seven-day linear regression from " + forecast.historyDays + " daily IMS sold totals between " + forecast.startDate + " and " + forecast.endDate + " · " + branch + ". " + range;
+      const detail = "Seven-day linear regression from " + forecast.historyDays + " daily IMS sold totals between " + forecast.startDate + " and " + forecast.endDate + " · " + branch + ". " + modelRange;
       render(forecastCard, "ready", numberFormat.format(Math.round(forecast.total)), status, detail, "items expected over the next seven days");
     }
 
@@ -891,8 +932,8 @@
         if (inventoryResult.status === "fulfilled") {
           const rows = inventoryResult.value;
           renderItemsSold(rows, filters, range, todayKey);
-          renderStock(rows, filters, todayKey);
-          renderForecast(rows, filters);
+          renderStock(rows, filters, range, todayKey);
+          renderForecast(rows, filters, range, todayKey);
           renderBranchSoldTable(rows, filters, range, todayKey);
           renderBranchPerformance(rows, filters, range, todayKey);
         } else {
@@ -903,7 +944,7 @@
           showBranchSoldTableMessage("Could not load branch sold quantities from IMS. " + message);
           showBranchPerformanceMessage("Could not load branch sold quantities from IMS. " + message, "error");
         }
-        if (tankResult.status === "fulfilled") renderTanks(tankResult.value, filters);
+        if (tankResult.status === "fulfilled") renderTanks(tankResult.value, filters, range, todayKey);
         else render(tanksCard, "error", "—", "Data unavailable", statusTextForError(tankResult.reason, "tank movements"), "empty tanks outstanding");
 
         if (inventoryResult.status === "fulfilled" && tankResult.status === "fulfilled") {
@@ -991,7 +1032,13 @@
     document.addEventListener("apuya:filters-applied", updateAlertEmptyNotes);
     document.addEventListener("apuya:filters-applied", (event) => {
       const next = event.detail || {};
+      const source = String(next.source || "");
       const previousDate = filterSelection && filterSelection.date;
+      if (source === "panel-apply" || source === "panel-reset") {
+        customRange = null;
+      } else if (source === "date-select" && next.date !== "custom" && next.date !== "custom-applied") {
+        customRange = null;
+      }
       filterSelection = { ...(filterSelection || {}), ...next };
       if (next.date === "custom" && previousDate) filterSelection.date = previousDate;
       const nextKey = kpiFilterKey(filterSelection);
@@ -1010,26 +1057,147 @@
     document.addEventListener("daterange:change", (event) => {
       if (event.detail && event.detail.start && event.detail.end) {
         customRange = { start: event.detail.start, end: event.detail.end };
+        activeKpiFilterKey = kpiFilterKey(selectedFilters());
         scheduleRefresh();
       }
     });
     if (dateSelect) {
       dateSelect.addEventListener("change", () => {
-        if (dateSelect.value !== "custom" && dateSelect.value !== "custom-applied") customRange = null;
-        if (dateSelect.value !== "custom") scheduleRefresh();
+        if (dateSelect.value !== "custom" && dateSelect.value !== "custom-applied") {
+          customRange = null;
+          activeKpiFilterKey = kpiFilterKey({ ...selectedFilters(), date: dateSelect.value });
+          scheduleRefresh();
+        }
       });
     }
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && !pageHiding) scheduleRefresh();
+    };
+    window.addEventListener("apuya:ims-refresh", scheduleRefresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     window.addEventListener("pagehide", () => {
       pageHiding = true;
       window.clearTimeout(refreshTimer);
       window.clearInterval(pollTimer);
       pollTimer = 0;
+      window.removeEventListener("apuya:ims-refresh", scheduleRefresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       const client = window.Data && window.Data.client;
       if (realtimeChannel && client && typeof client.removeChannel === "function") {
         Promise.resolve(client.removeChannel(realtimeChannel)).catch(() => {});
       }
     }, { once: true });
+  }
+
+  function initDashboardFullscreenToggles() {
+    const buttons = Array.from(document.querySelectorAll("[data-fullscreen-target]"));
+    if (!buttons.length) return;
+
+    const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+    const exitIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+
+    const pairs = buttons.map((button) => {
+      const targetId = button.dataset.fullscreenTarget;
+      const card = targetId ? document.getElementById(targetId) : null;
+      if (!card) return null;
+      const titleText = card.querySelector(".card-title, .section-title")?.textContent?.trim() || "panel";
+      return { button, card, titleText };
+    }).filter(Boolean);
+    if (!pairs.length) return;
+
+    const syncAll = () => {
+      let anyFallback = false;
+      pairs.forEach(({ button, card, titleText }) => {
+        if (document.fullscreenElement === card && card.classList.contains("is-fullscreen")) {
+          card.classList.remove("is-fullscreen");
+        }
+        const fallbackActive = card.classList.contains("is-fullscreen");
+        if (fallbackActive) anyFallback = true;
+        const active = document.fullscreenElement === card || fallbackActive;
+        const label = active ? "Exit full screen" : "View full screen";
+        button.innerHTML = active ? exitIcon : expandIcon;
+        button.removeAttribute("title");
+        button.dataset.tooltip = label;
+        button.setAttribute(
+          "aria-label",
+          active ? "Exit " + titleText.toLowerCase() + " full screen" : "Open " + titleText.toLowerCase() + " in full screen"
+        );
+        button.setAttribute("aria-pressed", String(active));
+      });
+      if (document.body) {
+        document.body.classList.toggle("dashboard-fullscreen-open", anyFallback);
+      }
+    };
+
+    pairs.forEach(({ button, card }) => {
+      button.addEventListener("click", async () => {
+        if (document.fullscreenElement === card && typeof document.exitFullscreen === "function") {
+          try {
+            await document.exitFullscreen();
+          } catch (error) {
+            console.error("Could not exit full screen:", error);
+          } finally {
+            card.classList.remove("is-fullscreen");
+            syncAll();
+          }
+          return;
+        }
+
+        if (card.classList.contains("is-fullscreen")) {
+          card.classList.remove("is-fullscreen");
+          syncAll();
+          return;
+        }
+
+        pairs.forEach((other) => {
+          if (other.card !== card) other.card.classList.remove("is-fullscreen");
+        });
+
+        if (document.fullscreenEnabled !== false && typeof card.requestFullscreen === "function") {
+          try {
+            let timer;
+            await Promise.race([
+              Promise.resolve(card.requestFullscreen()),
+              new Promise((resolve) => { timer = window.setTimeout(resolve, 250); }),
+            ]);
+            window.clearTimeout(timer);
+            if (document.fullscreenElement === card) {
+              syncAll();
+              return;
+            }
+          } catch (error) {
+            // Fall back to viewport-fixed full screen when native fullscreen is blocked (e.g. embedded view).
+          }
+        }
+
+        card.classList.add("is-fullscreen");
+        syncAll();
+      });
+    });
+
+    const handleKeydown = (event) => {
+      if (event.key !== "Escape") return;
+      let changed = false;
+      pairs.forEach(({ card }) => {
+        if (card.classList.contains("is-fullscreen")) {
+          card.classList.remove("is-fullscreen");
+          changed = true;
+        }
+      });
+      if (changed) syncAll();
+    };
+
+    document.addEventListener("fullscreenchange", syncAll);
+    document.addEventListener("keydown", handleKeydown);
+    window.addEventListener("pagehide", () => {
+      document.removeEventListener("fullscreenchange", syncAll);
+      document.removeEventListener("keydown", handleKeydown);
+      if (document.body) document.body.classList.remove("dashboard-fullscreen-open");
+    }, { once: true });
+
+    syncAll();
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -1042,6 +1210,7 @@
         window.setTimeout(() => panel.classList.remove("is-flash"), 1800);
       }
     }
+    initDashboardFullscreenToggles();
     initDashboardKpis();
   });
 })();

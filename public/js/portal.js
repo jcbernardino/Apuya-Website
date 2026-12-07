@@ -1025,7 +1025,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const items = Array.from(group.querySelectorAll("[data-filter-item]"));
         const anyVisible = items.some((el) => !el.hidden);
         const note = group.querySelector(".empty-note");
-        if (note) note.hidden = anyVisible || q === "";
+        if (note) note.hidden = !items.length || anyVisible || q === "";
       });
     };
 
