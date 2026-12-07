@@ -32,6 +32,9 @@ function makeNode(tag) {
     getAttribute(name) {
       return attrs.has(name) ? attrs.get(name) : null;
     },
+    removeAttribute(name) {
+      attrs.delete(name);
+    },
     appendChild(child) {
       children.push(child);
       return child;
@@ -286,4 +289,109 @@ test("renderChart bridges missing Dec 6-7 with Estimated points, sold-quantities
   for (let i = 1; i < forecastCoords.length; i += 1) {
     assert.notEqual(forecastCoords[i], forecastCoords[i - 1], "forecast path must not duplicate consecutive vertices");
   }
+});
+
+test("initDemandForecastFullscreen toggles expand/exit icons, tooltips, and Escape fallback cleanly", async () => {
+  const card = makeNode("section");
+  const button = makeNode("button");
+  const body = makeNode("body");
+  button.dataset = {};
+  button.setAttribute("title", "legacy");
+  button.innerHTML = "";
+  const docListeners = new Map();
+  const btnListeners = new Map();
+  button.addEventListener = (type, fn) => {
+    if (!btnListeners.has(type)) btnListeners.set(type, []);
+    btnListeners.get(type).push(fn);
+  };
+  body.classList.toggle = (name, force) => {
+    if (force === undefined) {
+      if (body.classList.contains(name)) body.classList.remove(name);
+      else body.classList.add(name);
+    } else if (force) {
+      body.classList.add(name);
+    } else {
+      body.classList.remove(name);
+    }
+  };
+
+  let fullscreenEl = null;
+  const documentObj = {
+    body,
+    get fullscreenElement() { return fullscreenEl; },
+    exitFullscreen: async () => {
+      fullscreenEl = null;
+      (docListeners.get("fullscreenchange") || []).forEach((fn) => fn());
+    },
+    getElementById: (id) => (id === "forecastCard" ? card : id === "forecastFullscreenBtn" ? button : null),
+    createElementNS: (_ns, tag) => makeNode(tag),
+    createElement: (tag) => makeNode(tag),
+    createTextNode: (text) => ({ textContent: String(text), children: [] }),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener() {},
+    querySelectorAll: () => [],
+    querySelector: () => null,
+  };
+  card.requestFullscreen = async () => {
+    fullscreenEl = card;
+    (docListeners.get("fullscreenchange") || []).forEach((fn) => fn());
+  };
+
+  const context = vm.createContext({
+    window: { addEventListener() {}, setInterval, clearInterval, setTimeout, clearTimeout, location: { protocol: "https:", hash: "" } },
+    document: documentObj,
+    console, Date, Intl, Math, Map, Set, Number, String, Array, Object, RegExp, Error,
+  });
+  context.globalThis = context;
+  vm.runInContext(fs.readFileSync(path.join(PUBLIC_JS, "analytics.js"), "utf8"), context, { filename: "analytics.js" });
+
+  context.initDemandForecastFullscreen();
+  assert.equal(button.getAttribute("title"), null);
+  assert.equal(button.dataset.tooltip, "View full screen");
+  assert.equal(button.getAttribute("aria-pressed"), "false");
+  assert.match(button.innerHTML, /M8 3H3v5/);
+
+  // Native Fullscreen enter & exit
+  const click = btnListeners.get("click")[0];
+  await click();
+  assert.equal(fullscreenEl, card);
+  assert.equal(button.getAttribute("title"), null);
+  assert.equal(button.dataset.tooltip, "Exit full screen");
+  assert.equal(button.getAttribute("aria-pressed"), "true");
+  assert.match(button.innerHTML, /M3 8h5V3/);
+
+  await click();
+  assert.equal(fullscreenEl, null);
+  assert.equal(button.getAttribute("title"), null);
+  assert.equal(button.dataset.tooltip, "View full screen");
+  assert.equal(button.getAttribute("aria-pressed"), "false");
+
+  // Fallback mode when native requestFullscreen rejects + Escape exit
+  card.requestFullscreen = async () => { throw new Error("blocked"); };
+  await click();
+  assert.equal(card.classList.contains("is-fullscreen"), true);
+  assert.equal(body.classList.contains("forecast-fullscreen-open"), true);
+  assert.equal(button.dataset.tooltip, "Exit full screen");
+  assert.equal(button.getAttribute("aria-pressed"), "true");
+
+  (docListeners.get("keydown") || []).forEach((fn) => fn({ key: "Escape" }));
+  assert.equal(card.classList.contains("is-fullscreen"), false);
+  assert.equal(body.classList.contains("forecast-fullscreen-open"), false);
+  assert.equal(button.dataset.tooltip, "View full screen");
+  assert.equal(button.getAttribute("aria-pressed"), "false");
+
+  // Fallback mode when requestFullscreen resolves silently without setting document.fullscreenElement
+  card.requestFullscreen = async () => {};
+  await click();
+  assert.equal(card.classList.contains("is-fullscreen"), true);
+  assert.equal(button.dataset.tooltip, "Exit full screen");
+  assert.equal(button.getAttribute("aria-pressed"), "true");
+
+  await click();
+  assert.equal(card.classList.contains("is-fullscreen"), false);
+  assert.equal(button.dataset.tooltip, "View full screen");
+  assert.equal(button.getAttribute("aria-pressed"), "false");
 });

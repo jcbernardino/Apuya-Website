@@ -4,8 +4,181 @@
    ========================================================================== */
 
 /* ---------------- Demand forecasting table ---------------- */
+.forecast-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.forecast-view-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--teal-line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--teal-ink);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.forecast-view-btn:hover {
+  background: #dcf6f4;
+  border-color: var(--teal);
+  transform: translateY(-1px);
+}
+
+.forecast-view-btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.forecast-view-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.forecast-view-btn::before {
+  content: "";
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 12px;
+  z-index: 21;
+  width: 8px;
+  height: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  background: var(--teal-1);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.forecast-view-btn::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 20;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--teal-1), var(--teal-2));
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 92, 86, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.forecast-view-btn:hover::before,
+.forecast-view-btn:focus-visible::before {
+  opacity: 1;
+  transform: translateY(0) rotate(45deg);
+}
+
+.forecast-view-btn:hover::after,
+.forecast-view-btn:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .forecast-scroll {
+  max-height: clamp(280px, 46vh, 420px);
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--teal) var(--soft);
+}
+
+.forecast-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.forecast-scroll::-webkit-scrollbar-track {
+  background: var(--soft);
+  border-radius: 8px;
+}
+
+.forecast-scroll::-webkit-scrollbar-thumb {
+  background: var(--teal);
+  border: 2px solid var(--soft);
+  border-radius: 8px;
+}
+
+.forecast-scroll:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.forecast-scroll #forecastTable thead th {
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 -6px 0 var(--card);
+}
+
+.forecast-card.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  margin: 0;
+}
+
+.forecast-card:fullscreen,
+.forecast-card.is-fullscreen {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: #f3fbfa;
+}
+
+.forecast-card:fullscreen .forecast-scroll,
+.forecast-card.is-fullscreen .forecast-scroll {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+
+.forecast-card:fullscreen #forecastTable,
+.forecast-card.is-fullscreen #forecastTable {
+  min-width: 100%;
+}
+
+.forecast-card:fullscreen #forecastTable thead th,
+.forecast-card.is-fullscreen #forecastTable thead th {
+  box-shadow: 0 -6px 0 #f3fbfa;
+}
+
+body.forecast-fullscreen-open {
+  overflow: hidden;
 }
 
 .forecast-data-note {

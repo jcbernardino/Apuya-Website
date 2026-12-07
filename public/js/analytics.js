@@ -1352,7 +1352,93 @@ function focusRecFromHash() {
   window.setTimeout(() => card.classList.remove("is-flash"), 2100);
 }
 
+function initDemandForecastFullscreen() {
+  const card = document.getElementById("forecastCard");
+  const button = document.getElementById("forecastFullscreenBtn");
+  if (!card || !button) return;
+
+  const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+  const exitIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+
+  const isFullscreen = () => document.fullscreenElement === card || card.classList.contains("is-fullscreen");
+
+  const sync = () => {
+    if (document.fullscreenElement === card && card.classList.contains("is-fullscreen")) {
+      card.classList.remove("is-fullscreen");
+    }
+    const active = isFullscreen();
+    const label = active ? "Exit full screen" : "View full screen";
+    button.innerHTML = active ? exitIcon : expandIcon;
+    button.removeAttribute("title");
+    button.dataset.tooltip = label;
+    button.setAttribute("aria-label", active ? "Exit demand forecasting full screen" : "Open demand forecasting in full screen");
+    button.setAttribute("aria-pressed", String(active));
+    if (document.body) {
+      document.body.classList.toggle("forecast-fullscreen-open", card.classList.contains("is-fullscreen"));
+    }
+  };
+
+  const handleClick = async () => {
+    if (document.fullscreenElement === card && typeof document.exitFullscreen === "function") {
+      try {
+        await document.exitFullscreen();
+      } catch (error) {
+        console.error("Could not exit demand forecasting full screen:", error);
+      } finally {
+        card.classList.remove("is-fullscreen");
+        sync();
+      }
+      return;
+    }
+
+    if (card.classList.contains("is-fullscreen")) {
+      card.classList.remove("is-fullscreen");
+      sync();
+      return;
+    }
+
+    if (document.fullscreenEnabled !== false && typeof card.requestFullscreen === "function") {
+      try {
+        let timer;
+        await Promise.race([
+          Promise.resolve(card.requestFullscreen()),
+          new Promise((resolve) => { timer = window.setTimeout(resolve, 250); }),
+        ]);
+        window.clearTimeout(timer);
+        if (document.fullscreenElement === card) {
+          sync();
+          return;
+        }
+      } catch (error) {
+        // Fall back to viewport-fixed full screen when native fullscreen is blocked (e.g. embedded view).
+      }
+    }
+
+    card.classList.add("is-fullscreen");
+    sync();
+  };
+
+  const handleKeydown = (event) => {
+    if (event.key === "Escape" && card.classList.contains("is-fullscreen")) {
+      card.classList.remove("is-fullscreen");
+      sync();
+    }
+  };
+
+  button.addEventListener("click", handleClick);
+  document.addEventListener("fullscreenchange", sync);
+  document.addEventListener("keydown", handleKeydown);
+  window.addEventListener("pagehide", () => {
+    document.removeEventListener("fullscreenchange", sync);
+    document.removeEventListener("keydown", handleKeydown);
+    if (document.body) document.body.classList.remove("forecast-fullscreen-open");
+  }, { once: true });
+
+  sync();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  initDemandForecastFullscreen();
   initLiveDemandForecast();
   initClusters();
   initRecommendations();

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-  <link rel="stylesheet" href="css/analytics.css?v=route-preview-v1" />
+  <link rel="stylesheet" href="css/analytics.css?v=20261207-forecast-fullscreen-v2" />
   <link rel="stylesheet" href="css/filters.css">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -313,13 +313,26 @@
           </select>
         </div>
 
-        <section class="card" aria-labelledby="forecastTitle" data-feature="demand_forecast">
+        <section class="card forecast-card" id="forecastCard" aria-labelledby="forecastTitle" data-feature="demand_forecast">
           <div class="card-head">
             <h2 class="card-title" id="forecastTitle">Demand Forecasting</h2>
-            <span class="chip" id="confChip">Loading IMS&hellip;</span>
+            <div class="forecast-head-actions">
+              <span class="chip" id="confChip">Loading IMS&hellip;</span>
+              <button
+                class="forecast-view-btn"
+                id="forecastFullscreenBtn"
+                type="button"
+                aria-controls="forecastScroll"
+                aria-label="Open demand forecasting in full screen"
+                aria-pressed="false"
+                data-tooltip="View full screen"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
           </div>
           <p class="forecast-data-note" id="forecastDataNote" role="note">Forecasts use dated IMS sold quantities. At least three distinct days with recorded sold quantities are required before a projection is shown.</p>
-          <div class="scroll forecast-scroll table-wrap" data-filter-group>
+          <div class="scroll forecast-scroll table-wrap" id="forecastScroll" data-filter-group tabindex="0" role="region" aria-label="Demand forecasting table">
             <table class="data-table" id="forecastTable">
               <caption class="sr-only">Seven-day demand forecast by product and branch, based on dated IMS sold-quantity observations</caption>
               <thead>
@@ -517,7 +530,7 @@
   <script src="js/kmeans.js?v=20261126-dss-verified-kmeans-v1"></script>
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
   <script src="js/portal.js?v=confirmed-sync-v1"></script>
-  <script src="js/analytics.js?v=20261207-live-forecast-gap-bridge-v1"></script>
+  <script src="js/analytics.js?v=20261207-forecast-fullscreen-v3"></script>
   <script src="js/fleet.js?v=distance-demo-v1"></script>
   <script src="js/deliveries.js?v=route-preview-v3"></script>
   <script src="js/filters.js?v=confirmed-sync-v1"></script>
