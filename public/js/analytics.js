@@ -34,6 +34,25 @@ function formatForecastTotal(value) {
 }
 
 let analyticsCustomForecastRange = null;
+let analyticsFilterState = { branch: "", date: "", search: "" };
+
+function normalizedBranchName(value) {
+  if (window.ApuyaImsCatalog && typeof window.ApuyaImsCatalog.branchKey === "function") {
+    return window.ApuyaImsCatalog.branchKey(value);
+  }
+  return String(value || "").trim().toLowerCase();
+}
+
+function readCurrentAnalyticsFilters() {
+  const branchControl = document.getElementById("apuyaBranch");
+  const dateControl = document.getElementById("apuyaDateRange");
+  const searchControl = document.getElementById("pageSearch");
+  return {
+    branch: branchControl ? String(branchControl.value || "").trim() : analyticsFilterState.branch,
+    date: dateControl ? String(dateControl.value || "").trim() : analyticsFilterState.date,
+    search: searchControl ? String(searchControl.value || "").trim().toLowerCase() : analyticsFilterState.search,
+  };
+}
 
 function localAnalyticsDateKey(date) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
@@ -49,23 +68,47 @@ function selectedAnalyticsForecastRange() {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const control = document.getElementById("dateRange");
+  const controlValue = control ? String(control.value || "") : "";
+  const activeKey = controlValue || analyticsFilterState.date || "";
   let start = addAnalyticsDays(today, -29);
   let end = today;
 
-  if (control && control.value === "today") {
+  if (activeKey === "today") {
     start = today;
-  } else if (control && control.value === "7d") {
+  } else if (activeKey === "week") {
+    const day = (today.getDay() + 6) % 7;
+    start = addAnalyticsDays(today, -day);
+  } else if (activeKey === "7d") {
     start = addAnalyticsDays(today, -6);
-  } else if (control && control.value === "30d") {
+  } else if (activeKey === "30d") {
     start = addAnalyticsDays(today, -29);
-  } else if (control && control.value === "month") {
+  } else if (activeKey === "month") {
     start = new Date(today.getFullYear(), today.getMonth(), 1);
-  } else if (control && control.value === "custom-applied" && analyticsCustomForecastRange) {
+  } else if (controlValue === "custom-applied" && analyticsCustomForecastRange) {
     start = analyticsCustomForecastRange.start;
     end = analyticsCustomForecastRange.end;
   }
 
   return { startDate: localAnalyticsDateKey(start), endDate: localAnalyticsDateKey(end) };
+}
+
+function applyForecastFilters(override) {
+  const body = document.getElementById("forecastBody");
+  if (!body) return;
+  const filters = override || readCurrentAnalyticsFilters();
+  const branchKey = normalizedBranchName(filters.branch);
+  const q = String(filters.search || "").trim().toLowerCase();
+  const items = Array.from(body.querySelectorAll("tr[data-filter-item]"));
+  let anyVisible = false;
+  items.forEach((row) => {
+    const branchMatch = !branchKey || row.dataset.branch === branchKey;
+    const searchMatch = !q || row.textContent.toLowerCase().includes(q);
+    const visible = branchMatch && searchMatch;
+    row.hidden = !visible;
+    if (visible) anyVisible = true;
+  });
+  const note = document.getElementById("forecastNoMatch") || document.querySelector("#forecastScroll .empty-note");
+  if (note) note.hidden = !items.length || anyVisible || (!q && !branchKey);
 }
 
 function setChartState(message, options) {
@@ -124,6 +167,7 @@ function renderForecastTable(forecast) {
   rows.forEach((row) => {
     const tr = document.createElement("tr");
     tr.dataset.filterItem = "";
+    tr.dataset.branch = normalizedBranchName(row.branch);
     const values = [
       row.product || "—",
       row.branch || "—",
@@ -153,8 +197,7 @@ function renderForecastTable(forecast) {
   });
 
   body.replaceChildren(fragment);
-  const search = document.getElementById("pageSearch");
-  if (search) search.dispatchEvent(new Event("input", { bubbles: true }));
+  applyForecastFilters();
 }
 
 function chartSeriesForBranch(forecast, branch) {
@@ -558,15 +601,54 @@ function initLiveDemandForecast() {
     dateRange.addEventListener("change", () => {
       if (dateRange.value === "custom" || dateRange.value === "custom-applied") return;
       analyticsCustomForecastRange = null;
+      analyticsFilterState.date = dateRange.value || "";
       void load();
     });
     document.addEventListener("daterange:change", (event) => {
       const detail = event.detail || {};
       if (!(detail.start instanceof Date) || !(detail.end instanceof Date)) return;
       analyticsCustomForecastRange = { start: detail.start, end: detail.end };
+      analyticsFilterState.date = "";
       void load();
     });
   }
+  const onSearchInput = () => {
+    const searchEl = document.getElementById("pageSearch");
+    analyticsFilterState.search = searchEl ? String(searchEl.value || "").trim().toLowerCase() : "";
+    applyForecastFilters();
+  };
+  const searchEl = document.getElementById("pageSearch");
+  if (searchEl) searchEl.addEventListener("input", onSearchInput);
+
+  const onFiltersApplied = (event) => {
+    const detail = event.detail || {};
+    analyticsFilterState = {
+      branch: String(detail.branch || "").trim(),
+      date: String(detail.date || "").trim(),
+      search: String(detail.search || "").trim().toLowerCase(),
+    };
+    applyForecastFilters(analyticsFilterState);
+
+    if (detail.source === "panel-apply" || detail.source === "panel-reset") {
+      if (latestForecast) {
+        const targetBranch = analyticsFilterState.branch;
+        const matchedOption = targetBranch
+          ? Array.from(select.options || []).find((opt) => normalizedBranchName(opt.value) === normalizedBranchName(targetBranch))
+          : null;
+        select.value = matchedOption ? matchedOption.value : "all";
+        renderChart(select.value, latestForecast);
+      }
+      if (analyticsFilterState.date !== "custom-applied") {
+        analyticsCustomForecastRange = null;
+      }
+      void load();
+    }
+  };
+  document.addEventListener("apuya:filters-applied", onFiltersApplied);
+
+  const onImsRefresh = () => { void load(); };
+  window.addEventListener("apuya:ims-refresh", onImsRefresh);
+
   retry.addEventListener("click", () => { void load(); });
   stopUpdates = data && data.demandForecast && typeof data.demandForecast.subscribe === "function"
     ? data.demandForecast.subscribe((forecast, error) => {
@@ -597,12 +679,17 @@ function initLiveDemandForecast() {
       void load();
     }
   }, 60000);
-  document.addEventListener("visibilitychange", () => {
+  const onVisibilityChange = () => {
     if (!document.hidden) void load();
-  });
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("pagehide", () => {
     stopUpdates();
     window.clearInterval(dayTimer);
+    if (searchEl) searchEl.removeEventListener("input", onSearchInput);
+    document.removeEventListener("apuya:filters-applied", onFiltersApplied);
+    window.removeEventListener("apuya:ims-refresh", onImsRefresh);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
   }, { once: true });
   void load();
 }
@@ -700,7 +787,7 @@ function initClusters() {
       const row = document.createElement("tr");
       row.dataset.cluster = cluster.id;
       row.dataset.filterItem = "";
-      row.dataset.branch = cluster.members.map((point) => normalizedBranchName(point.branch)).join(" ");
+      row.dataset.branch = cluster.members.map((point) => normalizedBranchName(point.branch)).filter(Boolean).join("|");
       row.tabIndex = 0;
       row.setAttribute("aria-label", cluster.id + ", " + cluster.branches + " branches, average distance " + cluster.avgDistanceKm.toFixed(2) + " kilometers");
       [cluster.id, cluster.group, String(cluster.branches), cluster.avgDistanceKm.toFixed(2) + " km", cluster.centroid.lat.toFixed(5) + ", " + cluster.centroid.lng.toFixed(5)].forEach((value) => {
@@ -716,7 +803,9 @@ function initClusters() {
     });
 
     if (!clusters.length) {
-      setTableMessage("", false, "empty");
+      setTableMessage("No verified branch coordinates added in DSS yet.", false, "empty");
+      renderClusterControls();
+      applyClusterFilters();
       if (map && locations.length) map.setView([locations[0].lat, locations[0].lng], OSM_HOME.zoom);
       return;
     }
@@ -731,8 +820,25 @@ function initClusters() {
     if (caption) caption.textContent = "K-Means groups are computed from " + locations.length + " verified DSS branch coordinates.";
     renderClusterControls();
     if (map && allPoints.length) map.fitBounds(allPoints, { padding: [40, 40], maxZoom: 11 });
-    const search = document.getElementById("pageSearch");
-    if (search) search.dispatchEvent(new Event("input", { bubbles: true }));
+    applyClusterFilters();
+  }
+
+  function applyClusterFilters(override) {
+    const filters = override || readCurrentAnalyticsFilters();
+    const branchKey = normalizedBranchName(filters.branch);
+    const q = String(filters.search || "").trim().toLowerCase();
+    const items = Array.from(tableBody.querySelectorAll("tr[data-filter-item]"));
+    let anyVisible = false;
+    items.forEach((row) => {
+      const members = String(row.dataset.branch || "").split("|").filter(Boolean);
+      const branchMatch = !branchKey || members.includes(branchKey);
+      const searchMatch = !q || row.textContent.toLowerCase().includes(q);
+      const visible = branchMatch && searchMatch;
+      row.hidden = !visible;
+      if (visible) anyVisible = true;
+    });
+    const note = document.getElementById("clusterNoMatch") || document.querySelector("#clusterScroll .empty-note");
+    if (note) note.hidden = !items.length || anyVisible || (!q && !branchKey);
   }
 
   function renderClusterControls() {
@@ -744,6 +850,7 @@ function initClusters() {
     all.type = "button";
     all.className = "map-action";
     all.textContent = "Show all clusters";
+    all.disabled = locations.length === 0;
     all.addEventListener("click", () => {
       const points = locations.map((point) => [point.lat, point.lng]);
       if (map && points.length) map.flyToBounds(points, { padding: [40, 40], maxZoom: 11 });
@@ -751,9 +858,9 @@ function initClusters() {
     const vehicles = document.createElement("button");
     vehicles.type = "button";
     vehicles.className = "map-action";
+    vehicles.dataset.act = "vehicles";
     vehicles.textContent = "Show vehicles";
     vehicles.disabled = true;
-    vehicles.title = "Vehicle display is managed by the delivery tracking controls.";
     const home = document.createElement("button");
     home.type = "button";
     home.className = "map-action";
@@ -762,23 +869,25 @@ function initClusters() {
     bar.append(all, vehicles, home);
     controlsHost.appendChild(bar);
 
-    const legend = document.createElement("div");
-    legend.className = "cluster-priority-legend";
-    legend.setAttribute("aria-label", "K-Means geographic groups");
-    const heading = document.createElement("strong");
-    heading.className = "map-legend-title";
-    heading.textContent = "K-Means groups";
-    legend.appendChild(heading);
-    clusters.forEach((cluster) => {
-      const item = document.createElement("span");
-      item.className = "cluster-priority-item";
-      const dot = document.createElement("i");
-      dot.className = "cluster-priority-dot";
-      dot.style.backgroundColor = cluster.color;
-      item.append(dot, document.createTextNode(cluster.id));
-      legend.appendChild(item);
-    });
-    controlsHost.appendChild(legend);
+    if (clusters.length) {
+      const legend = document.createElement("div");
+      legend.className = "cluster-priority-legend";
+      legend.setAttribute("aria-label", "K-Means geographic groups");
+      const heading = document.createElement("strong");
+      heading.className = "map-legend-title";
+      heading.textContent = "K-Means groups";
+      legend.appendChild(heading);
+      clusters.forEach((cluster) => {
+        const item = document.createElement("span");
+        item.className = "cluster-priority-item";
+        const dot = document.createElement("i");
+        dot.className = "cluster-priority-dot";
+        dot.style.backgroundColor = cluster.color;
+        item.append(dot, document.createTextNode(cluster.id));
+        legend.appendChild(item);
+      });
+      controlsHost.appendChild(legend);
+    }
     const buttonGroup = document.querySelector(".cl-btns");
     if (buttonGroup) {
       buttonGroup.replaceChildren();
@@ -793,6 +902,7 @@ function initClusters() {
         buttonGroup.appendChild(button);
       });
     }
+    document.dispatchEvent(new CustomEvent("apuya:cluster-map-controls-ready"));
   }
 
   function selectCluster(id) {
@@ -848,19 +958,15 @@ function initClusters() {
   }
 
   if (clusterMapCard && fullscreenButton) {
-    const syncFullscreen = () => {
-      const isFullscreen = document.fullscreenElement === clusterMapCard;
-      fullscreenButton.innerHTML = (isFullscreen ? exitIcon : expandIcon) + "<span>" + (isFullscreen ? "Exit full screen" : "Full screen") + "</span>";
-      fullscreenButton.setAttribute("aria-label", isFullscreen ? "Exit full screen" : "Open map in full screen");
-      window.setTimeout(() => map?.invalidateSize({ pan: false }), 100);
-    };
-    fullscreenButton.addEventListener("click", async () => {
-      try {
-        if (document.fullscreenElement === clusterMapCard) await document.exitFullscreen();
-        else if (clusterMapCard.requestFullscreen) await clusterMapCard.requestFullscreen();
-      } catch (error) { console.error("Could not toggle map full screen:", error); }
+    bindAnalyticsFullscreenToggle({
+      card: clusterMapCard,
+      button: fullscreenButton,
+      openLabel: "Open map in full screen",
+      exitLabel: "Exit full screen",
+      bodyClass: "analytics-fullscreen-open",
+      renderContent: (active) => (active ? exitIcon : expandIcon) + "<span>" + (active ? "Exit full screen" : "Full screen") + "</span>",
+      onSync: () => window.setTimeout(() => map?.invalidateSize({ pan: false }), 100),
     });
-    document.addEventListener("fullscreenchange", syncFullscreen);
   }
 
   async function loadLocations() {
@@ -918,13 +1024,28 @@ function initClusters() {
   }
 
   loadMap();
+  renderClusterControls();
   void loadLocations().then(() => subscribeLocations()).catch(() => startPolling());
-  window.addEventListener("online", () => { void loadLocations(); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) void loadLocations(); });
+  const onClusterOnline = () => { void loadLocations(); };
+  const onClusterVisibility = () => { if (!document.hidden) void loadLocations(); };
+  const onClusterImsRefresh = () => { void loadLocations(); };
+  const onClusterFilters = (event) => applyClusterFilters(event.detail || null);
+  const onClusterSearch = () => applyClusterFilters();
+  const clusterSearchEl = document.getElementById("pageSearch");
+  window.addEventListener("online", onClusterOnline);
+  document.addEventListener("visibilitychange", onClusterVisibility);
+  window.addEventListener("apuya:ims-refresh", onClusterImsRefresh);
+  document.addEventListener("apuya:filters-applied", onClusterFilters);
+  if (clusterSearchEl) clusterSearchEl.addEventListener("input", onClusterSearch);
   window.addEventListener("pagehide", () => {
     unsubscribe();
     window.clearTimeout(refreshTimer);
     window.clearInterval(pollTimer);
+    window.removeEventListener("online", onClusterOnline);
+    document.removeEventListener("visibilitychange", onClusterVisibility);
+    window.removeEventListener("apuya:ims-refresh", onClusterImsRefresh);
+    document.removeEventListener("apuya:filters-applied", onClusterFilters);
+    if (clusterSearchEl) clusterSearchEl.removeEventListener("input", onClusterSearch);
   }, { once: true });
 }/* ------------------------------------------------------------------
    Operational recommendations from live IMS history
@@ -1046,8 +1167,31 @@ function initRecommendations() {
   let stopDecisionUpdates = () => {};
 
   function updatePendingCount() {
-    const pending = recommendations.filter((item) => !decisions.has(item.key)).length;
+    const cards = Array.from(panel.querySelectorAll(".rec-card"));
+    const visibleKeys = cards.length ? new Set(cards.filter((card) => !card.hidden).map((card) => card.dataset.rec)) : null;
+    const pending = recommendations.filter((item) => !decisions.has(item.key) && (!visibleKeys || visibleKeys.has(item.key))).length;
     pendingChip.textContent = pending + " Pending Approval";
+  }
+
+  function applyRecommendationFilters(override) {
+    if (!hasLoaded || !recommendations.length) {
+      noMatchMessage.hidden = true;
+      return;
+    }
+    const filters = override || readCurrentAnalyticsFilters();
+    const branchKey = normalizedBranchName(filters.branch);
+    const q = String(filters.search || "").trim().toLowerCase();
+    const cards = Array.from(panel.querySelectorAll(".rec-card"));
+    let anyVisible = false;
+    cards.forEach((card) => {
+      const branchMatch = !branchKey || card.dataset.branch === branchKey;
+      const searchMatch = !q || card.textContent.toLowerCase().includes(q);
+      const visible = branchMatch && searchMatch;
+      card.hidden = !visible;
+      if (visible) anyVisible = true;
+    });
+    noMatchMessage.hidden = !cards.length || anyVisible || (!q && !branchKey);
+    updatePendingCount();
   }
 
   function setMessage(message, options) {
@@ -1086,6 +1230,7 @@ function initRecommendations() {
       card.id = "rec-" + (index + 1);
       card.dataset.rec = item.key;
       card.dataset.kind = item.type;
+      card.dataset.branch = normalizedBranchName(item.branch);
       card.dataset.filterItem = "";
 
       const tile = document.createElement("span");
@@ -1132,11 +1277,9 @@ function initRecommendations() {
 
     panel.insertBefore(fragment, noMatchMessage);
     emptyMessage.hidden = recommendations.length > 0 || Boolean(stateMessage.textContent);
-    updatePendingCount();
     panel.setAttribute("aria-busy", "false");
 
-    const searchInput = document.getElementById("pageSearch");
-    if (searchInput) searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    applyRecommendationFilters();
     if (!focusedHash && recommendations.length) {
       focusRecFromHash();
       focusedHash = true;
@@ -1288,11 +1431,17 @@ function initRecommendations() {
     void loadLiveRecommendations();
   });
 
-  document.addEventListener("apuya:filters-applied", () => {
-    if (!hasLoaded || !recommendations.length) return;
-    const visible = Array.from(panel.querySelectorAll(".rec-card")).some((card) => !card.hidden);
-    noMatchMessage.hidden = visible;
-  });
+  const onRecFilters = (event) => {
+    applyRecommendationFilters(event.detail || null);
+  };
+  const onRecSearch = () => applyRecommendationFilters();
+  const onRecImsRefresh = () => { void loadLiveRecommendations(); };
+  const onRecVisibility = () => { if (!document.hidden) void loadLiveRecommendations(); };
+  const recSearchInput = document.getElementById("pageSearch");
+  document.addEventListener("apuya:filters-applied", onRecFilters);
+  if (recSearchInput) recSearchInput.addEventListener("input", onRecSearch);
+  window.addEventListener("apuya:ims-refresh", onRecImsRefresh);
+  document.addEventListener("visibilitychange", onRecVisibility);
 
   stopSourceUpdates = data && data.demandForecast && typeof data.demandForecast.subscribe === "function"
     ? data.demandForecast.subscribe((forecast, error) => {
@@ -1335,6 +1484,10 @@ function initRecommendations() {
   window.addEventListener("pagehide", () => {
     stopSourceUpdates();
     stopDecisionUpdates();
+    document.removeEventListener("apuya:filters-applied", onRecFilters);
+    if (recSearchInput) recSearchInput.removeEventListener("input", onRecSearch);
+    window.removeEventListener("apuya:ims-refresh", onRecImsRefresh);
+    document.removeEventListener("visibilitychange", onRecVisibility);
   }, { once: true });
   loadLiveRecommendations();
 }
@@ -1352,13 +1505,21 @@ function focusRecFromHash() {
   window.setTimeout(() => card.classList.remove("is-flash"), 2100);
 }
 
-function initDemandForecastFullscreen() {
-  const card = document.getElementById("forecastCard");
-  const button = document.getElementById("forecastFullscreenBtn");
-  if (!card || !button) return;
+const ANALYTICS_EXPAND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+const ANALYTICS_EXIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
 
-  const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
-  const exitIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+function bindAnalyticsFullscreenToggle(config) {
+  const card = config && config.card;
+  const button = config && config.button;
+  if (!card || !button) return null;
+
+  const openLabel = config.openLabel || "Open in full screen";
+  const exitLabel = config.exitLabel || "Exit full screen";
+  const bodyClass = config.bodyClass || "analytics-fullscreen-open";
+  const renderContent = typeof config.renderContent === "function"
+    ? config.renderContent
+    : (active) => (active ? ANALYTICS_EXIT_ICON : ANALYTICS_EXPAND_ICON);
+  const onSync = typeof config.onSync === "function" ? config.onSync : null;
 
   const isFullscreen = () => document.fullscreenElement === card || card.classList.contains("is-fullscreen");
 
@@ -1368,14 +1529,17 @@ function initDemandForecastFullscreen() {
     }
     const active = isFullscreen();
     const label = active ? "Exit full screen" : "View full screen";
-    button.innerHTML = active ? exitIcon : expandIcon;
+    button.innerHTML = renderContent(active);
     button.removeAttribute("title");
     button.dataset.tooltip = label;
-    button.setAttribute("aria-label", active ? "Exit demand forecasting full screen" : "Open demand forecasting in full screen");
+    button.setAttribute("aria-label", active ? exitLabel : openLabel);
     button.setAttribute("aria-pressed", String(active));
     if (document.body) {
-      document.body.classList.toggle("forecast-fullscreen-open", card.classList.contains("is-fullscreen"));
+      const anyFallbackOpen = card.classList.contains("is-fullscreen") ||
+        (typeof document.querySelector === "function" && Boolean(document.querySelector(".analytics-fullscreen-card.is-fullscreen, .analytics-fullscreen-section.is-fullscreen, .forecast-card.is-fullscreen")));
+      document.body.classList.toggle(bodyClass, bodyClass === "forecast-fullscreen-open" ? card.classList.contains("is-fullscreen") : anyFallbackOpen);
     }
+    if (onSync) onSync(active);
   };
 
   const handleClick = async () => {
@@ -1383,7 +1547,7 @@ function initDemandForecastFullscreen() {
       try {
         await document.exitFullscreen();
       } catch (error) {
-        console.error("Could not exit demand forecasting full screen:", error);
+        console.error("Could not exit full screen:", error);
       } finally {
         card.classList.remove("is-fullscreen");
         sync();
@@ -1431,14 +1595,57 @@ function initDemandForecastFullscreen() {
   window.addEventListener("pagehide", () => {
     document.removeEventListener("fullscreenchange", sync);
     document.removeEventListener("keydown", handleKeydown);
-    if (document.body) document.body.classList.remove("forecast-fullscreen-open");
+    if (document.body) document.body.classList.remove(bodyClass);
   }, { once: true });
 
   sync();
+  return { sync, handleClick };
+}
+
+function initDemandForecastFullscreen() {
+  bindAnalyticsFullscreenToggle({
+    card: document.getElementById("forecastCard"),
+    button: document.getElementById("forecastFullscreenBtn"),
+    openLabel: "Open demand forecasting in full screen",
+    exitLabel: "Exit demand forecasting full screen",
+    bodyClass: "forecast-fullscreen-open",
+  });
+}
+
+function initAnalyticsFullscreenToggles() {
+  [
+    {
+      cardId: "clusterTableCard",
+      buttonId: "clusterTableFullscreenBtn",
+      openLabel: "Open cluster table in full screen",
+      exitLabel: "Exit cluster table full screen",
+    },
+    {
+      cardId: "deliveryListCard",
+      buttonId: "deliveryListFullscreenBtn",
+      openLabel: "Open deliveries list in full screen",
+      exitLabel: "Exit deliveries list full screen",
+    },
+    {
+      cardId: "recommendationsCard",
+      buttonId: "recommendationsFullscreenBtn",
+      openLabel: "Open operational recommendations in full screen",
+      exitLabel: "Exit operational recommendations full screen",
+    },
+  ].forEach((entry) => {
+    bindAnalyticsFullscreenToggle({
+      card: document.getElementById(entry.cardId),
+      button: document.getElementById(entry.buttonId),
+      openLabel: entry.openLabel,
+      exitLabel: entry.exitLabel,
+      bodyClass: "analytics-fullscreen-open",
+    });
+  });
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   initDemandForecastFullscreen();
+  initAnalyticsFullscreenToggles();
   initLiveDemandForecast();
   initClusters();
   initRecommendations();

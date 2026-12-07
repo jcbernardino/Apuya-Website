@@ -341,17 +341,14 @@
         .includes(selected.search);
     }
 
-    function applyFilters(source) {
-      const selected = getSelectedFilters();
-      let visibleCount = 0;
-
+    function collectUnmanagedRecords() {
       const records = new Set();
 
       document.querySelectorAll(
         "table tbody tr, [data-filter-item]"
       ).forEach(element => {
-        // Dashboard IMS aggregates already apply branch/date filters while building the rows.
-        // Let page search handle them without rejecting date-spanning rows that have no single date.
+        // Dashboard and Analytics IMS aggregates already apply branch/date filters while building rows.
+        // Let page handlers filter them without rejecting date-spanning rows that have no single date.
         if (element.closest("[data-filter-managed]")) return;
 
         if (element.matches("tr") && element.querySelector("td[colspan]")) {
@@ -361,6 +358,41 @@
         records.add(element);
       });
 
+      return records;
+    }
+
+    function countVisibleRecords(unmanagedRecords) {
+      let visibleCount = 0;
+      const seen = new Set();
+
+      (unmanagedRecords || collectUnmanagedRecords()).forEach(element => {
+        seen.add(element);
+        if (!element.hidden) visibleCount++;
+      });
+
+      document.querySelectorAll(
+        "[data-filter-managed] [data-filter-item]"
+      ).forEach(element => {
+        if (seen.has(element)) return;
+        if (element.matches("tr") && element.querySelector("td[colspan]")) {
+          return;
+        }
+        seen.add(element);
+        if (!element.hidden) visibleCount++;
+      });
+
+      return visibleCount;
+    }
+
+    function updateMessageCount(unmanagedRecords) {
+      message.textContent =
+        `${countVisibleRecords(unmanagedRecords)} matching record(s) displayed.`;
+    }
+
+    function applyFilters(source) {
+      const selected = getSelectedFilters();
+      const records = collectUnmanagedRecords();
+
       records.forEach(element => {
         const matches =
           matchesSearch(element, selected) &&
@@ -368,12 +400,7 @@
           matchesDate(element, selected);
 
         element.hidden = !matches;
-
-        if (matches) visibleCount++;
       });
-
-      message.textContent =
-        `${visibleCount} matching record(s) displayed.`;
 
       document.dispatchEvent(
         new CustomEvent("apuya:filters-applied", {
@@ -381,11 +408,17 @@
         })
       );
 
+      updateMessageCount(records);
+
       return selected;
     }
 
     toggle.addEventListener("click", () => {
       const willOpen = panel.hidden;
+
+      if (willOpen) {
+        updateMessageCount();
+      }
 
       panel.hidden = !willOpen;
 

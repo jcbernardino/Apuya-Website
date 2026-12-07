@@ -12,12 +12,12 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-  <link rel="stylesheet" href="css/analytics.css?v=20261207-forecast-fullscreen-v2" />
-  <link rel="stylesheet" href="css/filters.css">
+  <link rel="stylesheet" href="css/analytics.css?v=20261207-analytics-audit-v1" />
+  <link rel="stylesheet" href="css/filters.css?v=20261207-filter-layer-v1">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/ims-catalog.js?v=confirmed-sync-v1"></script>
-  <script src="js/data.js?v=confirmed-sync-v1"></script>
+  <script src="js/data.js?v=20261207-analytics-audit-v1"></script>
   <script src="js/access.js?v=20261120-role-access-sync"></script>
   <link rel="stylesheet" href="css/manual-sync.css?v=confirmed-sync-v1">
 </head>
@@ -313,7 +313,7 @@
           </select>
         </div>
 
-        <section class="card forecast-card" id="forecastCard" aria-labelledby="forecastTitle" data-feature="demand_forecast">
+        <section class="card forecast-card analytics-fullscreen-card" id="forecastCard" aria-labelledby="forecastTitle" data-feature="demand_forecast">
           <div class="card-head">
             <h2 class="card-title" id="forecastTitle">Demand Forecasting</h2>
             <div class="forecast-head-actions">
@@ -332,7 +332,7 @@
             </div>
           </div>
           <p class="forecast-data-note" id="forecastDataNote" role="note">Forecasts use dated IMS sold quantities. At least three distinct days with recorded sold quantities are required before a projection is shown.</p>
-          <div class="scroll forecast-scroll table-wrap" id="forecastScroll" data-filter-group tabindex="0" role="region" aria-label="Demand forecasting table">
+          <div class="scroll forecast-scroll table-wrap" id="forecastScroll" data-filter-group data-filter-managed="analytics-forecast" tabindex="0" role="region" aria-label="Demand forecasting table">
             <table class="data-table" id="forecastTable">
               <caption class="sr-only">Seven-day demand forecast by product and branch, based on dated IMS sold-quantity observations</caption>
               <thead>
@@ -350,7 +350,7 @@
                 <tr><td class="muted ta-center" colspan="7" role="status">Loading live IMS forecast&hellip;</td></tr>
               </tbody>
             </table>
-            <p class="empty-note" hidden>No forecasts match your search.</p>
+            <p class="empty-note" id="forecastNoMatch" data-search-empty hidden>No forecasts match your search.</p>
           </div>
           <p class="forecast-sync-state" id="forecastSyncState" role="status" aria-live="polite" hidden></p>
           <button class="btn-outline forecast-retry" id="retryDemandForecast" type="button" hidden>Retry</button>
@@ -377,11 +377,24 @@
           <h2 class="section-title" id="clusterSectionTitle" style="margin-bottom:12px">Delivery Clustering</h2>
 
           <div class="cluster-grid">
-            <section class="card" aria-labelledby="clusterTableTitle">
+            <section class="card analytics-fullscreen-card" id="clusterTableCard" aria-labelledby="clusterTableTitle">
               <div class="card-head">
                 <h3 class="card-title" id="clusterTableTitle">Cluster Table</h3>
+                <div class="analytics-head-actions">
+                  <button
+                    class="analytics-view-btn"
+                    id="clusterTableFullscreenBtn"
+                    type="button"
+                    aria-controls="clusterScroll"
+                    aria-label="Open cluster table in full screen"
+                    aria-pressed="false"
+                    data-tooltip="View full screen"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+                  </button>
+                </div>
               </div>
-              <div class="scroll cluster-scroll table-wrap" data-filter-group>
+              <div class="scroll cluster-scroll table-wrap" id="clusterScroll" data-filter-group data-filter-managed="analytics-clusters" tabindex="0" role="region" aria-label="Delivery cluster table">
                 <table class="data-table" id="clusterTable">
                   <caption class="sr-only">Live delivery cluster results, when verified cluster data is available</caption>
                   <thead>
@@ -399,14 +412,14 @@
                     </tr>
                   </tbody>
                 </table>
-                <p class="empty-note" hidden>No clusters match your search.</p>
+                <p class="empty-note" id="clusterNoMatch" data-search-empty hidden>No clusters match your search.</p>
               </div>
             </section>
 
-            <section class="card cluster-map-card" id="clusterMapCard" aria-labelledby="mapTitle">
+            <section class="card cluster-map-card analytics-fullscreen-card" id="clusterMapCard" aria-labelledby="mapTitle">
               <div class="card-head">
                 <h3 class="card-title" id="mapTitle">Geospatial Cluster Map</h3>
-                <button class="map-action map-fullscreen-toggle" id="clusterMapFullscreen" type="button" aria-label="Open map in full screen" title="Open map in full screen">
+                <button class="map-action map-fullscreen-toggle" id="clusterMapFullscreen" type="button" aria-label="Open map in full screen" aria-pressed="false" data-tooltip="View full screen">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
                   <span>Full screen</span>
                 </button>
@@ -494,31 +507,58 @@
               </form>
             </section>
 
-            <section class="card delivery-list-card" aria-labelledby="deliveryListTitle">
+            <section class="card delivery-list-card analytics-fullscreen-card" id="deliveryListCard" aria-labelledby="deliveryListTitle">
               <div class="card-head">
                 <h3 class="card-title" id="deliveryListTitle">Deliveries on the Map</h3>
+                <div class="analytics-head-actions">
+                  <button
+                    class="analytics-view-btn"
+                    id="deliveryListFullscreenBtn"
+                    type="button"
+                    aria-controls="deliveryList"
+                    aria-label="Open deliveries list in full screen"
+                    aria-pressed="false"
+                    data-tooltip="View full screen"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+                  </button>
+                </div>
               </div>
-              <div id="deliveryList" class="dl-list" aria-busy="true">
+              <div id="deliveryList" class="dl-list" data-filter-group data-filter-managed="analytics-deliveries" aria-busy="true">
                 <p class="empty-note" id="deliveryEmpty" role="status"><span class="apuya-loading-message"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading deliveries…</span></p>
+                <p class="empty-note" id="deliveryNoMatch" data-search-empty hidden>No deliveries match your search.</p>
               </div>
             </section>
           </div>
         </section>
 
-        <section class="section mt" aria-labelledby="recTitle" data-feature="decision_recs">
+        <section class="section mt analytics-fullscreen-section" id="recommendationsCard" aria-labelledby="recTitle" data-feature="decision_recs">
           <div class="section-head">
             <div>
               <h2 class="section-title" id="recTitle">Operational Recommendations</h2>
 
             </div>
-            <span class="chip" id="pendingCount" role="status" aria-live="polite">Loading&hellip;</span>
+            <div class="analytics-head-actions">
+              <span class="chip" id="pendingCount" role="status" aria-live="polite">Loading&hellip;</span>
+              <button
+                class="analytics-view-btn"
+                id="recommendationsFullscreenBtn"
+                type="button"
+                aria-controls="recommendationsPanel"
+                aria-label="Open operational recommendations in full screen"
+                aria-pressed="false"
+                data-tooltip="View full screen"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
           </div>
 
-          <div class="scroll recs-panel" id="recommendationsPanel" data-filter-group aria-live="polite" aria-busy="true">
+          <div class="scroll recs-panel" id="recommendationsPanel" data-filter-group data-filter-managed="analytics-recommendations" tabindex="0" role="region" aria-label="Operational recommendations" aria-live="polite" aria-busy="true">
             <p class="empty-note" id="recommendationState" role="status"><span class="apuya-loading-message"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading recommendations from IMS&hellip;</span></p>
             <button class="btn-outline rec-retry" id="retryRecommendations" type="button" hidden>Retry</button>
             <p class="empty-note" id="recommendationsEmpty" role="status" hidden></p>
-            <p class="empty-note" id="recommendationsNoMatch" hidden>No recommendations match your search.</p>
+            <p class="empty-note" id="recommendationsNoMatch" data-search-empty hidden>No recommendations match your search.</p>
           </div>
         </section>
       </main>
@@ -526,13 +566,13 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v1"></script>
+  <script src="js/dashboard-alert-model.js?v=20261207-dashboard-audit-v1"></script>
   <script src="js/kmeans.js?v=20261126-dss-verified-kmeans-v1"></script>
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
-  <script src="js/portal.js?v=confirmed-sync-v1"></script>
-  <script src="js/analytics.js?v=20261207-forecast-fullscreen-v3"></script>
+  <script src="js/portal.js?v=20261207-analytics-audit-v1"></script>
+  <script src="js/analytics.js?v=20261207-analytics-audit-v1"></script>
   <script src="js/fleet.js?v=distance-demo-v1"></script>
-  <script src="js/deliveries.js?v=route-preview-v3"></script>
-  <script src="js/filters.js?v=confirmed-sync-v1"></script>
+  <script src="js/deliveries.js?v=20261207-analytics-audit-v1"></script>
+  <script src="js/filters.js?v=20261207-filter-layer-v1"></script>
 </body>
 </html>

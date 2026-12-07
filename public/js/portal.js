@@ -1024,7 +1024,7 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll("[data-filter-group]").forEach((group) => {
         const items = Array.from(group.querySelectorAll("[data-filter-item]"));
         const anyVisible = items.some((el) => !el.hidden);
-        const note = group.querySelector(".empty-note");
+        const note = group.querySelector("[data-search-empty]") || group.querySelector(".empty-note");
         if (note) note.hidden = !items.length || anyVisible || q === "";
       });
     };

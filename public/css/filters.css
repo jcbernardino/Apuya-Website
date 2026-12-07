@@ -24,7 +24,7 @@
   flex: 0 0 auto;
   align-items: center;
   margin-left: 0;
-  z-index: 2;
+  z-index: 9;
 }
 
 @media (max-width: 720px) {

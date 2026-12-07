@@ -66,8 +66,12 @@
     const fTo = document.getElementById("dlTo");
     const map = window.apuyaMap || null;
     const host = document.getElementById("clusterMap");
+    const controlsHost = document.getElementById("clusterMapControls");
     const legendHost = document.getElementById("deliveryMapLegend");
-    const showVehiclesButton = document.querySelector('#clusterMapControls .map-actions [data-act="vehicles"]');
+    const getShowVehiclesButton = () => document.querySelector('#clusterMapControls .map-actions [data-act="vehicles"]');
+    const branchKeyOf = (value) => (window.ApuyaImsCatalog && typeof window.ApuyaImsCatalog.branchKey === "function"
+      ? window.ApuyaImsCatalog.branchKey(value)
+      : String(value || "").trim().toLowerCase());
 
     Object.keys(Fleet.PLACES).forEach((name) => {
       fFrom.appendChild(new Option(name, name));
@@ -231,11 +235,14 @@
       return true;
     }
 
-    if (showVehiclesButton) {
-      showVehiclesButton.addEventListener("click", () => {
+    if (controlsHost) {
+      controlsHost.addEventListener("click", (event) => {
+        const btn = event.target.closest('[data-act="vehicles"]');
+        if (!btn) return;
         if (!showAllVehicles()) Portal.toast("No delivery vehicles are saved on the map yet.");
       });
     }
+    document.addEventListener("apuya:cluster-map-controls-ready", () => updateCount());
 
     function updateMiniMap(t, view) {
       const preview = miniMaps[t.id];
@@ -544,9 +551,12 @@
         }
       }
 
+      const noMatch = document.getElementById("deliveryNoMatch");
       trips.forEach((t) => {
         const item = el("article", "dl-item");
         item.dataset.id = t.id;
+        item.dataset.filterItem = "";
+        item.dataset.branches = [branchKeyOf(t.from), branchKeyOf(t.to)].filter(Boolean).join("|");
         const content = el("div", "dl-item-content");
 
         const head = el("div", "dl-item-head");
@@ -678,11 +688,32 @@
 
         item.appendChild(content);
         routePreviews.appendChild(preview);
-        list.appendChild(item);
+        if (noMatch && noMatch.parentNode === list) list.insertBefore(item, noMatch);
+        else list.appendChild(item);
         initMiniMap(t, miniMap, previewProgress);
       });
+      applyDeliveryFilters();
       fitDeliveryList();
       updateCount();
+    }
+
+    function applyDeliveryFilters(override) {
+      const branchControl = document.getElementById("apuyaBranch");
+      const searchControl = document.getElementById("pageSearch");
+      const branchKey = branchKeyOf(override && override.branch !== undefined ? override.branch : (branchControl ? branchControl.value : ""));
+      const q = String(override && override.search !== undefined ? override.search : (searchControl ? searchControl.value : "")).trim().toLowerCase();
+      const items = Array.from(list.querySelectorAll(".dl-item[data-filter-item]"));
+      let anyVisible = false;
+      items.forEach((item) => {
+        const branches = String(item.dataset.branches || "").split("|").filter(Boolean);
+        const branchMatch = !branchKey || branches.includes(branchKey);
+        const searchMatch = !q || item.textContent.toLowerCase().includes(q);
+        const visible = branchMatch && searchMatch;
+        item.hidden = !visible;
+        if (visible) anyVisible = true;
+      });
+      const noMatch = document.getElementById("deliveryNoMatch");
+      if (noMatch) noMatch.hidden = !items.length || anyVisible || (!q && !branchKey);
     }
 
     function updateCount() {
@@ -693,6 +724,7 @@
           ? trips.length + " vehicle " + (trips.length === 1 ? "marker" : "markers") + " on map · " + active + " active"
           : "No vehicles on map yet · Add a delivery below to begin tracking.";
       }
+      const showVehiclesButton = getShowVehiclesButton();
       if (showVehiclesButton) showVehiclesButton.disabled = trips.length === 0;
     }
 
@@ -838,13 +870,32 @@
       });
     }
 
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && tripsPollTimer) void loadDeliveryTrips();
-    });
+    const onDeliveryFilters = (event) => {
+      applyDeliveryFilters(event.detail || null);
+      fitDeliveryList();
+    };
+    const onDeliverySearch = () => {
+      applyDeliveryFilters();
+      fitDeliveryList();
+    };
+    const deliverySearchEl = document.getElementById("pageSearch");
+    document.addEventListener("apuya:filters-applied", onDeliveryFilters);
+    if (deliverySearchEl) deliverySearchEl.addEventListener("input", onDeliverySearch);
+
+    const onDeliveryVisibility = () => {
+      if (!document.hidden) void loadDeliveryTrips();
+    };
+    const onDeliveryImsRefresh = () => { void loadDeliveryTrips(); };
+    document.addEventListener("visibilitychange", onDeliveryVisibility);
+    window.addEventListener("apuya:ims-refresh", onDeliveryImsRefresh);
     window.addEventListener("pagehide", () => {
       stopTripsFallbackPolling();
       stopTripUpdates();
       cancelAnimationFrame(demoFrame);
+      document.removeEventListener("apuya:filters-applied", onDeliveryFilters);
+      if (deliverySearchEl) deliverySearchEl.removeEventListener("input", onDeliverySearch);
+      document.removeEventListener("visibilitychange", onDeliveryVisibility);
+      window.removeEventListener("apuya:ims-refresh", onDeliveryImsRefresh);
     }, { once: true });
 
     // Arrived from the Trip table ("View on map"): zoom to that trip.

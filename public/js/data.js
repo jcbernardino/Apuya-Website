@@ -1232,7 +1232,7 @@ window.Data = (function () {
       }
 
       return lsRead(USERS_KEY, () => [
-        { id: "u-owner", name: "Juan Dela Cruz", email: "businessowneracc1@gmail.com", role: "owner", branch: "" },
+        { id: "u-owner", name: "Juan Dela Cruz", email: "owner@example.com", role: "owner", branch: "" },
         { id: "u-2", name: "A. Lim", email: "a.lim@example.com", role: "branch_manager", branch: "Daet" },
         { id: "u-3", name: "R. Cruz", email: "r.cruz@example.com", role: "inventory_checker", branch: "Basud" },
         { id: "u-4", name: "J. Santos", email: "j.santos@example.com", role: "inventory_checker", branch: "Magang" },

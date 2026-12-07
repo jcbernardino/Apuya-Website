@@ -4,14 +4,22 @@
    ========================================================================== */
 
 /* ---------------- Demand forecasting table ---------------- */
-.forecast-head-actions {
+.forecast-head-actions,
+.analytics-head-actions {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.forecast-view-btn {
+.analytics-fullscreen-card > .card-head,
+.analytics-fullscreen-section > .section-head {
+  position: relative;
+  z-index: 3;
+}
+
+.forecast-view-btn,
+.analytics-view-btn {
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -27,18 +35,21 @@
   transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
-.forecast-view-btn:hover {
+.forecast-view-btn:hover,
+.analytics-view-btn:hover {
   background: #dcf6f4;
   border-color: var(--teal);
   transform: translateY(-1px);
 }
 
-.forecast-view-btn:focus-visible {
+.forecast-view-btn:focus-visible,
+.analytics-view-btn:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
 
-.forecast-view-btn svg {
+.forecast-view-btn svg,
+.analytics-view-btn svg {
   width: 16px;
   height: 16px;
   fill: none;
@@ -48,7 +59,9 @@
   stroke-linejoin: round;
 }
 
-.forecast-view-btn::before {
+.forecast-view-btn::before,
+.analytics-view-btn::before,
+.map-fullscreen-toggle[data-tooltip]::before {
   content: "";
   position: absolute;
   top: calc(100% + 5px);
@@ -65,7 +78,9 @@
   transition: opacity 140ms ease, transform 140ms ease;
 }
 
-.forecast-view-btn::after {
+.forecast-view-btn::after,
+.analytics-view-btn::after,
+.map-fullscreen-toggle[data-tooltip]::after {
   content: attr(data-tooltip);
   position: absolute;
   top: calc(100% + 9px);
@@ -88,13 +103,21 @@
 }
 
 .forecast-view-btn:hover::before,
-.forecast-view-btn:focus-visible::before {
+.forecast-view-btn:focus-visible::before,
+.analytics-view-btn:hover::before,
+.analytics-view-btn:focus-visible::before,
+.map-fullscreen-toggle[data-tooltip]:hover::before,
+.map-fullscreen-toggle[data-tooltip]:focus-visible::before {
   opacity: 1;
   transform: translateY(0) rotate(45deg);
 }
 
 .forecast-view-btn:hover::after,
-.forecast-view-btn:focus-visible::after {
+.forecast-view-btn:focus-visible::after,
+.analytics-view-btn:hover::after,
+.analytics-view-btn:focus-visible::after,
+.map-fullscreen-toggle[data-tooltip]:hover::after,
+.map-fullscreen-toggle[data-tooltip]:focus-visible::after {
   opacity: 1;
   transform: translateY(0);
 }
@@ -137,7 +160,9 @@
   box-shadow: 0 -6px 0 var(--card);
 }
 
-.forecast-card.is-fullscreen {
+.forecast-card.is-fullscreen,
+.analytics-fullscreen-card.is-fullscreen,
+.analytics-fullscreen-section.is-fullscreen {
   position: fixed;
   inset: 0;
   z-index: 9999;
@@ -145,7 +170,11 @@
 }
 
 .forecast-card:fullscreen,
-.forecast-card.is-fullscreen {
+.forecast-card.is-fullscreen,
+.analytics-fullscreen-card:fullscreen,
+.analytics-fullscreen-card.is-fullscreen,
+.analytics-fullscreen-section:fullscreen,
+.analytics-fullscreen-section.is-fullscreen {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -161,23 +190,45 @@
 }
 
 .forecast-card:fullscreen .forecast-scroll,
-.forecast-card.is-fullscreen .forecast-scroll {
+.forecast-card.is-fullscreen .forecast-scroll,
+.analytics-fullscreen-card:fullscreen .cluster-scroll,
+.analytics-fullscreen-card.is-fullscreen .cluster-scroll,
+.analytics-fullscreen-section:fullscreen .recs-panel,
+.analytics-fullscreen-section.is-fullscreen .recs-panel {
   flex: 1 1 auto;
   max-height: none;
   min-height: 0;
 }
 
 .forecast-card:fullscreen #forecastTable,
-.forecast-card.is-fullscreen #forecastTable {
+.forecast-card.is-fullscreen #forecastTable,
+.analytics-fullscreen-card:fullscreen #clusterTable,
+.analytics-fullscreen-card.is-fullscreen #clusterTable {
   min-width: 100%;
 }
 
 .forecast-card:fullscreen #forecastTable thead th,
-.forecast-card.is-fullscreen #forecastTable thead th {
+.forecast-card.is-fullscreen #forecastTable thead th,
+.analytics-fullscreen-card:fullscreen #clusterTable thead th,
+.analytics-fullscreen-card.is-fullscreen #clusterTable thead th {
   box-shadow: 0 -6px 0 #f3fbfa;
 }
 
-body.forecast-fullscreen-open {
+.delivery-list-card:fullscreen,
+.delivery-list-card.is-fullscreen {
+  height: 100%;
+  max-height: none;
+}
+
+.delivery-list-card:fullscreen .dl-list,
+.delivery-list-card.is-fullscreen .dl-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body.forecast-fullscreen-open,
+body.analytics-fullscreen-open {
   overflow: hidden;
 }
 
@@ -557,7 +608,41 @@ body.forecast-fullscreen-open {
 }
 
 .cluster-scroll {
+  max-height: clamp(240px, 40vh, 380px);
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--teal) var(--soft);
+}
+
+.cluster-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.cluster-scroll::-webkit-scrollbar-track {
+  background: var(--soft);
+  border-radius: 8px;
+}
+
+.cluster-scroll::-webkit-scrollbar-thumb {
+  background: var(--teal);
+  border: 2px solid var(--soft);
+  border-radius: 8px;
+}
+
+.cluster-scroll:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.cluster-scroll #clusterTable thead th {
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 -6px 0 var(--card);
 }
 
 #clusterTable th,
@@ -725,6 +810,7 @@ body.forecast-fullscreen-open {
 }
 
 .map-fullscreen-toggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -742,7 +828,8 @@ body.forecast-fullscreen-open {
   stroke-linejoin: round;
 }
 
-.cluster-map-card:fullscreen {
+.cluster-map-card:fullscreen,
+.cluster-map-card.is-fullscreen {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -755,14 +842,16 @@ body.forecast-fullscreen-open {
   background: #f3fbfa;
 }
 
-.cluster-map-card:fullscreen .map-panel {
+.cluster-map-card:fullscreen .map-panel,
+.cluster-map-card.is-fullscreen .map-panel {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
 }
 
-.cluster-map-card:fullscreen .cluster-map-layout {
+.cluster-map-card:fullscreen .cluster-map-layout,
+.cluster-map-card.is-fullscreen .cluster-map-layout {
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 7fr) minmax(220px, 3fr);
@@ -770,19 +859,23 @@ body.forecast-fullscreen-open {
   min-height: 0;
 }
 
-.cluster-map-card:fullscreen .cluster-map-sidebar {
+.cluster-map-card:fullscreen .cluster-map-sidebar,
+.cluster-map-card.is-fullscreen .cluster-map-sidebar {
   min-height: 0;
   overflow: hidden;
 }
 
-.cluster-map-card:fullscreen .osm-map {
+.cluster-map-card:fullscreen .osm-map,
+.cluster-map-card.is-fullscreen .osm-map {
   flex: 1 1 auto;
   height: auto;
   min-height: 0;
 }
 
 .cluster-map-card:fullscreen .map-panel,
-.cluster-map-card:fullscreen .osm-map { height: 100%; }
+.cluster-map-card.is-fullscreen .map-panel,
+.cluster-map-card:fullscreen .osm-map,
+.cluster-map-card.is-fullscreen .osm-map { height: 100%; }
 
 .map-caption {
   min-height: 2.6em;
