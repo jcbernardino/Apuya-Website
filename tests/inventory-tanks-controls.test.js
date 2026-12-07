@@ -125,6 +125,8 @@ test("inventory.js groups FIESTA/TOWNPO with tank_transactions, calculates empti
 
   assert.match(inventorySrc, /data-filter-managed", "inventory-ims"/);
   assert.match(inventorySrc, /groupSyncedImsInventory\(imsInventoryEntries, imsTankTransactions\)/);
+  assert.match(inventorySrc, /key:\s*"location",\s*label:\s*"Location",\s*type:\s*"select",\s*options:\s*STOCK_BRANCHES/);
+  assert.match(inventorySrc, /Select a valid Apuya branch location\./);
   assert.match(inventorySrc, /apuya:ims-refresh/);
   assert.match(inventorySrc, /window\.addEventListener\("pagehide"/);
 

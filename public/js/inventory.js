@@ -1415,13 +1415,14 @@
         { key: "id", label: "Tank ID", type: "text", placeholder: "e.g. TK-0090", maxlength: 12 },
         { key: "size", label: "Size", type: "select", options: TANK_SIZES },
         { key: "status", label: "Status", type: "select", options: Object.keys(TANK_STATUS).map((k) => ({ value: k, label: TANK_STATUS[k].label })) },
-        { key: "location", label: "Location", type: "text", list: BRANCHES, placeholder: "e.g. Daet", maxlength: 40 },
+        { key: "location", label: "Location", type: "select", options: STOCK_BRANCHES, paged: true },
       ],
       values: { id: "", size: "11kg", status: "full", location: "" },
       confirmText: "Add Tank",
       validate: (v) => {
         if (!/^[A-Za-z0-9-]{3,12}$/.test(v.id)) return "Tank ID must be 3 to 12 letters, numbers or dashes.";
         if (tanks.some((t) => t.id.toUpperCase() === v.id.toUpperCase())) return "Tank " + v.id.toUpperCase() + " is already on the list.";
+        if (!BRANCHES.some((b) => normalizedBranchKey(b) === normalizedBranchKey(v.location))) return "Select a valid Apuya branch location.";
         return "";
       },
       onSave: async (v) => {
