@@ -33,6 +33,170 @@
   let imsInventoryError = null;
   let imsInventoryLoading = false;
   let imsInventoryRealtime = "Connecting";
+  let filterState = { branch: "", date: "", search: "" };
+  let customDateRange = null;
+
+  const EXPAND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
+  const EXIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
+
+  function normalizedBranchKey(value) {
+    if (window.ApuyaImsCatalog && typeof window.ApuyaImsCatalog.branchKey === "function") {
+      return window.ApuyaImsCatalog.branchKey(value);
+    }
+    return String(value || "").trim().toLowerCase();
+  }
+
+  function localDateKey(date) {
+    if (!(date instanceof Date) || !Number.isFinite(date.getTime())) return "";
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  }
+
+  function parseFilterDate(value) {
+    if (value instanceof Date) return Number.isFinite(value.getTime()) ? value : null;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      const parsed = new Date(value);
+      return Number.isFinite(parsed.getTime()) ? parsed : null;
+    }
+    const raw = String(value || "").trim();
+    if (!raw) return null;
+    const ymd = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymd) {
+      return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+    }
+    const parsed = new Date(raw);
+    return Number.isFinite(parsed.getTime()) ? parsed : null;
+  }
+
+  function dateRangeBounds(key, customRange, nowRef) {
+    const active = String(key || "").trim();
+    if (!active) return null;
+    if (active === "custom-applied" && customRange && customRange.start instanceof Date && customRange.end instanceof Date) {
+      const start = new Date(customRange.start.getFullYear(), customRange.start.getMonth(), customRange.start.getDate(), 0, 0, 0, 0);
+      const end = new Date(customRange.end.getFullYear(), customRange.end.getMonth(), customRange.end.getDate(), 23, 59, 59, 999);
+      return { start, end };
+    }
+    const now = nowRef instanceof Date && Number.isFinite(nowRef.getTime()) ? nowRef : new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    if (active === "today") return { start, end };
+    if (active === "week") {
+      const day = (start.getDay() + 6) % 7;
+      start.setDate(start.getDate() - day);
+      return { start, end };
+    }
+    if (active === "7d") {
+      start.setDate(start.getDate() - 6);
+      return { start, end };
+    }
+    if (active === "30d") {
+      start.setDate(start.getDate() - 29);
+      return { start, end };
+    }
+    if (active === "month") {
+      start.setDate(1);
+      return { start, end };
+    }
+    return null;
+  }
+
+  function calculateImsEmpties(entry) {
+    return imsQuantity(entry && entry.sold) - imsQuantity(entry && entry.borrowed) + imsQuantity(entry && entry.returned);
+  }
+
+  function bindInventoryFullscreenToggle(config) {
+    const target = config && config.target;
+    const button = config && config.button;
+    if (!target || !button) return { handleClick: async () => {}, destroy: () => {} };
+
+    const openLabel = config.openLabel || "Open in full screen";
+    const exitLabel = config.exitLabel || "Exit full screen";
+    const bodyClass = config.bodyClass || "inventory-fullscreen-open";
+    button.removeAttribute("title");
+
+    const isFullscreen = () => document.fullscreenElement === target || target.classList.contains("is-fullscreen");
+
+    const sync = () => {
+      const active = isFullscreen();
+      button.innerHTML = active ? EXIT_ICON : EXPAND_ICON;
+      button.setAttribute("aria-label", active ? exitLabel : openLabel);
+      button.setAttribute("aria-pressed", String(active));
+      button.dataset.tooltip = active ? "Exit full screen" : "View full screen";
+      button.removeAttribute("title");
+      const anyFallback = Boolean(document.querySelector(".inv-fullscreen-card.is-fullscreen, .inv-fullscreen-section.is-fullscreen, .tank-table-card.is-fullscreen"));
+      document.body.classList.toggle(bodyClass, anyFallback);
+    };
+
+    const enterFallback = () => {
+      target.classList.add("is-fullscreen");
+      sync();
+    };
+
+    const exitFallback = () => {
+      target.classList.remove("is-fullscreen");
+      sync();
+    };
+
+    const handleClick = async () => {
+      if (document.fullscreenElement === target) {
+        try {
+          if (document.exitFullscreen) await document.exitFullscreen();
+        } catch (err) {
+          /* ignore */
+        }
+        exitFallback();
+        return;
+      }
+      if (target.classList.contains("is-fullscreen")) {
+        exitFallback();
+        return;
+      }
+      if (typeof target.requestFullscreen === "function") {
+        let timer = null;
+        try {
+          await Promise.race([
+            target.requestFullscreen(),
+            new Promise((_, reject) => {
+              timer = window.setTimeout(() => reject(new Error("Fullscreen request timed out")), 250);
+            }),
+          ]);
+          if (document.fullscreenElement !== target) enterFallback();
+          else sync();
+        } catch (err) {
+          enterFallback();
+        } finally {
+          if (timer !== null) window.clearTimeout(timer);
+        }
+      } else {
+        enterFallback();
+      }
+    };
+
+    const onKeyDown = (event) => {
+      if (event && event.key === "Escape" && target.classList.contains("is-fullscreen")) {
+        exitFallback();
+      }
+    };
+
+    button.addEventListener("click", handleClick);
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("keydown", onKeyDown);
+    sync();
+
+    return {
+      handleClick,
+      sync,
+      destroy: () => {
+        button.removeEventListener("click", handleClick);
+        document.removeEventListener("fullscreenchange", sync);
+        document.removeEventListener("keydown", onKeyDown);
+        if (target.classList.contains("is-fullscreen")) exitFallback();
+      },
+    };
+  }
 
   function fail(err, what) {
     console.error("[APUYA] " + what + ":", err);
@@ -388,7 +552,7 @@
     const existing = document.getElementById("imsInventorySection");
     if (existing) return existing;
 
-    const section = el("section", "section mt ims-inventory-section");
+    const section = el("section", "section mt ims-inventory-section inv-fullscreen-section");
     section.id = "imsInventorySection";
     section.setAttribute("aria-labelledby", "imsInventoryTitle");
 
@@ -411,16 +575,25 @@
     refresh.id = "imsInventoryRefreshBtn";
     refresh.innerHTML = ICON("refresh", 14) + " Refresh IMS Entries";
     refresh.addEventListener("click", () => { void refreshImsInventory(true); });
-    actions.appendChild(refresh);
+    const fsBtn = el("button", "inv-view-btn");
+    fsBtn.type = "button";
+    fsBtn.id = "imsInventoryFullscreenBtn";
+    fsBtn.setAttribute("aria-controls", "imsInventorySection");
+    fsBtn.setAttribute("aria-label", "Open IMS inventory entries in full screen");
+    fsBtn.dataset.tooltip = "View full screen";
+    fsBtn.innerHTML = EXPAND_ICON;
+    actions.append(refresh, fsBtn);
     heading.append(title, actions);
 
     const card = el("section", "card");
+    card.id = "imsInventoryCard";
     const status = el("p", "ims-inventory-status sr-only");
     status.id = "imsInventoryStatus";
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     const wrap = el("div", "table-wrap ims-inventory-table-wrap");
-    wrap.setAttribute("data-filter-group", "");
+    wrap.id = "imsInventoryWrap";
+    wrap.setAttribute("data-filter-managed", "inventory-ims");
     const table = el("table", "data-table");
     const caption = el("caption", "sr-only", "Read-only IMS inventory summary. Calculated empties are sold minus borrowed tanks plus returned tanks; TOWNPO and FIESTA are grouped together.");
     const thead = el("thead");
@@ -436,7 +609,11 @@
     body.setAttribute("aria-busy", "true");
     body.appendChild(emptyRow(16, "Loading IMS inventory entries…"));
     table.append(caption, thead, body);
-    wrap.appendChild(table);
+    const emptyNote = el("p", "empty-note", "No IMS inventory entries match the selected filters.");
+    emptyNote.id = "imsInventoryEmpty";
+    emptyNote.setAttribute("data-search-empty", "");
+    emptyNote.hidden = true;
+    wrap.append(table, emptyNote);
     card.append(status, wrap);
     section.append(heading, card);
 
@@ -548,26 +725,43 @@
 
     const catalog = window.ApuyaImsCatalog;
     const productFilter = document.getElementById("imsInventoryProduct");
-    const selectedProduct = catalog.productKey(productFilter?.value);
+    const selectedRaw = productFilter?.value || "";
+    const selectedProduct = catalog.productKey(selectedRaw);
+    const selectedCanonical = canonicalImsProduct(selectedRaw);
+    const grouped = groupSyncedImsInventory(imsInventoryEntries, imsTankTransactions);
     const entries = selectedProduct
-      ? imsInventoryEntries.filter((entry) => catalog.productKey(entry.product) === selectedProduct)
-      : imsInventoryEntries;
+      ? grouped.filter((entry) => entry.productKey === selectedCanonical || catalog.productKey(entry.productKey) === selectedProduct)
+      : grouped;
     if (!entries.length) {
       body.appendChild(emptyRow(16, "No synced inventory entries match this product."));
+      const imsEmpty = document.getElementById("imsInventoryEmpty");
+      if (imsEmpty) imsEmpty.hidden = true;
       return;
     }
     entries.forEach((entry) => {
       const tr = el("tr");
       tr.dataset.filterItem = "";
-      tr.dataset.branch = entry.branch || "";
-      tr.dataset.date = entry.entry_date || entry.source_event_at || "";
+      tr.dataset.branch = normalizedBranchKey(entry.branch);
+      tr.dataset.date = entry.entry_date || "";
+      const productText = entry.productKey === "FIESTA/TOWNPO"
+        ? "FIESTA / TOWNPO"
+        : (catalog.productLabel(entry.productKey) || entry.productKey || "—");
       const counts = [
-        entry.beginning_stock, entry.added_stock, entry.refill_stock,
-        entry.full_in, entry.full_out, entry.empties, entry.sold,
-        entry.defective, entry.actual_count,
+        entry.beginning_stock,
+        entry.added_stock,
+        entry.refill_stock,
+        entry.full_in,
+        entry.full_out,
+        entry.recorded_empties,
+        entry.sold,
+        entry.borrowed,
+        entry.returned,
+        calculateImsEmpties(entry),
+        entry.defective,
+        entry.actual_count,
       ];
       tr.append(
-        td(catalog.productLabel(entry.product) || "—", "strong"),
+        td(productText, "strong"),
         td(entry.branch || "—"),
         td(formatImsEntryDate(entry.entry_date)),
         ...counts.map((value) => td(value == null ? "0" : num(value))),
@@ -576,7 +770,7 @@
       body.appendChild(tr);
     });
 
-    if (window.ApuyaFilters) window.ApuyaFilters.apply();
+    applyInventoryPageFilters();
   }
 
   async function refreshImsInventory(showFailureToast) {
@@ -653,6 +847,8 @@
       const tr = el("tr");
       tr.setAttribute("data-filter-item", "");
       tr.dataset.stockRecord = "true";
+      tr.dataset.branch = normalizedBranchKey(r.branch);
+      tr.dataset.statusKey = st.key;
       tr.dataset.batchNumber = r.batchNumber || "";
       tr.dataset.variance = variance.key;
       tr.append(
@@ -692,6 +888,7 @@
       const scale = Math.max(group.remaining, group.safety) * 1.25 || 1;
       const row = el("div", "bullet-row");
       row.setAttribute("data-filter-item", "");
+      row.dataset.branch = normalizedBranchKey(group.branch);
       const head = el("div", "bullet-head");
       head.append(el("span", null, group.branch + " \u00B7 " + group.product), el("span", null, num(group.remaining) + " / " + num(group.safety) + " safety"));
       const track = el("div", "bullet-track");
@@ -707,30 +904,145 @@
 
     const empty = document.getElementById("invEmpty");
     empty.textContent = inventory.length ? "No stock records match the selected filters." : (canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records.");
-    if (window.ApuyaFilters) window.ApuyaFilters.apply();
-    else applyStockTraceFilters();
+    applyInventoryPageFilters();
     body.setAttribute("aria-busy", "false");
   }
 
-  function applyStockTraceFilters(globalFilterApplied) {
-    const batchQuery = (document.getElementById("stockBatchFilter")?.value || "").trim().toLowerCase();
-    const varianceFilter = document.getElementById("stockVarianceFilter")?.value || "all";
-    const rows = Array.from(document.querySelectorAll("#invBody tr[data-stock-record]"));
-    let visible = 0;
+  function readCurrentFilterState(override) {
+    const branchEl = document.getElementById("apuyaBranch");
+    const panelDateEl = document.getElementById("apuyaDateRange");
+    const dateEl = document.getElementById("dateRange");
+    const searchEl = document.getElementById("pageSearch");
+    const source = override || {};
+    const branch = source.branch !== undefined
+      ? String(source.branch || "").trim()
+      : (branchEl ? String(branchEl.value || "").trim() : filterState.branch);
+    const dateVal = source.date !== undefined
+      ? String(source.date || "").trim()
+      : (dateEl && dateEl.value ? String(dateEl.value).trim() : (panelDateEl ? String(panelDateEl.value || "").trim() : filterState.date));
+    const search = source.search !== undefined
+      ? String(source.search || "").trim().toLowerCase()
+      : (searchEl ? String(searchEl.value || "").trim().toLowerCase() : filterState.search);
+    return { branch, date: dateVal, search };
+  }
 
-    rows.forEach((row) => {
-      if (globalFilterApplied) row.dataset.globalMatch = String(!row.hidden);
-      const globalMatch = row.dataset.globalMatch == null ? !row.hidden : row.dataset.globalMatch === "true";
-      const batchMatch = !batchQuery || (row.dataset.batchNumber || "").toLowerCase().includes(batchQuery);
-      const varianceMatch = varianceFilter === "all" || row.dataset.variance === varianceFilter;
-      const matches = globalMatch && batchMatch && varianceMatch;
-      row.hidden = !matches;
-      if (matches) visible += 1;
+  function applyInventoryPageFilters(override) {
+    const active = readCurrentFilterState(override);
+    filterState = active;
+    const branchKey = normalizedBranchKey(active.branch);
+    const q = active.search;
+    const bounds = dateRangeBounds(active.date, customDateRange);
+
+    const branchLabel = active.branch ? (window.ApuyaImsCatalog?.branchLabel(active.branch) || active.branch) : "All Branches";
+    const title = "Inventory Status — " + branchLabel;
+    ["invTitle", "bulletTitle"].forEach((id) => {
+      const heading = document.getElementById(id);
+      if (heading) heading.textContent = title;
     });
 
-    document.getElementById("invEmpty").hidden = !inventory.length || visible > 0;
-    const count = document.getElementById("stockTraceCount");
-    if (count) count.textContent = "Showing " + visible + " of " + inventory.length + " records";
+    // 1. Inventory Status (batch + variance + branch + search)
+    const batchQuery = (document.getElementById("stockBatchFilter")?.value || "").trim().toLowerCase();
+    const varianceFilter = document.getElementById("stockVarianceFilter")?.value || "all";
+    const invRows = Array.from(document.querySelectorAll("#invBody tr[data-stock-record]"));
+    let invVisible = 0;
+    let invCritical = 0;
+    invRows.forEach((row) => {
+      const branchMatch = !branchKey || row.dataset.branch === branchKey;
+      const searchMatch = !q || row.textContent.toLowerCase().includes(q);
+      const batchMatch = !batchQuery || (row.dataset.batchNumber || "").toLowerCase().includes(batchQuery);
+      const varianceMatch = varianceFilter === "all" || row.dataset.variance === varianceFilter;
+      const visible = branchMatch && searchMatch && batchMatch && varianceMatch;
+      row.hidden = !visible;
+      if (visible) {
+        invVisible += 1;
+        if (row.dataset.statusKey === "critical") invCritical += 1;
+      }
+    });
+    const invEmpty = document.getElementById("invEmpty");
+    if (invEmpty) invEmpty.hidden = !invRows.length || invVisible > 0;
+    const traceCount = document.getElementById("stockTraceCount");
+    if (traceCount) traceCount.textContent = "Showing " + invVisible + " of " + inventory.length + " records";
+    const invChip = document.getElementById("invSummaryChip");
+    if (invChip) {
+      const base = invVisible + " record" + (invVisible === 1 ? "" : "s");
+      invChip.textContent = invCritical > 0 ? base + " · " + invCritical + " critical" : base;
+    }
+
+    // 2. IMS Inventory Entries (branch + date + search)
+    const imsRows = Array.from(document.querySelectorAll("#imsInventoryBody tr[data-filter-item]"));
+    let imsVisible = 0;
+    imsRows.forEach((row) => {
+      const branchMatch = !branchKey || row.dataset.branch === branchKey;
+      const searchMatch = !q || row.textContent.toLowerCase().includes(q);
+      let dateMatch = true;
+      if (bounds) {
+        const d = parseFilterDate(row.dataset.date);
+        dateMatch = Boolean(d && d >= bounds.start && d <= bounds.end);
+      }
+      const visible = branchMatch && searchMatch && dateMatch;
+      row.hidden = !visible;
+      if (visible) imsVisible += 1;
+    });
+    const imsEmpty = document.getElementById("imsInventoryEmpty");
+    if (imsEmpty) imsEmpty.hidden = !imsRows.length || imsVisible > 0;
+
+    // 3. Stock vs Safety Level (Bullet Graph: branch + search)
+    const bulletRows = Array.from(document.querySelectorAll("#bulletList .bullet-row[data-filter-item]"));
+    let bulletVisible = 0;
+    bulletRows.forEach((row) => {
+      const branchMatch = !branchKey || row.dataset.branch === branchKey;
+      const searchMatch = !q || row.textContent.toLowerCase().includes(q);
+      const visible = branchMatch && searchMatch;
+      row.hidden = !visible;
+      if (visible) bulletVisible += 1;
+    });
+    const bulletEmpty = document.getElementById("bulletEmpty");
+    if (bulletEmpty) bulletEmpty.hidden = !bulletRows.length || bulletVisible > 0;
+
+    // 4. Tank Asset Tracking (branch + date + search -> also sync Fleet Overview donut)
+    const tankRows = Array.from(document.querySelectorAll("#tankBody tr[data-filter-item]"));
+    const visibleTankIds = new Set();
+    tankRows.forEach((row) => {
+      const branchMatch = !branchKey || row.dataset.branch === branchKey;
+      const searchMatch = !q || row.textContent.toLowerCase().includes(q);
+      let dateMatch = true;
+      if (bounds) {
+        const d = parseFilterDate(row.dataset.date);
+        dateMatch = Boolean(d && d >= bounds.start && d <= bounds.end);
+      }
+      const visible = branchMatch && searchMatch && dateMatch;
+      row.hidden = !visible;
+      if (visible && row.dataset.tankId) visibleTankIds.add(row.dataset.tankId);
+    });
+    const tankEmpty = document.getElementById("tankEmpty");
+    if (tankEmpty) tankEmpty.hidden = !tankRows.length || visibleTankIds.size > 0;
+    if (document.getElementById("fleetDonut")) {
+      const filteredTanks = tankRows.length ? tanks.filter((t) => visibleTankIds.has(t.id)) : tanks;
+      renderDonut(filteredTanks);
+    }
+
+    // 5. Trip & Logistics Accountability (branch matches from or to + search)
+    const tripRows = Array.from(document.querySelectorAll("#tripBody tr[data-filter-item]"));
+    let tripVisible = 0;
+    let tripApproved = 0;
+    tripRows.forEach((row) => {
+      const routeBranches = String(row.dataset.branch || "").split("|").filter(Boolean);
+      const branchMatch = !branchKey || routeBranches.includes(branchKey);
+      const searchMatch = !q || row.textContent.toLowerCase().includes(q);
+      const visible = branchMatch && searchMatch;
+      row.hidden = !visible;
+      if (visible) {
+        tripVisible += 1;
+        if (row.dataset.approved === "true") tripApproved += 1;
+      }
+    });
+    const tripEmpty = document.getElementById("tripEmpty");
+    if (tripEmpty) tripEmpty.hidden = !tripRows.length || tripVisible > 0;
+    const tripChip = document.getElementById("tripSummaryChip");
+    if (tripChip) {
+      const base = tripVisible + " trip" + (tripVisible === 1 ? "" : "s");
+      tripChip.textContent = tripVisible > 0 ? base + " · " + tripApproved + " approved" : base;
+    }
   }
 
   async function refreshInventory() {
@@ -860,12 +1172,16 @@
   }
 
   /* ---------------- tanks ---------------- */
-  function renderDonut() {
+  function renderDonut(list) {
     const host = document.getElementById("fleetDonut");
     const legend = document.getElementById("fleetLegend");
-    const total = tanks.length;
+    if (!host || !legend) return;
+    const activeTanks = Array.isArray(list) ? list : tanks;
+    const total = activeTanks.length;
     const counts = { full: 0, empty: 0, defective: 0 };
-    tanks.forEach((tank) => (counts[tank.status] += 1));
+    activeTanks.forEach((tank) => {
+      if (counts[tank.status] !== undefined) counts[tank.status] += 1;
+    });
 
     const NS = "http://www.w3.org/2000/svg";
     const radius = 78;
@@ -959,6 +1275,9 @@
     tanks.forEach((t) => {
       const tr = el("tr");
       tr.setAttribute("data-filter-item", "");
+      tr.dataset.tankId = t.id || "";
+      tr.dataset.branch = normalizedBranchKey(t.location);
+      tr.dataset.date = t.updated ? localDateKey(new Date(t.updated)) : "";
       const statusCell = td(badge(TANK_STATUS[t.status].label, TANK_STATUS[t.status].badge), "ta-center");
       const updatedCell = td(fmtUpdated(t.updated));
 
@@ -1013,7 +1332,7 @@
       }
       body.appendChild(tr);
     });
-    renderDonut();
+    applyInventoryPageFilters();
     body.setAttribute("aria-busy", "false");
   }
 
@@ -1101,6 +1420,8 @@
       const st = TRIP_STATUS[t.status];
       const tr = el("tr");
       tr.setAttribute("data-filter-item", "");
+      tr.dataset.branch = [normalizedBranchKey(t.from), normalizedBranchKey(t.to)].filter(Boolean).join("|");
+      tr.dataset.approved = String(Boolean(t.approved));
 
       const vehicle = el("div");
       vehicle.appendChild(el("div", null, Fleet.vehicleLabel(t)));
@@ -1146,6 +1467,7 @@
       );
       body.appendChild(tr);
     });
+    applyInventoryPageFilters();
     body.setAttribute("aria-busy", "false");
   }
 
@@ -1282,64 +1604,100 @@
     document.getElementById("addStockBtn").addEventListener("click", addStock);
     document.getElementById("addTankBtn").addEventListener("click", addTank);
     document.getElementById("addTripBtn").addEventListener("click", addTrip);
-    document.getElementById("stockBatchFilter").addEventListener("input", () => {
-      if (window.ApuyaFilters) window.ApuyaFilters.apply();
-      else applyStockTraceFilters();
-    });
-    document.getElementById("stockVarianceFilter").addEventListener("change", () => {
-      if (window.ApuyaFilters) window.ApuyaFilters.apply();
-      else applyStockTraceFilters();
-    });
-    document.addEventListener("apuya:filters-applied", (event) => {
-      const selectedBranch = String(event.detail && event.detail.branch || "").trim();
-      const branchLabel = selectedBranch ? window.ApuyaImsCatalog.branchLabel(selectedBranch) : "All Branches";
-      const title = "Inventory Status — " + branchLabel;
-      ["invTitle", "bulletTitle"].forEach((id) => {
-        const heading = document.getElementById(id);
-        if (heading) heading.textContent = title;
-      });
-      applyStockTraceFilters(true);
-    });
 
-    const tankTableCard = document.querySelector(".tank-table-card");
-    const tankViewButton = document.getElementById("tankTableViewBtn");
-    const expandIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>';
-    const exitIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" /></svg>';
-    const syncTankTableFullscreen = () => {
-      const isFullscreen = document.fullscreenElement === tankTableCard;
-      tankViewButton.innerHTML = isFullscreen ? exitIcon : expandIcon;
-      tankViewButton.setAttribute("aria-label", isFullscreen ? "Exit tank asset table full screen" : "Open tank asset table in full screen");
-      tankViewButton.title = isFullscreen ? "Exit full screen" : "Open tank asset table in full screen";
+    const onLocalFilterChange = () => applyInventoryPageFilters();
+    document.getElementById("stockBatchFilter").addEventListener("input", onLocalFilterChange);
+    document.getElementById("stockVarianceFilter").addEventListener("change", onLocalFilterChange);
+    const searchEl = document.getElementById("pageSearch");
+    if (searchEl) searchEl.addEventListener("input", onLocalFilterChange);
+    const dateRangeEl = document.getElementById("dateRange");
+    const onDateRangeChange = () => {
+      if (!dateRangeEl || dateRangeEl.value === "custom" || dateRangeEl.value === "custom-applied") return;
+      customDateRange = null;
+      filterState.date = dateRangeEl.value || "";
+      applyInventoryPageFilters();
     };
-    tankViewButton.addEventListener("click", async () => {
-      try {
-        if (document.fullscreenElement === tankTableCard) await document.exitFullscreen();
-        else if (tankTableCard.requestFullscreen) await tankTableCard.requestFullscreen();
-        else throw new Error("Full screen is not supported by this browser.");
-      } catch (error) {
-        console.error("Could not toggle tank table full screen:", error);
-        Portal.toast("Couldn't open the tank table in full screen. Try opening this page directly in the browser.", 5200);
-      }
-    });
-    document.addEventListener("fullscreenchange", syncTankTableFullscreen);
-    syncTankTableFullscreen();
+    if (dateRangeEl) dateRangeEl.addEventListener("change", onDateRangeChange);
+
+    const onCustomDateRange = (event) => {
+      const detail = event.detail || {};
+      if (!(detail.start instanceof Date) || !(detail.end instanceof Date)) return;
+      customDateRange = { start: detail.start, end: detail.end };
+      applyInventoryPageFilters({ date: "custom-applied" });
+    };
+    document.addEventListener("daterange:change", onCustomDateRange);
+
+    const onFiltersApplied = (event) => {
+      const detail = event.detail || {};
+      if (detail.date !== "custom-applied") customDateRange = null;
+      applyInventoryPageFilters({
+        branch: String(detail.branch || "").trim(),
+        date: String(detail.date || "").trim(),
+        search: String(detail.search || "").trim().toLowerCase(),
+      });
+    };
+    document.addEventListener("apuya:filters-applied", onFiltersApplied);
+
+    const fullscreenHandles = [
+      bindInventoryFullscreenToggle({
+        target: document.getElementById("invSection"),
+        button: document.getElementById("invFullscreenBtn"),
+        openLabel: "Open inventory status in full screen",
+        exitLabel: "Exit inventory status full screen",
+      }),
+      bindInventoryFullscreenToggle({
+        target: document.getElementById("bulletCard"),
+        button: document.getElementById("bulletFullscreenBtn"),
+        openLabel: "Open stock vs safety level in full screen",
+        exitLabel: "Exit stock vs safety level full screen",
+      }),
+      bindInventoryFullscreenToggle({
+        target: document.getElementById("tankTableCard") || document.querySelector(".tank-table-card"),
+        button: document.getElementById("tankTableViewBtn"),
+        openLabel: "Open tank asset table in full screen",
+        exitLabel: "Exit tank asset table full screen",
+      }),
+      bindInventoryFullscreenToggle({
+        target: document.getElementById("tripSection"),
+        button: document.getElementById("tripFullscreenBtn"),
+        openLabel: "Open trips table in full screen",
+        exitLabel: "Exit trips table full screen",
+      }),
+    ];
 
     await Data.ready; // signed-in + role check (Supabase mode)
 
     // Only load what this role may use (the database enforces the same rule).
     const can = (f) => !window.Access || Access.can(f);
     const canReadImsInventory = can("ims_sync");
-    if (canReadImsInventory) installImsInventorySection();
-    const jobs = [refreshInventory()];
-    if (canReadImsInventory) jobs.push(refreshImsInventory(false));
-    if (can("tank_tracking")) jobs.push(refreshTanks());
-    if (can("trip_accountability")) jobs.push(refreshTrips());
-    await Promise.all(jobs);
+    if (canReadImsInventory) {
+      installImsInventorySection();
+      fullscreenHandles.push(bindInventoryFullscreenToggle({
+        target: document.getElementById("imsInventorySection"),
+        button: document.getElementById("imsInventoryFullscreenBtn"),
+        openLabel: "Open IMS inventory entries in full screen",
+        exitLabel: "Exit IMS inventory entries full screen",
+      }));
+    }
+
+    const refreshAllFeeds = () => {
+      const jobs = [refreshInventory()];
+      if (canReadImsInventory) jobs.push(refreshImsInventory(false));
+      if (can("tank_tracking")) jobs.push(refreshTanks());
+      if (can("trip_accountability")) jobs.push(refreshTrips());
+      return Promise.all(jobs);
+    };
+    await refreshAllFeeds();
+
+    const onImsRefresh = () => { void refreshAllFeeds(); };
+    window.addEventListener("apuya:ims-refresh", onImsRefresh);
 
     // Live updates from other devices / tabs.
-    Data.inventory.subscribe(refreshInventory);
+    const unsubscribes = [];
+    const registerUnsub = (fn) => { if (typeof fn === "function") unsubscribes.push(fn); };
+    registerUnsub(Data.inventory.subscribe(refreshInventory));
     if (canReadImsInventory && typeof Data.ims.subscribeInventoryEntries === "function") {
-      Data.ims.subscribeInventoryEntries((rows, error, tankRows) => {
+      registerUnsub(Data.ims.subscribeInventoryEntries((rows, error, tankRows) => {
         if (error) {
           imsInventoryError = error;
         } else {
@@ -1351,9 +1709,29 @@
       }, (status) => {
         imsInventoryRealtime = status;
         renderImsInventory();
-      });
+      }));
     }
-    if (can("tank_tracking")) Data.tanks.subscribe(refreshTanks);
-    if (can("trip_accountability")) Data.trips.subscribe(refreshTrips);
+    if (can("tank_tracking")) registerUnsub(Data.tanks.subscribe(refreshTanks));
+    if (can("trip_accountability")) registerUnsub(Data.trips.subscribe(refreshTrips));
+
+    window.addEventListener("pagehide", () => {
+      unsubscribes.forEach((unsub) => {
+        try { unsub(); } catch (err) { /* ignore */ }
+      });
+      fullscreenHandles.forEach((handle) => handle.destroy());
+      if (searchEl) searchEl.removeEventListener("input", onLocalFilterChange);
+      if (dateRangeEl) dateRangeEl.removeEventListener("change", onDateRangeChange);
+      document.removeEventListener("daterange:change", onCustomDateRange);
+      document.removeEventListener("apuya:filters-applied", onFiltersApplied);
+      window.removeEventListener("apuya:ims-refresh", onImsRefresh);
+    }, { once: true });
   });
+
+  window.ApuyaInventory = {
+    groupSyncedImsInventory,
+    calculateImsEmpties,
+    parseFilterDate,
+    dateRangeBounds,
+    bindInventoryFullscreenToggle,
+  };
 })();

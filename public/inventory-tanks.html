@@ -4,17 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>APUYA: DSS - Inventory &amp; Tank Monitoring</title>
+  <link rel="icon" href="assets/images/apuya-logo-dss.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261126-mobile-header-buttons-v1" />
-  <link rel="stylesheet" href="css/inventory.css?v=dss-filter-overlay-v1" />
-  <link rel="stylesheet" href="css/filters.css">
+  <link rel="stylesheet" href="css/inventory.css?v=20261207-inventory-audit-v1" />
+  <link rel="stylesheet" href="css/filters.css?v=20261207-filter-layer-v1">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/ims-catalog.js?v=confirmed-sync-v1"></script>
-  <script src="js/data.js?v=20261126-client-empties-formula-v1"></script>
+  <script src="js/data.js?v=20261207-inventory-audit-v1"></script>
   <script src="js/access.js?v=20261126-checker-stock-role-v1"></script>
   <link rel="stylesheet" href="css/manual-sync.css?v=confirmed-sync-v1">
 </head>
@@ -310,16 +311,19 @@
           </select>
         </div>
 
-        <section class="section" aria-labelledby="invTitle">
+        <section class="section inv-fullscreen-section" id="invSection" aria-labelledby="invTitle">
           <div class="section-head">
             <h2 class="section-title" id="invTitle">Inventory Status &mdash; All Branches</h2>
             <div class="head-actions">
-              <span class="chip">Confidence: Avg 87%</span>
+              <span class="chip" id="invSummaryChip">Loading&hellip;</span>
               <span class="chip" id="stockReadOnlyNote" hidden style="display:none">View-only: Inventory Checker enters and updates records.</span>
               <button class="btn-add" type="button" id="addStockBtn" hidden style="display:none"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Stock Record</button>
+              <button class="inv-view-btn" type="button" id="invFullscreenBtn" aria-controls="invSection" aria-label="Open inventory status in full screen" data-tooltip="View full screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
             </div>
           </div>
-          <section class="card">
+          <section class="card" id="invTableCard">
             <div class="stock-trace-filters" aria-label="Stock variance and batch filters">
               <label class="stock-trace-field" for="stockBatchFilter">
                 <span>Batch number</span>
@@ -337,7 +341,7 @@
               </label>
               <p class="stock-trace-count" id="stockTraceCount" aria-live="polite"></p>
             </div>
-            <div class="table-wrap" data-filter-group>
+            <div class="table-wrap inv-scroll-wrap" id="invTableWrap" data-filter-managed="inventory-stock">
               <table class="data-table">
                 <caption class="sr-only">Inventory batches by product and branch with IMS quantity, physical count, variance and safety level</caption>
                 <thead>
@@ -359,17 +363,22 @@
                   <tr><td class="muted ta-center" colspan="11"><span class="inventory-loading-message" role="status"><span class="inventory-loading-icon" aria-hidden="true"></span>Loading stock records...</span></td></tr>
                 </tbody>
               </table>
-              <p class="empty-note" id="invEmpty" hidden>No stock records match your search.</p>
+              <p class="empty-note" id="invEmpty" data-search-empty hidden>No stock records match your search.</p>
             </div>
           </section>
         </section>
 
         <section class="section mt" aria-labelledby="bulletTitle">
           <h2 class="section-title" id="bulletTitle" style="margin-bottom:12px">Inventory Status &mdash; All Branches</h2>
-          <section class="card">
-            <h3 class="card-title" style="margin-bottom:12px">Stock vs Safety Level (Bullet Graph)</h3>
-            <div id="bulletList" data-filter-group>
-              <p class="empty-note" hidden>No stock records match your search.</p>
+          <section class="card inv-fullscreen-card" id="bulletCard">
+            <div class="inv-card-heading">
+              <h3 class="card-title">Stock vs Safety Level (Bullet Graph)</h3>
+              <button class="inv-view-btn" type="button" id="bulletFullscreenBtn" aria-controls="bulletCard" aria-label="Open stock vs safety level in full screen" data-tooltip="View full screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
+            </div>
+            <div id="bulletList" class="bullet-scroll-wrap" data-filter-managed="inventory-bullets">
+              <p class="empty-note" id="bulletEmpty" data-search-empty hidden>No stock records match your search.</p>
             </div>
             <div class="legend">
               <span class="legend-item"><span class="dot green"></span>Good</span>
@@ -397,14 +406,14 @@
               </div>
             </section>
 
-            <section class="card tank-table-card" aria-labelledby="tankTableTitle">
-              <div class="tank-table-heading">
+            <section class="card tank-table-card inv-fullscreen-card" id="tankTableCard" aria-labelledby="tankTableTitle">
+              <div class="tank-table-heading inv-card-heading">
                 <h3 class="card-title" id="tankTableTitle">Tank Asset Table</h3>
-                <button class="tank-view-btn" type="button" id="tankTableViewBtn" aria-controls="tankTableWrap" aria-label="Open tank asset table in full screen" title="Open tank asset table in full screen">
+                <button class="tank-view-btn inv-view-btn" type="button" id="tankTableViewBtn" aria-controls="tankTableCard" aria-label="Open tank asset table in full screen" data-tooltip="View full screen">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
                 </button>
               </div>
-              <div class="table-wrap tank-table-wrap" id="tankTableWrap" data-filter-group>
+              <div class="table-wrap tank-table-wrap" id="tankTableWrap" data-filter-managed="inventory-tanks">
                 <table class="data-table compact">
                   <caption class="sr-only">Tank assets with size, status, location and last update</caption>
                   <thead>
@@ -421,26 +430,29 @@
                   <tr><td class="muted ta-center" colspan="6"><span class="inventory-loading-message" role="status"><span class="inventory-loading-icon" aria-hidden="true"></span>Loading tank assets...</span></td></tr>
                 </tbody>
                 </table>
-                <p class="empty-note" id="tankEmpty" hidden>No tanks match your search.</p>
+                <p class="empty-note" id="tankEmpty" data-search-empty hidden>No tanks match your search.</p>
               </div>
             </section>
           </div>
         </section>
 
-        <section class="section mt" aria-labelledby="tripTitle" data-feature="trip_accountability">
+        <section class="section mt inv-fullscreen-section" id="tripSection" aria-labelledby="tripTitle" data-feature="trip_accountability">
           <div class="section-head">
             <div>
               <h2 class="section-title" id="tripTitle">Trip &amp; Logistics Accountability</h2>
               <p class="section-sub">Approved trips show their empty-tank pickup on the map.</p>
             </div>
             <div class="head-actions">
-              <span class="chip">Confidence: Avg 87%</span>
+              <span class="chip" id="tripSummaryChip">Loading&hellip;</span>
 
               <button class="btn-add" type="button" id="addTripBtn" hidden style="display:none"><svg class="icon" width="14" height="14" aria-hidden="true"><use href="#icon-plus" /></svg> Add Trip</button>
+              <button class="inv-view-btn" type="button" id="tripFullscreenBtn" aria-controls="tripSection" aria-label="Open trips table in full screen" data-tooltip="View full screen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
+              </button>
             </div>
           </div>
-          <section class="card">
-            <div class="table-wrap" data-filter-group>
+          <section class="card" id="tripTableCard">
+            <div class="table-wrap inv-scroll-wrap" id="tripTableWrap" data-filter-managed="inventory-trips">
               <table class="data-table">
                 <caption class="sr-only">Delivery trips with driver, vehicle, route, full goods, empties returned, time in and out, status and actions</caption>
                 <thead>
@@ -460,7 +472,7 @@
                   <tr><td class="muted ta-center" colspan="9"><span class="inventory-loading-message" role="status"><span class="inventory-loading-icon" aria-hidden="true"></span>Loading trips...</span></td></tr>
                 </tbody>
               </table>
-              <p class="empty-note" id="tripEmpty" hidden>No trips match your search.</p>
+              <p class="empty-note" id="tripEmpty" data-search-empty hidden>No trips match your search.</p>
             </div>
           </section>
         </section>
@@ -468,12 +480,12 @@
     </div>
   </div>
 
-  <script src="js/dashboard-alert-model.js?v=20261126-live-alert-notifications-v1"></script>
+  <script src="js/dashboard-alert-model.js?v=20261207-dashboard-audit-v1"></script>
 
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
-  <script src="js/portal.js?v=confirmed-sync-v1"></script>
+  <script src="js/portal.js?v=20261207-analytics-audit-v1"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/inventory.js?v=20261126-client-empties-formula-v1"></script>
-  <script src="js/filters.js?v=confirmed-sync-v1"></script>
+  <script src="js/inventory.js?v=20261207-inventory-audit-v1"></script>
+  <script src="js/filters.js?v=20261207-filter-layer-v1"></script>
 </body>
 </html>

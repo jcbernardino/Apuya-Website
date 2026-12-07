@@ -2220,6 +2220,7 @@ async verifyCurrentPassword(password) {
           source_record_id: row.source_record_id,
           branch: window.ApuyaImsCatalog?.branchLabel(row.branch) || row.branch,
           source_event_at: row.source_event_at,
+          product: source.product,
           entry_date: source.entry_date,
           empties_released: source.empties_released,
           empties_returned: source.empties_returned,
