@@ -195,6 +195,19 @@ function renderChart(branch, forecast) {
     .map((point) => [indexByDate.get(point.date), Number(point.value)])
     .filter((point) => Number.isFinite(point[1]));
   const rangeEndObservation = actual.find((point) => point[0] === TODAY_INDEX);
+  const latestDatedActualBeforeEnd = actual
+    .filter((point) => point[0] < TODAY_INDEX)
+    .reduce((latest, point) => !latest || point[0] > latest[0] ? point : latest, null);
+  const rangeEndValue = rangeEndObservation ? rangeEndObservation[1] : Number(series.predictedToday);
+  const dailyTrend = Number(series.trend);
+  const estimatedBridge = [];
+  if (latestDatedActualBeforeEnd && Number.isFinite(rangeEndValue) && Number.isFinite(dailyTrend)) {
+    for (let index = latestDatedActualBeforeEnd[0] + 1; index <= TODAY_INDEX; index += 1) {
+      if (actual.some((point) => point[0] === index)) continue;
+      const value = Math.max(0, rangeEndValue + dailyTrend * (index - TODAY_INDEX));
+      estimatedBridge.push([index, value]);
+    }
+  }
   const projected = [[TODAY_INDEX, rangeEndObservation ? rangeEndObservation[1] : Number(series.predictedToday)]]
     .concat(series.predictedDays.map((point) => [indexByDate.get(point.date), Number(point.value)]))
     .filter((point) => Number.isFinite(point[0]) && Number.isFinite(point[1]));
@@ -211,7 +224,7 @@ function renderChart(branch, forecast) {
   const B = 278;
   const xPad = 28;
   const X = (index) => L + xPad + index * ((R - L - 2 * xPad) / (labels.length - 1));
-  const values = actual.concat(projected).map((point) => Math.max(0, point[1]));
+  const values = actual.concat(estimatedBridge, projected).map((point) => Math.max(0, point[1]));
   const observedMax = Math.max(0, ...values);
   const rawStep = Math.max(1, observedMax * 1.1 / 5);
   const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
@@ -225,6 +238,7 @@ function renderChart(branch, forecast) {
   const rangeEndLabel = labels[TODAY_INDEX] || "the selected period end";
   svg.setAttribute("aria-label", "Historical versus forecasted demand for " + branchLabel + ". " +
     (latestActual ? "Latest recorded actual in this chart is " + formatDemand(latestActual[1]) + " units on " + labels[latestActual[0]] + ". " : "No recorded actual appears in the seven days ending " + rangeEndLabel + ". ") +
+    (estimatedBridge.length ? "The dashed bridge includes " + estimatedBridge.length + " model-estimated missing date" + (estimatedBridge.length === 1 ? "" : "s") + "; these are not recorded IMS quantities. " : "") +
     "The seven-day projection starts after " + rangeEndLabel + " and is based on " + series.historyDays + " distinct dated days with recorded sold quantities in the selected date range.");
 
   const tickCount = Math.round(yMax / stepSize);
@@ -251,14 +265,22 @@ function renderChart(branch, forecast) {
     });
     return path;
   };
-  svg.appendChild(svgEl("path", { class: "ch-forecast", d: pathForPoints(projected, false) }));
+  const trailingProjected = estimatedBridge.length && estimatedBridge[estimatedBridge.length - 1][0] === TODAY_INDEX
+    ? projected.slice(1)
+    : projected;
+  const forecastPath = estimatedBridge.length && latestDatedActualBeforeEnd
+    ? [latestDatedActualBeforeEnd].concat(estimatedBridge, trailingProjected)
+    : projected;
+  svg.appendChild(svgEl("path", { class: "ch-forecast", d: pathForPoints(forecastPath, false) }));
   if (actual.length) svg.appendChild(svgEl("path", { class: "ch-actual", pathLength: 1, d: pathForPoints(actual, true) }));
 
   const futureProjected = projected.slice(1);
   const peakActual = actual.length ? actual.reduce((peak, point) => point[1] > peak[1] ? point : peak) : null;
   const peakForecast = futureProjected.reduce((peak, point) => point[1] > peak[1] ? point : peak);
   const details = document.getElementById("chartPointDetail");
-  const defaultDetail = "";
+  const defaultDetail = estimatedBridge.length
+    ? "Dashed bridge points estimate missing dates through the selected period end from the live trend; they are not recorded sold quantities."
+    : "";
   if (details) details.textContent = defaultDetail;
   const peakEntries = (peakActual ? [{ point: peakActual, type: "actual" }] : []).concat([{ point: peakForecast, type: "forecast" }]);
   const peakCallouts = peakEntries.map(({ point, type }) => {
@@ -296,16 +318,19 @@ function renderChart(branch, forecast) {
   peakCallouts.forEach(({ type, point }) => dots.appendChild(svgEl("circle", {
     class: "ch-peak-halo ch-peak-halo-" + type, cx: X(point[0]), cy: Y(point[1]), r: 10, "aria-hidden": "true",
   })));
-  const allPoints = actual.map((point) => ({ point, type: "actual" })).concat(futureProjected.map((point) => ({ point, type: "forecast" })));
+  const allPoints = actual.map((point) => ({ point, type: "actual" }))
+    .concat(estimatedBridge.map((point) => ({ point, type: "estimate" })), futureProjected.map((point) => ({ point, type: "forecast" })));
   allPoints.forEach(({ point, type }) => {
     const isPeak = (type === "actual" && peakActual === point) || (type === "forecast" && peakForecast === point);
-    const name = type === "actual" ? "Actual" : "Forecast";
+    const name = type === "actual" ? "Actual" : type === "estimate" ? "Estimated" : "Forecast";
+    const styleType = type === "estimate" ? "forecast" : type;
     const pointValue = type === "actual" ? formatDemand(point[1]) : formatForecastUnits(point[1]);
     const dateLabel = labels[Math.round(point[0])];
+    const estimatedNote = type === "estimate" ? "; model estimate because no dated IMS quantity is available" : "";
     const circle = svgEl("circle", {
-      class: "ch-point ch-dot-" + type + (isPeak ? " is-peak" : ""),
+      class: "ch-point ch-dot-" + styleType + (isPeak ? " is-peak" : ""),
       cx: X(point[0]), cy: Y(point[1]), r: isPeak ? 6.5 : 5, tabindex: 0, role: "button",
-      "aria-label": name + " demand: " + pointValue + " units on " + dateLabel,
+      "aria-label": name + " demand: " + pointValue + " units on " + dateLabel + estimatedNote,
       "aria-pressed": "false",
     });
     const hideTip = () => svg.querySelectorAll(".ch-hover-tooltip").forEach((tip) => tip.remove());
@@ -317,7 +342,7 @@ function renderChart(branch, forecast) {
       const y = Y(point[1]);
       const left = Math.max(8, Math.min(W - width - 8, x - width / 2));
       const top = y > height + 22 ? y - height - 18 : y + 18;
-      const tip = svgEl("g", { class: "ch-hover-tooltip ch-hover-tooltip-" + type, "aria-hidden": "true", "pointer-events": "none" });
+      const tip = svgEl("g", { class: "ch-hover-tooltip ch-hover-tooltip-" + styleType, "aria-hidden": "true", "pointer-events": "none" });
       const tipY = top < y ? top + height + 1 : top - 1;
       const baseY = top < y ? top + height + 7 : top - 7;
       tip.appendChild(svgEl("path", { class: "ch-hover-tooltip-arrow", d: "M" + (x - 5) + " " + baseY + " L" + x + " " + tipY + " L" + (x + 5) + " " + baseY }));
@@ -363,7 +388,7 @@ function renderChart(branch, forecast) {
     const label = svgEl("g", { class: "ch-peak-callout ch-peak-callout-" + type, "aria-hidden": "true" });
     label.appendChild(svgEl("rect", { x: labelX, y: labelY, width: labelWidth, height: labelHeight, rx: 8 }));
     label.appendChild(svgEl("text", { class: "ch-peak-title", x: labelX + 11, y: labelY + 15 }, (type === "actual" ? "Actual" : "Forecast") + " peak"));
-    label.appendChild(svgEl("text", { class: "ch-peak-value", x: labelX + 11, y: labelY + 32 }, formatForecastUnits(point[1]) + " units · " + labels[Math.round(point[0])]));
+    label.appendChild(svgEl("text", { class: "ch-peak-value", x: labelX + 11, y: labelY + 32 }, (type === "actual" ? formatDemand(point[1]) : formatForecastUnits(point[1])) + " units · " + labels[Math.round(point[0])]));
     svg.appendChild(label);
   });
 
@@ -986,8 +1011,17 @@ function recommendationErrorMessage(error) {
   if (/failed to fetch|network|timeout|timed out|offline/i.test(message)) {
     return "Could not reach Supabase. Check the connection and retry.";
   }
-  if (/dss_recommendation_actions|set_dss_recommendation_status|schema cache|permission denied|row-level security|42501|42p01|42883/i.test(message)) {
-    return "The DSS recommendation database setup is missing or your account lacks access. Apply the recommendation migration and check Decision Recommendations permission, then retry.";
+  if (/PGRST205|42p01|dss_recommendation_actions/i.test(message)) {
+    return "The DSS recommendation-action table is missing. Apply supabase/migrations/20261125120000_dss_recommendation_actions.sql to the Apuya DSS database, then retry.";
+  }
+  if (/PGRST202|42883|set_dss_recommendation_status/i.test(message)) {
+    return "The DSS recommendation decision function is missing. Apply supabase/migrations/20261125120000_dss_recommendation_actions.sql to the Apuya DSS database, then retry.";
+  }
+  if (/42501|permission denied|row-level security|Decision Recommendations permission/i.test(message)) {
+    return "Your account does not have Decision Recommendations access for this branch. Ask a DSS owner to enable that permission, then retry.";
+  }
+  if (/schema cache/i.test(message)) {
+    return "The DSS schema cache is refreshing. Wait a moment, then retry.";
   }
   return "Could not load live recommendations from IMS. Check the database connection and retry.";
 }
