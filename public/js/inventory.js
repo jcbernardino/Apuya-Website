@@ -944,11 +944,8 @@
     const bounds = dateRangeBounds(active.date, customDateRange);
 
     const branchLabel = active.branch ? (window.ApuyaImsCatalog?.branchLabel(active.branch) || active.branch) : "All Branches";
-    const title = "Inventory Status — " + branchLabel;
-    ["invTitle", "bulletTitle"].forEach((id) => {
-      const heading = document.getElementById(id);
-      if (heading) heading.textContent = title;
-    });
+    const invTitle = document.getElementById("invTitle");
+    if (invTitle) invTitle.textContent = "Inventory Status — " + branchLabel;
 
     // 1. Inventory Status (batch + variance + branch + search)
     const batchQuery = (document.getElementById("stockBatchFilter")?.value || "").trim().toLowerCase();
