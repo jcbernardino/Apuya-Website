@@ -66,7 +66,7 @@ test("user-security.html adds favicon, updated cache-busters, search-empty marke
   for (const asset of [
     "css/portal.css?v=20261207-smooth-loading-v1",
     "css/security.css?v=20261207-security-audit-v1",
-    "js/data.js?v=20261207-inventory-audit-v1",
+    "js/data.js?v=20261208-polish-v1",
     "js/portal.js?v=20261207-smooth-loading-v1",
     "js/security.js?v=20261207-security-audit-v1",
   ]) {

@@ -70,7 +70,7 @@ test("reports-management.html adds favicon, updated cache-busters, managed filte
   for (const asset of [
     "css/reports.css?v=20261207-reports-audit-v1",
     "css/filters.css?v=20261207-filter-layer-v1",
-    "js/data.js?v=20261207-inventory-audit-v1",
+    "js/data.js?v=20261208-polish-v1",
     "js/portal.js?v=20261207-smooth-loading-v1",
     "js/reports.js?v=20261207-smooth-loading-v1",
     "js/filters.js?v=20261207-filter-layer-v1",
