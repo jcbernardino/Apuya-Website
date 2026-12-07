@@ -234,7 +234,7 @@ body.reports-fullscreen-open {
 
 .fm-field .select:disabled {
   color: #718682;
-  background: #eef4f3;
+  background-color: #eef4f3;
   border-color: #d0ddda;
   cursor: not-allowed;
 }

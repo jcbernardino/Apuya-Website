@@ -88,8 +88,8 @@ test("all 6 main DSS HTML pages load updated smooth-loading portal.css and porta
     "user-security.html",
   ]) {
     const html = fs.readFileSync(path.join(PUBLIC, page), "utf8");
-    assert.ok(html.includes("css/portal.css?v=20261207-smooth-loading-v1"), page + " missing updated portal.css");
-    assert.ok(html.includes("js/portal.js?v=20261207-smooth-loading-v1"), page + " missing updated portal.js");
+    assert.ok(html.includes("css/portal.css?v=20261208-reports-polish-v1"), page + " missing updated portal.css");
+    assert.ok(html.includes("js/portal.js?v=20261208-reports-polish-v1"), page + " missing updated portal.js");
   }
 });
 

@@ -282,6 +282,253 @@ window.Portal = (function () {
     reveal(container);
   }
 
+  const RANGE_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const RANGE_MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const RANGE_WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+  const RANGE_DASH = " \u2013 ";
+
+  function formatDateRange(s, e, long) {
+    const names = long ? RANGE_MONTHS : RANGE_MONTHS_SHORT;
+    if (s.getFullYear() !== e.getFullYear()) {
+      return names[s.getMonth()] + " " + s.getDate() + ", " + s.getFullYear() + RANGE_DASH + names[e.getMonth()] + " " + e.getDate() + ", " + e.getFullYear();
+    }
+    if (s.getMonth() !== e.getMonth()) {
+      return names[s.getMonth()] + " " + s.getDate() + RANGE_DASH + names[e.getMonth()] + " " + e.getDate() + ", " + e.getFullYear();
+    }
+    if (s.getDate() === e.getDate()) return names[s.getMonth()] + " " + s.getDate() + ", " + s.getFullYear();
+    return names[s.getMonth()] + " " + s.getDate() + RANGE_DASH + e.getDate() + ", " + e.getFullYear();
+  }
+
+  function openDateRangePicker(options) {
+    if (document.getElementById("rangePicker")) return false;
+    const opts = options || {};
+    const anchorEl = opts.anchorEl || null;
+    const restoreFocusEl = opts.restoreFocusEl || anchorEl;
+    const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const fullDate = (d) => RANGE_MONTHS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+
+    const today = midnight(new Date());
+    const initStart = opts.start instanceof Date && !Number.isNaN(opts.start.getTime()) ? midnight(opts.start) : null;
+    const initEnd = opts.end instanceof Date && !Number.isNaN(opts.end.getTime()) ? midnight(opts.end) : null;
+    let start = initStart && initStart <= today ? initStart : null;
+    let end = initEnd && initEnd <= today ? initEnd : null;
+    if (start && end && end < start) end = null;
+    let hover = null;
+    let view = new Date((start || today).getFullYear(), (start || today).getMonth(), 1);
+    const cells = [];
+
+    const overlay = document.createElement("div");
+    overlay.className = "range-overlay";
+    overlay.id = "rangePicker";
+    overlay.innerHTML =
+      '<div class="range-card" role="dialog" aria-modal="true" aria-label="Choose a custom date range">' +
+      '<div class="range-main">' +
+      '<div class="range-cal">' +
+      '<div class="range-head">' +
+      '<button type="button" class="range-nav" data-nav="-1" aria-label="Previous month">&#8249;</button>' +
+      '<div class="range-month" aria-live="polite"></div>' +
+      '<button type="button" class="range-nav" data-nav="1" aria-label="Next month">&#8250;</button>' +
+      "</div>" +
+      '<div class="range-week">' + RANGE_WEEKDAYS.map((w) => "<span>" + w + "</span>").join("") + "</div>" +
+      '<div class="range-grid"></div>' +
+      "</div>" +
+      '<div class="range-side">' +
+      '<div class="range-field"><span class="range-label">START DATE</span><div class="range-box" data-box="start"></div></div>' +
+      '<div class="range-field"><span class="range-label">END DATE</span><div class="range-box" data-box="end"></div></div>' +
+      "</div>" +
+      "</div>" +
+      '<div class="range-foot">' +
+      '<div class="range-summary"><span class="range-label">RANGE:</span> <span data-summary></span></div>' +
+      '<div class="range-error" role="alert" aria-live="polite" hidden></div>' +
+      '<div class="range-actions">' +
+      '<button type="button" class="range-btn range-cancel">Cancel</button>' +
+      '<button type="button" class="range-btn range-done">Done</button>' +
+      "</div></div></div>";
+    document.body.appendChild(overlay);
+
+    const card = overlay.querySelector(".range-card");
+    const monthEl = overlay.querySelector(".range-month");
+    const grid = overlay.querySelector(".range-grid");
+    const startBox = overlay.querySelector('[data-box="start"]');
+    const endBox = overlay.querySelector('[data-box="end"]');
+    const summaryEl = overlay.querySelector("[data-summary]");
+    const doneBtn = overlay.querySelector(".range-done");
+    const errorEl = overlay.querySelector(".range-error");
+
+    function showError(message) {
+      errorEl.textContent = message;
+      errorEl.hidden = !message;
+    }
+
+    function place() {
+      const cardWidth = card.offsetWidth || Math.min(580, window.innerWidth - 24);
+      const cardHeight = card.offsetHeight || 360;
+      if (!anchorEl || window.innerWidth < 720) {
+        card.style.left = "12px";
+        card.style.right = "12px";
+        card.style.width = "auto";
+        card.style.top = Math.max(12, Math.round((window.innerHeight - cardHeight) / 2)) + "px";
+        return;
+      }
+      const r = anchorEl.getBoundingClientRect();
+      card.style.width = "";
+      card.style.right = "auto";
+      const maxLeft = Math.max(12, window.innerWidth - cardWidth - 12);
+      const preferredLeft = r.right - cardWidth >= 12 ? r.right - cardWidth : r.left;
+      card.style.left = Math.max(12, Math.min(preferredLeft, maxLeft)) + "px";
+      const belowTop = r.bottom + 8;
+      const aboveTop = r.top - cardHeight - 8;
+      const top = belowTop + cardHeight <= window.innerHeight - 12
+        ? belowTop
+        : (aboveTop >= 12 ? aboveTop : Math.max(12, Math.min(belowTop, window.innerHeight - cardHeight - 12)));
+      card.style.top = top + "px";
+    }
+
+    function shaded() {
+      if (start && end) return [start, end];
+      if (start && hover) return start <= hover ? [start, hover] : [hover, start];
+      return start ? [start, start] : [null, null];
+    }
+
+    function paint() {
+      const [lo, hi] = shaded();
+      cells.forEach(({ el, date }) => {
+        const t = date.getTime();
+        const isLo = lo && t === lo.getTime();
+        const isHi = hi && t === hi.getTime();
+        el.classList.toggle("is-edge", Boolean(isLo || isHi));
+        el.classList.toggle("is-lo", Boolean(isLo && hi && hi > lo));
+        el.classList.toggle("is-hi", Boolean(isHi && lo && hi > lo));
+        el.classList.toggle("is-between", Boolean(lo && hi && date > lo && date < hi));
+      });
+
+      startBox.textContent = start ? fullDate(start) : "Select a date";
+      endBox.textContent = end ? fullDate(end) : start ? fullDate(start) : "Select a date";
+      startBox.classList.toggle("is-empty", !start);
+      endBox.classList.toggle("is-empty", !start);
+      summaryEl.textContent = start ? formatDateRange(start, end || start, true) : "Pick a start date";
+      doneBtn.disabled = !start;
+    }
+
+    function build() {
+      monthEl.textContent = RANGE_MONTHS[view.getMonth()] + " " + view.getFullYear();
+      const currentMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+      overlay.querySelector('[data-nav="1"]').disabled = view >= currentMonth;
+      grid.innerHTML = "";
+      cells.length = 0;
+      const offset = (new Date(view.getFullYear(), view.getMonth(), 1).getDay() + 6) % 7;
+
+      for (let i = 0; i < 42; i += 1) {
+        const date = new Date(view.getFullYear(), view.getMonth(), 1 - offset + i);
+        const cell = document.createElement("div");
+        cell.className = "range-cell";
+        if (date.getMonth() !== view.getMonth()) cell.classList.add("is-out");
+        if (date.getTime() === today.getTime()) cell.classList.add("is-today");
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "range-day";
+        btn.textContent = String(date.getDate());
+        btn.setAttribute("aria-label", fullDate(date));
+        btn.disabled = date > today;
+        if (btn.disabled) {
+          btn.setAttribute("aria-label", fullDate(date) + ", unavailable because it is in the future");
+          btn.title = "Future dates cannot be selected";
+        }
+
+        btn.addEventListener("mouseenter", () => {
+          if (!btn.disabled && start && !end) {
+            hover = date;
+            paint();
+          }
+        });
+        btn.addEventListener("click", () => {
+          if (date > today) {
+            showError("Future dates aren't available. Choose today or an earlier date.");
+            return;
+          }
+          showError("");
+          if (!start || end) {
+            start = date;
+            end = null;
+            hover = null;
+          } else if (date < start) {
+            end = start;
+            start = date;
+          } else {
+            end = date;
+          }
+          if (date.getMonth() !== view.getMonth()) {
+            view = new Date(date.getFullYear(), date.getMonth(), 1);
+            build();
+          }
+          paint();
+        });
+
+        cell.appendChild(btn);
+        grid.appendChild(cell);
+        cells.push({ el: cell, date });
+      }
+      paint();
+    }
+
+    function close(keepValue) {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", place);
+      overlay.remove();
+      if (!keepValue && typeof opts.onCancel === "function") opts.onCancel();
+      if (restoreFocusEl && typeof restoreFocusEl.focus === "function") restoreFocusEl.focus({ preventScroll: true });
+    }
+
+    function onKey(e) {
+      if (e.key === "Escape") close(false);
+    }
+
+    overlay.querySelectorAll("[data-nav]").forEach((b) =>
+      b.addEventListener("click", () => {
+        view = new Date(view.getFullYear(), view.getMonth() + Number(b.getAttribute("data-nav")), 1);
+        build();
+      })
+    );
+    grid.addEventListener("mouseleave", () => {
+      if (hover) {
+        hover = null;
+        paint();
+      }
+    });
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) close(false);
+    });
+    overlay.querySelector(".range-cancel").addEventListener("click", () => close(false));
+
+    doneBtn.addEventListener("click", () => {
+      if (!start) return;
+      const finish = end || start;
+      if (start > today || finish > today || finish < start) {
+        showError("Choose a valid date range on or before today.");
+        return;
+      }
+      const maxDays = Number(opts.maxDays);
+      const selectedDays = Math.floor((
+        Date.UTC(finish.getFullYear(), finish.getMonth(), finish.getDate()) -
+        Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())
+      ) / 86400000) + 1;
+      if (Number.isFinite(maxDays) && maxDays > 0 && selectedDays > maxDays) {
+        showError("Choose a date range of " + maxDays + " days or less.");
+        return;
+      }
+      close(true);
+      if (typeof opts.onApply === "function") opts.onApply(start, finish);
+    });
+
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", place);
+    build();
+    place();
+    doneBtn.disabled = !start;
+    return true;
+  }
+
   return {
     toast: toast,
     confirm: confirmDialog,
@@ -290,6 +537,8 @@ window.Portal = (function () {
     renderSkeletonCards: renderSkeletonCards,
     clearSkeletonCards: clearSkeletonCards,
     reveal: reveal,
+    openDateRangePicker: openDateRangePicker,
+    formatDateRange: formatDateRange,
   };
 })();
 
@@ -822,11 +1071,6 @@ document.addEventListener("DOMContentLoaded", () => {
    // Date range: presets + a Custom Range calendar (sample data until IMS is connected).
   const dateRange = document.getElementById("dateRange");
   if (dateRange) {
-    const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
-    const DASH = " \u2013 ";
-
     // "Custom Range" is added to the list here, so every page gets it automatically.
     const customOpt = new Option("Custom Range", "custom");
     dateRange.appendChild(customOpt);
@@ -837,246 +1081,31 @@ document.addEventListener("DOMContentLoaded", () => {
     const sync = () => dateRange.classList.toggle("is-placeholder", dateRange.value === "");
     sync();
 
-    const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    const fullDate = (d) => MONTHS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
-
-    function rangeText(s, e, long) {
-      const names = long ? MONTHS : MONTHS_SHORT;
-      if (s.getFullYear() !== e.getFullYear()) {
-        return names[s.getMonth()] + " " + s.getDate() + ", " + s.getFullYear() + DASH + names[e.getMonth()] + " " + e.getDate() + ", " + e.getFullYear();
-      }
-      if (s.getMonth() !== e.getMonth()) {
-        return names[s.getMonth()] + " " + s.getDate() + DASH + names[e.getMonth()] + " " + e.getDate() + ", " + e.getFullYear();
-      }
-      if (s.getDate() === e.getDate()) return names[s.getMonth()] + " " + s.getDate() + ", " + s.getFullYear();
-      return names[s.getMonth()] + " " + s.getDate() + DASH + e.getDate() + ", " + e.getFullYear();
-    }
-
     function openPicker() {
-      if (document.getElementById("rangePicker")) return;
-
-      const today = midnight(new Date());
-      let start = applied && applied.start <= today ? applied.start : null;
-      let end = applied && applied.end <= today ? applied.end : null;
-      if (start && end && end < start) end = null;
-      let hover = null;
-      let view = new Date((start || today).getFullYear(), (start || today).getMonth(), 1);
-      const cells = []; // { el, date }
-
-      const overlay = document.createElement("div");
-      overlay.className = "range-overlay";
-      overlay.id = "rangePicker";
-      overlay.innerHTML =
-        '<div class="range-card" role="dialog" aria-modal="true" aria-label="Choose a custom date range">' +
-        '<div class="range-main">' +
-        '<div class="range-cal">' +
-        '<div class="range-head">' +
-        '<button type="button" class="range-nav" data-nav="-1" aria-label="Previous month">&#8249;</button>' +
-        '<div class="range-month" aria-live="polite"></div>' +
-        '<button type="button" class="range-nav" data-nav="1" aria-label="Next month">&#8250;</button>' +
-        "</div>" +
-        '<div class="range-week">' + WEEKDAYS.map((w) => "<span>" + w + "</span>").join("") + "</div>" +
-        '<div class="range-grid"></div>' +
-        "</div>" +
-        '<div class="range-side">' +
-        '<div class="range-field"><span class="range-label">START DATE</span><div class="range-box" data-box="start"></div></div>' +
-        '<div class="range-field"><span class="range-label">END DATE</span><div class="range-box" data-box="end"></div></div>' +
-        "</div>" +
-        "</div>" +
-        '<div class="range-foot">' +
-        '<div class="range-summary"><span class="range-label">RANGE:</span> <span data-summary></span></div>' +
-        '<div class="range-error" role="alert" aria-live="polite" hidden></div>' +
-        '<div class="range-actions">' +
-        '<button type="button" class="range-btn range-cancel">Cancel</button>' +
-        '<button type="button" class="range-btn range-done">Done</button>' +
-        "</div></div></div>";
-      document.body.appendChild(overlay);
-
-      const card = overlay.querySelector(".range-card");
-      const monthEl = overlay.querySelector(".range-month");
-      const grid = overlay.querySelector(".range-grid");
-      const startBox = overlay.querySelector('[data-box="start"]');
-      const endBox = overlay.querySelector('[data-box="end"]');
-      const summaryEl = overlay.querySelector("[data-summary]");
-      const doneBtn = overlay.querySelector(".range-done");
-      const errorEl = overlay.querySelector(".range-error");
-
-      function showError(message) {
-        errorEl.textContent = message;
-        errorEl.hidden = !message;
-      }
-
-      function place() {
-        const r = dateRange.getBoundingClientRect();
-        if (window.innerWidth < 720) {
-          card.style.left = "12px";
-          card.style.right = "12px";
-          card.style.width = "auto";
-        } else {
-          card.style.left = "auto";
-          card.style.width = "";
-          card.style.right = Math.max(12, window.innerWidth - r.right) + "px";
-        }
-        card.style.top = Math.max(12, Math.min(r.bottom + 8, window.innerHeight - card.offsetHeight - 12)) + "px";
-      }
-
-      // Which dates are shaded right now (also previews the range while choosing the end date).
-      function shaded() {
-        if (start && end) return [start, end];
-        if (start && hover) return start <= hover ? [start, hover] : [hover, start];
-        return start ? [start, start] : [null, null];
-      }
-
-      function paint() {
-        const [lo, hi] = shaded();
-        cells.forEach(({ el, date }) => {
-          const t = date.getTime();
-          const isLo = lo && t === lo.getTime();
-          const isHi = hi && t === hi.getTime();
-          el.classList.toggle("is-edge", Boolean(isLo || isHi));
-          el.classList.toggle("is-lo", Boolean(isLo && hi && hi > lo));
-          el.classList.toggle("is-hi", Boolean(isHi && lo && hi > lo));
-          el.classList.toggle("is-between", Boolean(lo && hi && date > lo && date < hi));
-        });
-
-        startBox.textContent = start ? fullDate(start) : "Select a date";
-        endBox.textContent = end ? fullDate(end) : start ? fullDate(start) : "Select a date";
-        startBox.classList.toggle("is-empty", !start);
-        endBox.classList.toggle("is-empty", !start);
-        summaryEl.textContent = start ? rangeText(start, end || start, true) : "Pick a start date";
-        doneBtn.disabled = !start;
-      }
-
-      function build() {
-        monthEl.textContent = MONTHS[view.getMonth()] + " " + view.getFullYear();
-        const currentMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-        overlay.querySelector('[data-nav="1"]').disabled = view >= currentMonth;
-        grid.innerHTML = "";
-        cells.length = 0;
-        const offset = (new Date(view.getFullYear(), view.getMonth(), 1).getDay() + 6) % 7; // Monday first
-
-        for (let i = 0; i < 42; i += 1) {
-          const date = new Date(view.getFullYear(), view.getMonth(), 1 - offset + i);
-          const cell = document.createElement("div");
-          cell.className = "range-cell";
-          if (date.getMonth() !== view.getMonth()) cell.classList.add("is-out");
-          if (date.getTime() === today.getTime()) cell.classList.add("is-today");
-
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "range-day";
-          btn.textContent = String(date.getDate());
-          btn.setAttribute("aria-label", fullDate(date));
-          btn.disabled = date > today;
-          if (btn.disabled) {
-            btn.setAttribute("aria-label", fullDate(date) + ", unavailable because it is in the future");
-            btn.title = "Future dates cannot be selected";
-          }
-
-          btn.addEventListener("mouseenter", () => {
-            if (!btn.disabled && start && !end) {
-              hover = date;
-              paint();
-            }
-          });
-          btn.addEventListener("click", () => {
-            if (date > today) {
-              showError("Future dates aren't available. Choose today or an earlier date.");
-              return;
-            }
-            showError("");
-            if (!start || end) {
-              start = date;
-              end = null;
-              hover = null;
-            } else if (date < start) {
-              end = start;
-              start = date;
-            } else {
-              end = date;
-            }
-            if (date.getMonth() !== view.getMonth()) {
-              view = new Date(date.getFullYear(), date.getMonth(), 1);
-              build();
-            }
-            paint();
-          });
-
-          cell.appendChild(btn);
-          grid.appendChild(cell);
-          cells.push({ el: cell, date });
-        }
-        paint();
-      }
-
-      function close(keepValue) {
-        document.removeEventListener("keydown", onKey);
-        window.removeEventListener("resize", place);
-        overlay.remove();
-        if (!keepValue) {
+      Portal.openDateRangePicker({
+        anchorEl: dateRange,
+        start: applied ? applied.start : null,
+        end: applied ? applied.end : null,
+        maxDays: Number(dateRange.dataset.maxDays),
+        onCancel: () => {
           dateRange.value = lastValue; // Cancel: go back to what was selected before
           sync();
-        }
-        dateRange.focus();
-      }
+        },
+        onApply: (start, finish) => {
+          applied = { start, end: finish };
 
-      function onKey(e) {
-        if (e.key === "Escape") close(false);
-      }
+          // Replace the "Select Date Range" text with the chosen dates.
+          if (appliedOpt) appliedOpt.remove();
+          appliedOpt = new Option(Portal.formatDateRange(start, finish, false), "custom-applied");
+          dateRange.insertBefore(appliedOpt, customOpt);
+          dateRange.value = "custom-applied";
+          lastValue = "custom-applied";
+          sync();
 
-      overlay.querySelectorAll("[data-nav]").forEach((b) =>
-        b.addEventListener("click", () => {
-          view = new Date(view.getFullYear(), view.getMonth() + Number(b.getAttribute("data-nav")), 1);
-          build();
-        })
-      );
-      grid.addEventListener("mouseleave", () => {
-        if (hover) {
-          hover = null;
-          paint();
-        }
+          Portal.toast("Date range set to " + Portal.formatDateRange(start, finish, true) + ".");
+          document.dispatchEvent(new CustomEvent("daterange:change", { detail: { start, end: finish } }));
+        },
       });
-      overlay.addEventListener("click", (e) => {
-        if (e.target === overlay) close(false);
-      });
-      overlay.querySelector(".range-cancel").addEventListener("click", () => close(false));
-
-      doneBtn.addEventListener("click", () => {
-        if (!start) return;
-        const finish = end || start;
-        if (start > today || finish > today || finish < start) {
-          showError("Choose a valid date range on or before today.");
-          return;
-        }
-        const maxDays = Number(dateRange.dataset.maxDays);
-        const selectedDays = Math.floor((
-          Date.UTC(finish.getFullYear(), finish.getMonth(), finish.getDate()) -
-          Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())
-        ) / 86400000) + 1;
-        if (Number.isFinite(maxDays) && maxDays > 0 && selectedDays > maxDays) {
-          showError("Choose a date range of " + maxDays + " days or less.");
-          return;
-        }
-        applied = { start, end: finish };
-
-        // Replace the "Select Date Range" text with the chosen dates.
-        if (appliedOpt) appliedOpt.remove();
-        appliedOpt = new Option(rangeText(start, finish, false), "custom-applied");
-        dateRange.insertBefore(appliedOpt, customOpt);
-        dateRange.value = "custom-applied";
-        lastValue = "custom-applied";
-        sync();
-
-        close(true);
-        Portal.toast("Date range set to " + rangeText(start, finish, true) + ".");
-        document.dispatchEvent(new CustomEvent("daterange:change", { detail: { start, end: finish } }));
-      });
-
-      document.addEventListener("keydown", onKey);
-      window.addEventListener("resize", place);
-      build();
-      place();
-      doneBtn.disabled = !start;
     }
 
     dateRange.addEventListener("change", () => {

@@ -240,6 +240,83 @@
     return "Matched 0";
   }
 
+  function buildInventoryReportRows(manualRecords, imsEntries, branch) {
+    const all = !branch || branch === "All Branch";
+    const branchKey = normalizedBranchKey(branch);
+
+    if (Array.isArray(manualRecords) && manualRecords.length > 0) {
+      const filtered = manualRecords.filter((r) => all || normalizedBranchKey(r.branch) === branchKey);
+      return {
+        source: "manual",
+        rows: filtered.map((r) => [
+          r.product,
+          r.branch,
+          r.batchNumber || "--",
+          num(r.beginning),
+          num(r.additional),
+          num(r.remaining),
+          r.physicalCount == null ? "--" : num(r.physicalCount),
+          inventoryVariance(r),
+          num(r.safety),
+          stockStatus(r),
+        ]),
+      };
+    }
+
+    if (!Array.isArray(imsEntries) || imsEntries.length === 0) {
+      return { source: "manual", rows: [] };
+    }
+
+    const catalog = window.ApuyaImsCatalog;
+    const latest = new Map();
+    imsEntries.forEach((entry) => {
+      const branchName = String(entry && entry.branch || "").trim();
+      const rawProduct = String(entry && entry.product || "").trim();
+      const remaining = Number(entry && entry.actual_count);
+      if (!branchName || !rawProduct || !Number.isFinite(remaining) || remaining < 0) return;
+      if (!all && normalizedBranchKey(branchName) !== branchKey) return;
+      const product = catalog?.productLabel ? (catalog.productLabel(rawProduct) || rawProduct) : rawProduct;
+      const key = normalizedBranchKey(branchName) + "\u0000" + product.toUpperCase();
+      const day = String(entry.entry_date || "").slice(0, 10);
+      const eventAt = String(entry.source_event_at || "");
+      const prev = latest.get(key);
+      if (!prev || day > prev.day || (day === prev.day && eventAt >= prev.eventAt)) {
+        const threshold = Number(entry.safety_threshold);
+        const safety = Number.isFinite(threshold) && threshold > 0 ? threshold : 50;
+        const beginning = Number(entry.beginning_stock);
+        const added = Number(entry.added_stock);
+        const refill = Number(entry.refill_stock);
+        latest.set(key, {
+          product,
+          branch: branchName,
+          beginning: Number.isFinite(beginning) && beginning >= 0 ? beginning : 0,
+          additional: (Number.isFinite(added) && added >= 0 ? added : 0) + (Number.isFinite(refill) && refill >= 0 ? refill : 0),
+          remaining,
+          safety,
+          day,
+          eventAt,
+        });
+      }
+    });
+
+    const sorted = Array.from(latest.values()).sort((a, b) => a.branch.localeCompare(b.branch) || a.product.localeCompare(b.product));
+    return {
+      source: "ims",
+      rows: sorted.map((r) => [
+        r.product,
+        r.branch,
+        "--",
+        num(r.beginning),
+        num(r.additional),
+        num(r.remaining),
+        "--",
+        "Not counted",
+        num(r.safety),
+        stockStatus(r),
+      ]),
+    };
+  }
+
   /* ---------------- live IMS summaries ---------------- */
   function setTableMessage(body, columns, message) {
     const row = el("tr");
@@ -413,11 +490,26 @@
     }
 
     if (type === "inventory") {
-      const data = (await Data.inventory.list()).filter((r) => all || normalizedBranchKey(r.branch) === branchKey);
+      const manualData = await Data.inventory.list();
+      let imsSource = liveInventoryRows;
+      if ((!Array.isArray(manualData) || manualData.length === 0) && (!imsSource || imsSource.length === 0) && Data.mode === "supabase" && Data.ims?.loadInventoryEntries) {
+        try {
+          const loaded = await Data.ims.loadInventoryEntries();
+          if (Array.isArray(loaded)) {
+            liveInventoryRows = loaded;
+            imsSource = loaded;
+          }
+        } catch (_) {
+          /* fall through to empty snapshot */
+        }
+      }
+      const built = buildInventoryReportRows(manualData, imsSource, branch);
       return {
         columns: ["Product", "Branch", "Batch #", "Beginning", "Additional", "Remaining (IMS)", "Physical Count", "Variance", "Safety Level", "Status"],
-        rows: data.map((r) => [r.product, r.branch, r.batchNumber || "--", num(r.beginning), num(r.additional), num(r.remaining), r.physicalCount == null ? "--" : num(r.physicalCount), inventoryVariance(r), num(r.safety), stockStatus(r)]),
-        note: "Uses the inventory records and variance process from Inventory & Tank Monitoring. Variance is physical count minus Remaining (IMS); records without a physical count are marked Not counted. This is a current snapshot, so the date range does not change it.",
+        rows: built.rows,
+        note: built.source === "ims"
+          ? "Source: latest synced IMS inventory snapshot per branch and product (no manual Inventory Checker stock records entered yet). Physical Count is not yet recorded (Variance: Not counted). This is a current snapshot, so the date range does not change it."
+          : "Uses the inventory records and variance process from Inventory & Tank Monitoring. Variance is physical count minus Remaining (IMS); records without a physical count are marked Not counted. This is a current snapshot, so the date range does not change it.",
       };
     }
 
@@ -426,7 +518,7 @@
       const data = (await Data.tanks.list()).filter((t) => all || normalizedBranchKey(t.location) === branchKey);
       return {
         columns: ["Tank ID", "Size", "Status", "Location", "Last Updated"],
-        rows: data.map((t) => [t.id, t.size, labels[t.status], t.location, new Date(t.updated).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })]),
+        rows: data.map((t) => [t.id, t.size, labels[t.status] || t.status || "--", t.location, new Date(t.updated).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })]),
         note: "Current tank snapshot. The date range does not change this report.",
       };
     }
@@ -444,7 +536,7 @@
         t.from + " \u2192 " + t.to,
         num(t.full),
         t.empties == null ? "--" : num(t.empties),
-        st[t.status].label,
+        st[t.status]?.label || t.status || "--",
         t.approved ? "Approved" : "Pending",
       ]),
       note: "Current trip list. The date range does not change this report.",
@@ -765,12 +857,27 @@
     }
 
     function openReportDatePicker() {
-      if (!sharedDateRange) {
+      if (!window.Portal || typeof window.Portal.openDateRangePicker !== "function") {
         setStatus("The date range calendar is unavailable. Refresh the page and try again.", "error");
         return;
       }
-      sharedDateRange.value = "custom";
-      sharedDateRange.dispatchEvent(new Event("change", { bubbles: true }));
+      const anchor = datePickerToggle && !datePickerToggle.hidden ? datePickerToggle : rangeSel;
+      window.Portal.openDateRangePicker({
+        anchorEl: anchor,
+        restoreFocusEl: anchor,
+        start: parseDateValue(customStartDate),
+        end: parseDateValue(customEndDate),
+        maxDays: MAX_CUSTOM_RANGE_DAYS,
+        onApply: (start, end) => {
+          customStartDate = localDateValue(start);
+          customEndDate = localDateValue(end);
+          syncCustomRangeLabel();
+          refreshPreviewState();
+          if (customRangeLabel.textContent) {
+            Portal.toast("Report date range set to " + customRangeLabel.textContent + ".");
+          }
+        },
+      });
     }
 
     function customRangeError() {
@@ -806,12 +913,6 @@
       if (!start || !end) return;
       appliedCustomBounds = { start: localDateValue(start), end: localDateValue(end) };
       renderLiveOverview();
-      if (rangeSel.value === "custom") {
-        customStartDate = appliedCustomBounds.start;
-        customEndDate = appliedCustomBounds.end;
-        syncCustomRangeLabel();
-        refreshPreviewState();
-      }
     });
 
     function setStatus(message, state) {
@@ -1183,6 +1284,7 @@
     periodBounds,
     filterSoldRows,
     formatProjectedDemand,
+    buildInventoryReportRows,
     bindReportsFullscreenToggle,
   };
 })();

@@ -68,11 +68,12 @@ test("reports-management.html adds favicon, updated cache-busters, managed filte
 
   assert.match(html, /<link rel="icon" href="assets\/images\/apuya-logo-dss\.svg"/);
   for (const asset of [
-    "css/reports.css?v=20261207-reports-audit-v1",
+    "css/portal.css?v=20261208-reports-polish-v1",
+    "css/reports.css?v=20261208-reports-polish-v1",
     "css/filters.css?v=20261207-filter-layer-v1",
     "js/data.js?v=20261208-polish-v1",
-    "js/portal.js?v=20261207-smooth-loading-v1",
-    "js/reports.js?v=20261207-smooth-loading-v1",
+    "js/portal.js?v=20261208-reports-polish-v1",
+    "js/reports.js?v=20261208-reports-polish-v1",
     "js/filters.js?v=20261207-filter-layer-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
@@ -102,6 +103,12 @@ test("reports.css layers brand-teal tooltips above sticky thead and supports ful
   assert.match(css, /\.reports-scroll-wrap thead th,[\s\S]*?z-index:\s*2;/);
   assert.match(css, /\.reports-card-heading,[\s\S]*?z-index:\s*3;/);
   assert.match(css, /body\.reports-fullscreen-open/);
+  assert.match(css, /\.fm-field \.select:disabled\s*\{[^}]*background-color:\s*#eef4f3;/);
+
+  const portalCss = fs.readFileSync(path.join(PUBLIC_CSS, "portal.css"), "utf8");
+  assert.match(portalCss, /\.select::picker-icon\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(portalCss, /\.range-overlay\s*\{[^}]*z-index:\s*100000;/);
+  assert.match(portalCss, /\.range-card\s*\{[^}]*z-index:\s*100001;/);
 });
 
 test("reports.js formats integer projections, normalizes branch filtering, debounces realtime, and toggles fullscreen cleanly", async () => {
@@ -112,6 +119,8 @@ test("reports.js formats integer projections, normalizes branch filtering, debou
   assert.match(reportsSrc, /scheduleLiveRefresh/);
   assert.match(reportsSrc, /visibilitychange/);
   assert.match(reportsSrc, /window\.clearTimeout\(liveDebounce\)/);
+  assert.match(reportsSrc, /Portal\.openDateRangePicker/);
+  assert.doesNotMatch(reportsSrc, /sharedDateRange\.value\s*=\s*"custom"/);
 
   const docListeners = new Map();
   const body = makeNode("BODY");
@@ -210,4 +219,38 @@ test("reports.js formats integer projections, normalizes branch filtering, debou
   assert.equal(btn.dataset.tooltip, "View full screen");
 
   handle.destroy();
+
+  // 5. buildInventoryReportRows falls back to latest live IMS snapshot when manual records are empty
+  const imsFallback = api.buildInventoryReportRows([], [
+    { branch: "SAN_FELIPE", product: "TOWN GRIPO", entry_date: "2026-12-06", source_event_at: "2026-12-06T08:00:00Z", beginning_stock: 10, added_stock: 2, refill_stock: 3, actual_count: 5, safety_threshold: 20 },
+    { branch: "SAN_FELIPE", product: "TOWN GRIPO", entry_date: "2026-12-07", source_event_at: "2026-12-07T08:00:00Z", beginning_stock: 5, added_stock: 1, refill_stock: 2, actual_count: 0, safety_threshold: 20 },
+    { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-07", source_event_at: "2026-12-07T09:00:00Z", beginning_stock: 100, added_stock: 10, refill_stock: 5, actual_count: 15, safety_threshold: 20 },
+    { branch: "Basud", product: "T-GASUL", entry_date: "2026-12-07", source_event_at: "2026-12-07T09:00:00Z", beginning_stock: 200, added_stock: 0, refill_stock: 0, actual_count: 180 },
+  ], "All Branch");
+  assert.equal(imsFallback.source, "ims");
+  assert.equal(imsFallback.rows.length, 3);
+  const sanFelipeRow = imsFallback.rows.find((r) => r[1] === "SAN_FELIPE");
+  assert.deepEqual(Array.from(sanFelipeRow), ["TOWN GRIPO", "SAN_FELIPE", "--", "5", "3", "0", "--", "Not counted", "20", "Critical"]);
+  const daetRow = imsFallback.rows.find((r) => r[1] === "Daet");
+  assert.deepEqual(Array.from(daetRow), ["T-GASUL", "Daet", "--", "100", "15", "15", "--", "Not counted", "20", "Watch"]);
+  const basudRow = imsFallback.rows.find((r) => r[1] === "Basud");
+  assert.deepEqual(Array.from(basudRow), ["T-GASUL", "Basud", "--", "200", "0", "180", "--", "Not counted", "50", "Good"]);
+
+  // Branch filter on IMS fallback normalizes aliases
+  const filteredFallback = api.buildInventoryReportRows([], [
+    { branch: "SAN_FELIPE", product: "TOWN GRIPO", entry_date: "2026-12-07", actual_count: 0, safety_threshold: 20 },
+    { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-07", actual_count: 120, safety_threshold: 20 },
+  ], "San Felipe");
+  assert.equal(filteredFallback.rows.length, 1);
+  assert.equal(filteredFallback.rows[0][1], "SAN_FELIPE");
+
+  // Manual records take precedence when present
+  const manualBuilt = api.buildInventoryReportRows([
+    { product: "11kg", branch: "Daet", batchNumber: "B-1", beginning: 50, additional: 10, remaining: 40, physicalCount: 38, safety: 20 },
+  ], [
+    { branch: "Basud", product: "T-GASUL", entry_date: "2026-12-07", actual_count: 180 },
+  ], "All Branch");
+  assert.equal(manualBuilt.source, "manual");
+  assert.equal(manualBuilt.rows.length, 1);
+  assert.equal(manualBuilt.rows[0][2], "B-1");
 });

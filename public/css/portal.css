@@ -599,16 +599,22 @@ svg.icon {
 .select {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   height: 40px;
   min-width: 190px;
-  padding: 0 38px 0 14px;
+  padding: 8px 38px 8px 14px;
   border: 1.5px solid var(--teal-line);
   border-radius: 6px;
   background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'><path d='M6 9l6 6 6-6' fill='none' stroke='%23006b65' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat right 12px center;
   color: var(--text);
   font: inherit;
   font-size: 13px;
+  line-height: 1.35;
   cursor: pointer;
+}
+
+.select::picker-icon {
+  display: none;
 }
 
 .select:focus {
@@ -1199,20 +1205,22 @@ svg.icon {
 .range-overlay {
   position: fixed;
   inset: 0;
-  z-index: 9998;
-  background: rgba(10, 30, 28, 0.38);
-  animation: rangeFade 0.22s ease both;
+  z-index: 100000;
+  background: rgba(10, 30, 28, 0.42);
+  animation: rangeFade 0.16s ease both;
 }
 
 .range-card {
   position: fixed;
+  z-index: 100001;
   width: min(580px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
   overflow: auto;
   background: #fff;
+  isolation: isolate;
   border-radius: 10px;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.3);
-  animation: rangePop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rangePop 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .range-main {
@@ -1474,8 +1482,8 @@ svg.icon {
 }
 
 @keyframes rangePop {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
-  to { opacity: 1; transform: none; }
+  from { transform: translateY(6px) scale(0.985); }
+  to { transform: none; }
 }
 
 
