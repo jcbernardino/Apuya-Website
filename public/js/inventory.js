@@ -780,6 +780,7 @@
     });
 
     if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
+    renderBulletGraph();
     applyInventoryPageFilters();
   }
 
@@ -839,14 +840,86 @@
     Portal.toast("Only the Inventory Checker can add or change inventory, tank, or trip records.", 4800);
     return false;
   }
+  function buildBulletGroups(manualInventory, imsEntries) {
+    if (Array.isArray(manualInventory) && manualInventory.length > 0) {
+      const groups = new Map();
+      manualInventory.forEach((r) => {
+        const branch = String(r.branch || "").trim();
+        const product = String(r.product || "").trim();
+        if (!branch || !product) return;
+        const key = branch.toLowerCase() + "\u0000" + product;
+        const group = groups.get(key) || { branch, product, remaining: 0, safety: 0, isDefaultSafety: false, source: "manual" };
+        group.remaining += Number(r.remaining) || 0;
+        group.safety = Math.max(group.safety, Number(r.safety) || 0);
+        groups.set(key, group);
+      });
+      return Array.from(groups.values());
+    }
+
+    if (!Array.isArray(imsEntries) || imsEntries.length === 0) return [];
+    const catalog = window.ApuyaImsCatalog;
+    const latest = new Map();
+    imsEntries.forEach((entry) => {
+      const branch = String(entry && entry.branch || "").trim();
+      const rawProduct = String(entry && entry.product || "").trim();
+      const stock = Number(entry && entry.actual_count);
+      if (!branch || !rawProduct || !Number.isFinite(stock) || stock < 0) return;
+      const product = catalog?.productLabel ? (catalog.productLabel(rawProduct) || rawProduct) : rawProduct;
+      const key = normalizedBranchKey(branch) + "\u0000" + product.toUpperCase();
+      const day = String(entry.entry_date || "").slice(0, 10);
+      const eventAt = String(entry.source_event_at || "");
+      const prev = latest.get(key);
+      if (!prev || day > prev.day || (day === prev.day && eventAt >= prev.eventAt)) {
+        const threshold = Number(entry.safety_threshold);
+        const hasThreshold = Number.isFinite(threshold) && threshold > 0;
+        latest.set(key, {
+          branch,
+          product,
+          remaining: stock,
+          safety: hasThreshold ? threshold : 50,
+          isDefaultSafety: !hasThreshold,
+          source: "ims",
+          day,
+          eventAt,
+        });
+      }
+    });
+    return Array.from(latest.values()).sort((a, b) => a.branch.localeCompare(b.branch) || a.product.localeCompare(b.product));
+  }
+
+  function renderBulletGraph() {
+    const bullets = document.getElementById("bulletList");
+    if (!bullets) return;
+    bullets.querySelectorAll(".bullet-row").forEach((n) => n.remove());
+    const groups = buildBulletGroups(inventory, imsInventoryEntries);
+    const emptyNote = bullets.querySelector(".empty-note");
+    groups.forEach((group) => {
+      const st = stockStatus(group);
+      const scale = Math.max(group.remaining, group.safety) * 1.25 || 1;
+      const row = el("div", "bullet-row");
+      row.setAttribute("data-filter-item", "");
+      row.dataset.branch = normalizedBranchKey(group.branch);
+      const head = el("div", "bullet-head");
+      const safetySuffix = group.isDefaultSafety ? " default safety" : " safety";
+      head.append(el("span", null, group.branch + " \u00B7 " + group.product), el("span", null, num(group.remaining) + " / " + num(group.safety) + safetySuffix));
+      const track = el("div", "bullet-track");
+      const fill = el("span", "bullet-fill " + st.bar);
+      fill.style.width = Math.min(100, (group.remaining / scale) * 100) + "%";
+      const tick = el("span", "bullet-tick");
+      tick.style.left = "calc(" + Math.min(100, (group.safety / scale) * 100) + "% - 1px)";
+      tick.title = (group.isDefaultSafety ? "Default safety level: " : "Safety level: ") + num(group.safety);
+      track.append(fill, tick);
+      row.append(head, track);
+      bullets.insertBefore(row, emptyNote);
+    });
+  }
+
   function renderInventory() {
     const canWrite = canWriteStockRecords();
     syncStockWriteControls(canWrite);
     const body = document.getElementById("invBody");
     Portal.finishTableLoad(body);
-    const bullets = document.getElementById("bulletList");
     body.replaceChildren();
-    bullets.querySelectorAll(".bullet-row").forEach((n) => n.remove());
 
     if (inventory.length === 0) body.appendChild(emptyRow(canWrite ? 11 : 10, canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records."));
 
@@ -885,32 +958,7 @@
 
     });
 
-    const groups = new Map();
-    inventory.forEach((r) => {
-      const key = r.branch.toLowerCase() + "\u0000" + r.product;
-      const group = groups.get(key) || { branch: r.branch, product: r.product, remaining: 0, safety: 0 };
-      group.remaining += Number(r.remaining) || 0;
-      group.safety = Math.max(group.safety, Number(r.safety) || 0);
-      groups.set(key, group);
-    });
-    groups.forEach((group) => {
-      const st = stockStatus(group);
-      const scale = Math.max(group.remaining, group.safety) * 1.25 || 1;
-      const row = el("div", "bullet-row");
-      row.setAttribute("data-filter-item", "");
-      row.dataset.branch = normalizedBranchKey(group.branch);
-      const head = el("div", "bullet-head");
-      head.append(el("span", null, group.branch + " \u00B7 " + group.product), el("span", null, num(group.remaining) + " / " + num(group.safety) + " safety"));
-      const track = el("div", "bullet-track");
-      const fill = el("span", "bullet-fill " + st.bar);
-      fill.style.width = Math.min(100, (group.remaining / scale) * 100) + "%";
-      const tick = el("span", "bullet-tick");
-      tick.style.left = "calc(" + Math.min(100, (group.safety / scale) * 100) + "% - 1px)";
-      tick.title = "Safety level: " + num(group.safety);
-      track.append(fill, tick);
-      row.append(head, track);
-      bullets.insertBefore(row, bullets.querySelector(".empty-note"));
-    });
+    renderBulletGraph();
 
     const empty = document.getElementById("invEmpty");
     empty.textContent = inventory.length ? "No stock records match the selected filters." : (canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records.");
@@ -1737,6 +1785,7 @@
   window.ApuyaInventory = {
     groupSyncedImsInventory,
     calculateImsEmpties,
+    buildBulletGroups,
     parseFilterDate,
     dateRangeBounds,
     bindInventoryFullscreenToggle,

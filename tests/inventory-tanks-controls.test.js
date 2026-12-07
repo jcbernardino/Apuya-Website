@@ -74,8 +74,8 @@ test("inventory-tanks.html removes hardcoded confidence chips, adds favicon, man
   for (const asset of [
     "css/inventory.css?v=20261207-inventory-header-v2",
     "css/filters.css?v=20261207-filter-layer-v1",
-    "js/data.js?v=20261207-inventory-audit-v1",
-    "js/inventory.js?v=20261207-smooth-loading-v1",
+    "js/data.js?v=20261208-polish-v1",
+    "js/inventory.js?v=20261208-polish-v1",
     "js/filters.js?v=20261207-filter-layer-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
@@ -109,6 +109,8 @@ test("data.js maps tank_transactions product and inventory.css layers tooltips a
   const tankLoaderMatch = dataSrc.match(/async function loadLiveTankTransactions[\s\S]*?return records;/);
   assert.ok(tankLoaderMatch, "Missing loadLiveTankTransactions in data.js");
   assert.match(tankLoaderMatch[0], /product:\s*source\.product/);
+  assert.match(dataSrc, /PROFILE_SUSPENDED_COLUMN_KEY/);
+  assert.match(dataSrc, /markProfileSuspendedColumnMissing/);
 
   const css = fs.readFileSync(path.join(PUBLIC_CSS, "inventory.css"), "utf8");
   assert.match(css, /linear-gradient\(135deg,\s*var\(--teal-1\),\s*var\(--teal-2\)\)/);
@@ -227,6 +229,25 @@ test("inventory.js groups FIESTA/TOWNPO with tank_transactions, calculates empti
   assert.equal(grouped[0].defective, 1);
   assert.equal(grouped[0].actual_count, 163);
   assert.equal(api.calculateImsEmpties(grouped[0]), 23); // 25 - 6 + 4
+
+  // 1b. buildBulletGroups prefers manual records and falls back to latest live IMS snapshot when empty
+  const imsBulletGroups = api.buildBulletGroups([], [
+    { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-06", actual_count: 100, safety_threshold: 40, source_event_at: "2026-12-06T10:00:00Z" },
+    { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-07", actual_count: 142, safety_threshold: null, source_event_at: "2026-12-07T18:00:00Z" },
+  ]);
+  assert.equal(imsBulletGroups.length, 1);
+  assert.equal(imsBulletGroups[0].source, "ims");
+  assert.equal(imsBulletGroups[0].remaining, 142);
+  assert.equal(imsBulletGroups[0].safety, 50);
+  assert.equal(imsBulletGroups[0].isDefaultSafety, true);
+
+  const manualBulletGroups = api.buildBulletGroups(
+    [{ branch: "Basud", product: "11kg", remaining: 30, safety: 60 }],
+    [{ branch: "Daet", product: "T-GASUL", entry_date: "2026-12-07", actual_count: 142 }]
+  );
+  assert.equal(manualBulletGroups.length, 1);
+  assert.equal(manualBulletGroups[0].source, "manual");
+  assert.equal(manualBulletGroups[0].branch, "Basud");
 
   // 2. Local date parsing & week range bounds
   const parsed = api.parseFilterDate("2026-12-07");

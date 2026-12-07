@@ -197,6 +197,27 @@ window.Data = (function () {
     return { cleanedCount, pendingCount: failedPaths.length, error: firstError };
   }
 
+  const PROFILE_SUSPENDED_COLUMN_KEY = "apuya.dss.profiles.hasIsSuspended";
+
+  function readProfileSuspendedColumnAvailable() {
+    try {
+      return window.sessionStorage ? window.sessionStorage.getItem(PROFILE_SUSPENDED_COLUMN_KEY) !== "false" : true;
+    } catch (err) {
+      return true;
+    }
+  }
+
+  let profileSuspendedColumnAvailable = readProfileSuspendedColumnAvailable();
+
+  function markProfileSuspendedColumnMissing() {
+    profileSuspendedColumnAvailable = false;
+    try {
+      if (window.sessionStorage) window.sessionStorage.setItem(PROFILE_SUSPENDED_COLUMN_KEY, "false");
+    } catch (err) {
+      /* sessionStorage unavailable */
+    }
+  }
+
   function isMissingSuspendedColumn(error) {
     const code = String(error && error.code || "");
     const message = [error && error.message, error && error.details, error && error.hint]
@@ -1208,12 +1229,16 @@ window.Data = (function () {
   const users = {
     async list() {
       if (mode === "supabase") {
+        const userSelect = profileSuspendedColumnAvailable
+          ? "id, full_name, email, role, branch, is_suspended, created_at"
+          : "id, full_name, email, role, branch, created_at";
         let { data, error } = await needClient()
           .from("profiles")
-          .select("id, full_name, email, role, branch, is_suspended, created_at")
+          .select(userSelect)
           .order("created_at", { ascending: true });
 
         if (error && isMissingSuspendedColumn(error)) {
+          markProfileSuspendedColumnMissing();
           ({ data, error } = await needClient()
             .from("profiles")
             .select("id, full_name, email, role, branch, created_at")
@@ -1621,9 +1646,11 @@ async verifyCurrentPassword(password) {
       const s = session || await auth.session();
       if (!s) return null;
 
+      const initialColumns = ["full_name", "role", "branch", "avatar_path"];
+      if (profileSuspendedColumnAvailable) initialColumns.push("is_suspended");
       let { data, error } = await sb
         .from("profiles")
-        .select("full_name, role, branch, avatar_path, is_suspended")
+        .select(initialColumns.join(", "))
         .eq("id", s.user.id)
         .maybeSingle();
 
@@ -1631,11 +1658,13 @@ async verifyCurrentPassword(password) {
         const missingAvatar = isMissingAvatarPathColumn(error);
         const missingSuspension = isMissingSuspendedColumn(error);
         if (missingAvatar) profilePhotoColumnAvailable = false;
+        if (missingSuspension) markProfileSuspendedColumnMissing();
         const columns = ["full_name", "role", "branch"];
         if (!missingAvatar) columns.push("avatar_path");
-        if (!missingSuspension) columns.push("is_suspended");
+        if (!missingSuspension && profileSuspendedColumnAvailable) columns.push("is_suspended");
         ({ data, error } = await sb.from("profiles").select(columns.join(", ")).eq("id", s.user.id).maybeSingle());
         if (error && isMissingSuspendedColumn(error) && columns.includes("is_suspended")) {
+          markProfileSuspendedColumnMissing();
           const fallbackColumns = columns.filter((column) => column !== "is_suspended");
           ({ data, error } = await sb.from("profiles").select(fallbackColumns.join(", ")).eq("id", s.user.id).maybeSingle());
         }
