@@ -780,7 +780,8 @@
     });
 
     if (window.Portal && typeof window.Portal.finishTableLoad === "function") window.Portal.finishTableLoad(body);
-    renderBulletGraph();
+    if (inventory.length === 0) renderInventory();
+    else renderBulletGraph();
     applyInventoryPageFilters();
   }
 
@@ -914,6 +915,53 @@
     });
   }
 
+  let displayedInventoryCount = 0;
+
+  function buildInventoryDisplayRows(manualInventory, imsEntries) {
+    if (Array.isArray(manualInventory) && manualInventory.length > 0) {
+      return { source: "manual", rows: manualInventory };
+    }
+    if (!Array.isArray(imsEntries) || imsEntries.length === 0) {
+      return { source: "manual", rows: [] };
+    }
+    const catalog = window.ApuyaImsCatalog;
+    const latest = new Map();
+    imsEntries.forEach((entry) => {
+      const branch = String(entry && entry.branch || "").trim();
+      const rawProduct = String(entry && entry.product || "").trim();
+      const remaining = Number(entry && entry.actual_count);
+      if (!branch || !rawProduct || !Number.isFinite(remaining) || remaining < 0) return;
+      const product = catalog?.productLabel ? (catalog.productLabel(rawProduct) || rawProduct) : rawProduct;
+      const key = normalizedBranchKey(branch) + "\u0000" + product.toUpperCase();
+      const day = String(entry.entry_date || "").slice(0, 10);
+      const eventAt = String(entry.source_event_at || "");
+      const prev = latest.get(key);
+      if (!prev || day > prev.day || (day === prev.day && eventAt >= prev.eventAt)) {
+        const threshold = Number(entry.safety_threshold);
+        const safety = Number.isFinite(threshold) && threshold > 0 ? threshold : 50;
+        const beginning = Number(entry.beginning_stock);
+        const added = Number(entry.added_stock);
+        const refill = Number(entry.refill_stock);
+        latest.set(key, {
+          id: "ims:" + key,
+          source: "ims",
+          product,
+          branch,
+          batchNumber: "",
+          beginning: Number.isFinite(beginning) && beginning >= 0 ? beginning : 0,
+          additional: (Number.isFinite(added) && added >= 0 ? added : 0) + (Number.isFinite(refill) && refill >= 0 ? refill : 0),
+          remaining,
+          physicalCount: null,
+          safety,
+          day,
+          eventAt,
+        });
+      }
+    });
+    const rows = Array.from(latest.values()).sort((a, b) => a.branch.localeCompare(b.branch) || a.product.localeCompare(b.product));
+    return { source: "ims", rows };
+  }
+
   function renderInventory() {
     const canWrite = canWriteStockRecords();
     syncStockWriteControls(canWrite);
@@ -921,15 +969,20 @@
     Portal.finishTableLoad(body);
     body.replaceChildren();
 
-    if (inventory.length === 0) body.appendChild(emptyRow(canWrite ? 11 : 10, canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records."));
+    const display = buildInventoryDisplayRows(inventory, imsInventoryEntries);
+    const rows = display.rows;
+    displayedInventoryCount = rows.length;
 
-    inventory.forEach((r) => {
+    if (rows.length === 0) body.appendChild(emptyRow(canWrite ? 11 : 10, canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records."));
+
+    rows.forEach((r) => {
       const st = stockStatus(r);
       const variance = stockVariance(r);
 
       const tr = el("tr");
       tr.setAttribute("data-filter-item", "");
       tr.dataset.stockRecord = "true";
+      tr.dataset.stockSource = r.source || "manual";
       tr.dataset.branch = normalizedBranchKey(r.branch);
       tr.dataset.statusKey = st.key;
       tr.dataset.batchNumber = r.batchNumber || "";
@@ -947,12 +1000,16 @@
         td(badge(st.label, st.badge), "ta-center")
       );
       if (canWrite) {
-        const actions = el("div", "row-btns");
-        actions.append(
-          iconBtn("edit", "Edit " + r.product + " stock at " + r.branch, "", () => editStock(r)),
-          iconBtn("trash", "Remove " + r.product + " stock at " + r.branch, "danger", () => removeStock(r))
-        );
-        tr.appendChild(td(actions, "ta-center"));
+        if (r.source === "ims") {
+          tr.appendChild(td("Synced IMS", "muted ta-center"));
+        } else {
+          const actions = el("div", "row-btns");
+          actions.append(
+            iconBtn("edit", "Edit " + r.product + " stock at " + r.branch, "", () => editStock(r)),
+            iconBtn("trash", "Remove " + r.product + " stock at " + r.branch, "danger", () => removeStock(r))
+          );
+          tr.appendChild(td(actions, "ta-center"));
+        }
       }
       body.appendChild(tr);
 
@@ -961,7 +1018,7 @@
     renderBulletGraph();
 
     const empty = document.getElementById("invEmpty");
-    empty.textContent = inventory.length ? "No stock records match the selected filters." : (canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records.");
+    empty.textContent = rows.length ? "No stock records match the selected filters." : (canWrite ? "No stock records yet. Use 'Add Stock Record'." : "No stock records yet. Inventory Checker can enter stock records.");
     applyInventoryPageFilters();
     body.setAttribute("aria-busy", "false");
   }
@@ -1016,7 +1073,7 @@
     const invEmpty = document.getElementById("invEmpty");
     if (invEmpty) invEmpty.hidden = !invRows.length || invVisible > 0;
     const traceCount = document.getElementById("stockTraceCount");
-    if (traceCount) traceCount.textContent = "Showing " + invVisible + " of " + inventory.length + " records";
+    if (traceCount) traceCount.textContent = "Showing " + invVisible + " of " + displayedInventoryCount + " records";
     const invChip = document.getElementById("invSummaryChip");
     if (invChip) {
       const base = invVisible + " record" + (invVisible === 1 ? "" : "s");
@@ -1787,6 +1844,7 @@
     groupSyncedImsInventory,
     calculateImsEmpties,
     buildBulletGroups,
+    buildInventoryDisplayRows,
     parseFilterDate,
     dateRangeBounds,
     bindInventoryFullscreenToggle,

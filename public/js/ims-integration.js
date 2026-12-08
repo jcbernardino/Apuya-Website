@@ -397,9 +397,116 @@
     }
   }
 
+  const LIVE_REVIEWED_KEY = "apuya.ims.liveReviewed.v1";
+
+  function loadLiveReviewed() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(LIVE_REVIEWED_KEY) || "{}");
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveLiveReviewed(map) {
+    try {
+      localStorage.setItem(LIVE_REVIEWED_KEY, JSON.stringify(map || {}));
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+
+  function buildLiveValidationRecords(liveRows, reviewedMap) {
+    if (!Array.isArray(liveRows) || liveRows.length === 0) return [];
+    const catalog = window.ApuyaImsCatalog;
+    const reviewed = reviewedMap && typeof reviewedMap === "object" ? reviewedMap : {};
+    return liveRows.slice(0, 100).map((row, index) => {
+      const data = row && row.record_data && typeof row.record_data === "object" ? row.record_data : {};
+      const sourceTable = String(row && row.source_table || "");
+      const rawId = String(row && (row.source_record_id || row.id) || (index + 1));
+      const shortId = rawId.replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase() || String(index + 1);
+      const id = "live:" + rawId;
+      const prefix = sourceTable === "tank_transactions" ? "TNK-" : sourceTable === "inventory_entries" ? "INV-" : "RPT-";
+      const branch = (catalog?.branchLabel ? catalog.branchLabel(row.branch || data.branch_name || data.branch) : (row.branch || data.branch_name || data.branch)) || "—";
+      const product = (catalog?.productLabel ? catalog.productLabel(data.product || data.product_name) : (data.product || data.product_name)) || (sourceTable === "daily_reports" ? "Daily Report" : "—");
+      const txDate = data.entry_date || data.report_date || row.source_event_at || row.synced_at || "";
+
+      let quantity = 0;
+      let status = "matched";
+      let note = "Live IMS mirror record verified.";
+
+      if (sourceTable === "inventory_entries") {
+        const beginning = Number(data.beginning_stock);
+        const added = Number(data.added_stock || 0);
+        const refill = Number(data.refill_stock || 0);
+        const fullIn = Number(data.full_in || 0);
+        const fullOut = Number(data.full_out || 0);
+        const sold = Number(data.sold || 0);
+        const defective = Number(data.defective || 0);
+        const actual = Number(data.actual_count);
+        quantity = Number.isFinite(sold) && sold > 0 ? sold : (Number.isFinite(actual) ? actual : 0);
+
+        if (!Number.isFinite(actual) || actual < 0) {
+          status = "mismatched";
+          note = "Quantity variance: invalid or missing actual stock count.";
+        } else if (Number.isFinite(beginning)) {
+          const expected = beginning + added + refill + fullIn - fullOut - sold - defective;
+          const diff = actual - expected;
+          if (diff !== 0) {
+            const sign = diff > 0 ? "+" : "";
+            status = "mismatched";
+            note = `Quantity variance: IMS actual ${actual} vs expected ${expected} (${sign}${diff})`;
+          } else if (actual === 0) {
+            status = "pending";
+            note = "Zero remaining stock recorded; verify physical count.";
+          } else {
+            status = "matched";
+            note = `Live IMS balance verified (${actual} remaining).`;
+          }
+        } else if (actual === 0) {
+          status = "pending";
+          note = "Zero remaining stock recorded; verify physical count.";
+        }
+      } else if (sourceTable === "tank_transactions") {
+        const released = Number(data.empties_released || 0);
+        const returned = Number(data.empties_returned || 0);
+        quantity = Number(data.quantity ?? (released + returned)) || 0;
+        if (released < 0 || returned < 0 || branch === "—") {
+          status = "mismatched";
+          note = "Quantity variance: invalid tank movement values.";
+        } else {
+          status = "matched";
+          note = `Synced tank movement verified (Released ${released}, Returned ${returned}).`;
+        }
+      }
+
+      const rev = reviewed[id];
+      return {
+        id,
+        source: "live",
+        external_transaction_id: prefix + shortId,
+        branch,
+        product_type: product,
+        cylinder_size: "",
+        quantity,
+        total_amount: null,
+        transaction_date: txDate,
+        validation_status: rev ? "reviewed" : status,
+        validation_note: note,
+        validated_by: rev ? rev.validated_by : (status === "matched" ? "IMS Mirror" : ""),
+        validated_at: rev ? rev.validated_at : (status === "matched" ? (row.source_event_at || null) : null),
+      };
+    });
+  }
+
+  function activeValidationRecords() {
+    if (state.records.length > 0) return state.records;
+    return buildLiveValidationRecords(state.liveRows, loadLiveReviewed());
+  }
+
   function render() {
     const runs = [...state.runs].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
-    const records = [...state.records].sort((a, b) => new Date(b.transaction_date) - new Date(a.transaction_date));
+    const records = [...activeValidationRecords()].sort((a, b) => new Date(b.transaction_date) - new Date(a.transaction_date));
     state.liveHasEvents = state.liveRows.length > 0;
     const totalReceived = runs.reduce((sum, run) => sum + Number(run.records_received || 0), 0);
     const successfulRuns = runs.filter((run) => run.status === "success" || run.status === "warning").length;
@@ -616,7 +723,7 @@
     const valVisible = valRows.filter((row) => !row.hidden).length;
     const noValidation = $("imsNoValidation");
     if (noValidation) {
-      if (state.validationReadError || state.records.length === 0) {
+      if (state.validationReadError || activeValidationRecords().length === 0) {
         noValidation.hidden = true;
       } else if (!valRows.length) {
         noValidation.hidden = false;
@@ -938,6 +1045,17 @@
   async function markReviewed(id) {
     const userName = state.user?.name || state.user?.email || "Authorized User";
     const now = new Date().toISOString();
+    if (String(id).startsWith("live:")) {
+      const reviewed = loadLiveReviewed();
+      reviewed[String(id)] = { validated_by: userName, validated_at: now };
+      saveLiveReviewed(reviewed);
+      if (window.Data && typeof window.Data.log === "function") {
+        void window.Data.log("Reviewed live IMS validation record " + String(id).slice(5, 13));
+      }
+      render();
+      showToast("Transaction marked as reviewed.");
+      return;
+    }
     const row = state.records.find((r) => String(r.id) === String(id));
     if (!row) return;
     const previous = {
@@ -969,7 +1087,7 @@
   }
 
   function exportCSV() {
-    const rows = state.records;
+    const rows = activeValidationRecords();
     if (!rows.length) {
       showToast("There are no transaction records to export.", "warning");
       return;
@@ -1290,6 +1408,7 @@
     localDateKey,
     parseFilterDate,
     dateRangeBounds,
+    buildLiveValidationRecords,
     initImsFullscreenToggles,
     _setFilterDate: (val) => { state.filterDate = val; },
     _setCustomDateBounds: (val) => { state.customDateBounds = val; },

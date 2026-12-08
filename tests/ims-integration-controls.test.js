@@ -207,4 +207,38 @@ test("ims-integration.js helpers handle localDateKey, parseFilterDate, week date
   assert.equal(elements.imsValidationFullscreenBtn.dataset.tooltip, "Exit full screen");
   await handles[2].handleClick();
   assert.equal(elements.imsValidationCard.classList.contains("is-fullscreen"), false);
+
+  // Live IMS mirror validation records (matched, mismatched variance, pending zero stock, reviewed override)
+  const liveValidated = api.buildLiveValidationRecords([
+    {
+      source_record_id: "abc111",
+      source_table: "inventory_entries",
+      branch: "DAET",
+      source_event_at: "2026-12-08T09:00:00Z",
+      record_data: { product: "T-GASUL", entry_date: "2026-12-08", beginning_stock: 123, added_stock: 0, refill_stock: 0, full_in: 0, full_out: 0, sold: 12, defective: 0, actual_count: 111 },
+    },
+    {
+      source_record_id: "abc222",
+      source_table: "inventory_entries",
+      branch: "BASUD",
+      source_event_at: "2026-12-08T09:05:00Z",
+      record_data: { product: "11KG", entry_date: "2026-12-08", beginning_stock: 100, added_stock: 0, refill_stock: 0, full_in: 0, full_out: 0, sold: 10, defective: 0, actual_count: 85 },
+    },
+    {
+      source_record_id: "abc333",
+      source_table: "inventory_entries",
+      branch: "SAN_FELIPE",
+      source_event_at: "2026-12-08T09:10:00Z",
+      record_data: { product: "TOWN GRIPO", entry_date: "2026-12-08", beginning_stock: 0, added_stock: 0, refill_stock: 0, full_in: 0, full_out: 0, sold: 0, defective: 0, actual_count: 0 },
+    },
+  ], {
+    "live:abc222": { validated_by: "J.C. Bernardino", validated_at: "2026-12-08T09:20:00Z" },
+  });
+  assert.equal(liveValidated.length, 3);
+  assert.equal(liveValidated[0].validation_status, "matched");
+  assert.equal(liveValidated[0].quantity, 12);
+  assert.equal(liveValidated[1].validation_status, "reviewed");
+  assert.equal(liveValidated[1].validated_by, "J.C. Bernardino");
+  assert.match(liveValidated[1].validation_note, /Quantity variance:.*-5/);
+  assert.equal(liveValidated[2].validation_status, "pending");
 });

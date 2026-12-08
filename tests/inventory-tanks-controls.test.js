@@ -248,6 +248,27 @@ test("inventory.js groups FIESTA/TOWNPO with tank_transactions, calculates empti
     [{ branch: "Daet", product: "T-GASUL", entry_date: "2026-12-07", actual_count: 142 }]
   );
   assert.equal(manualBulletGroups.length, 1);
+
+  // 1c. buildInventoryDisplayRows falls back to latest live IMS snapshot when manual inventory is empty
+  const imsDisplay = api.buildInventoryDisplayRows([], [
+    { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-07", beginning_stock: 142, added_stock: 10, refill_stock: 5, actual_count: 123, safety_threshold: 20, source_event_at: "2026-12-07T09:00:00Z" },
+    { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-08", beginning_stock: 123, added_stock: 4, refill_stock: 2, actual_count: 111, safety_threshold: 20, source_event_at: "2026-12-08T09:00:00Z" },
+    { branch: "San Felipe", product: "TOWN GRIPO", entry_date: "2026-12-07", beginning_stock: 0, added_stock: 0, refill_stock: 0, actual_count: 0, safety_threshold: 20, source_event_at: "2026-12-07T09:00:00Z" },
+  ]);
+  assert.equal(imsDisplay.source, "ims");
+  assert.equal(imsDisplay.rows.length, 2);
+  const daetDisplay = imsDisplay.rows.find((r) => r.branch === "Daet");
+  assert.equal(daetDisplay.beginning, 123);
+  assert.equal(daetDisplay.additional, 6);
+  assert.equal(daetDisplay.remaining, 111);
+  assert.equal(daetDisplay.safety, 20);
+  assert.equal(daetDisplay.source, "ims");
+
+  const manualDisplay = api.buildInventoryDisplayRows([{ id: "m1", branch: "Basud", product: "11kg", remaining: 30, safety: 20 }], [
+    { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-08", actual_count: 111 },
+  ]);
+  assert.equal(manualDisplay.source, "manual");
+  assert.equal(manualDisplay.rows.length, 1);
   assert.equal(manualBulletGroups[0].source, "manual");
   assert.equal(manualBulletGroups[0].branch, "Basud");
 
