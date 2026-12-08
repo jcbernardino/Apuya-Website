@@ -113,6 +113,20 @@
   color: var(--ink);
 }
 
+.fm-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding: 7px 32px 7px 10px;
+  line-height: 1.35;
+  background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24'><path d='M6 9l6 6 6-6' fill='none' stroke='%23006b65' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat right 10px center;
+  cursor: pointer;
+}
+
+.fm-field select::picker-icon {
+  display: none;
+}
+
 .fm-field input:focus,
 .fm-field select:focus {
   outline: none;
@@ -444,19 +458,27 @@
 
 /* ---------------- Accounts + log ---------------- */
 .role-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   height: 32px;
   border: 1px solid var(--teal-line);
   border-radius: 6px;
-  background: #fff;
+  background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24'><path d='M6 9l6 6 6-6' fill='none' stroke='%23006b65' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat right 8px center;
   color: var(--teal-ink);
   font: inherit;
   font-size: 12.5px;
-  padding: 0 8px;
+  line-height: 1.35;
+  padding: 5px 28px 5px 10px;
   cursor: pointer;
 }
 
+.role-select::picker-icon {
+  display: none;
+}
+
 .role-select:disabled {
-  background: var(--row);
+  background-color: var(--row);
   color: var(--muted);
   cursor: not-allowed;
 }
@@ -499,8 +521,10 @@
 .log-wrap,
 .sec-scroll-wrap {
   max-height: 360px;
+  padding-right: 4px;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--teal) #e5f1ef;
 }
@@ -515,6 +539,11 @@
   position: sticky;
   top: 0;
   z-index: 2;
+}
+.log-wrap .data-table tbody td:nth-child(3) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 
 .sec-fullscreen-section .section-head {
@@ -648,6 +677,20 @@ body.sec-fullscreen-open {
   color: var(--ink);
   font: inherit;
   font-size: 12px;
+}
+
+.log-filter-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding: 7px 32px 7px 10px;
+  line-height: 1.35;
+  background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24'><path d='M6 9l6 6 6-6' fill='none' stroke='%23006b65' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat right 10px center;
+  cursor: pointer;
+}
+
+.log-filter-field select::picker-icon {
+  display: none;
 }
 
 .log-filter-field input:focus,

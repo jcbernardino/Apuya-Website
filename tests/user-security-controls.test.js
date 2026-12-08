@@ -65,7 +65,7 @@ test("user-security.html adds favicon, updated cache-busters, search-empty marke
   assert.match(html, /<link rel="icon" href="assets\/images\/apuya-logo-dss\.svg"/);
   for (const asset of [
     "css/portal.css?v=20261208-reports-polish-v1",
-    "css/security.css?v=20261207-security-audit-v1",
+    "css/security.css?v=20261208-ui-polish-v1",
     "js/data.js?v=20261208-polish-v1",
     "js/portal.js?v=20261208-reports-polish-v1",
     "js/security.js?v=20261207-security-audit-v1",
@@ -95,6 +95,13 @@ test("security.css fixes stray syntax error before .role-card and layers tooltip
   assert.match(css, /\.log-wrap thead th,[\s\S]*?z-index:\s*2;/);
   assert.match(css, /\.sec-fullscreen-section \.section-head\s*\{[\s\S]*?z-index:\s*3;/);
   assert.match(css, /body\.sec-fullscreen-open/);
+  assert.match(css, /\.role-select::picker-icon\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(css, /\.log-filter-field select::picker-icon\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(css, /scrollbar-gutter:\s*stable;/);
+  assert.match(css, /\.log-wrap \.data-table tbody td:nth-child\(3\)\s*\{[^}]*white-space:\s*normal;/);
+
+  const profileCss = fs.readFileSync(path.join(PUBLIC_CSS, "profile.css"), "utf8");
+  assert.match(profileCss, /\.profile-topbar-logo\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.94\);/);
 });
 
 test("security.js computes log date bounds, syncs topbar filters, cleans up realtime on pagehide, and toggles fullscreen cleanly", async () => {
