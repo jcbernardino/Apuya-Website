@@ -63,6 +63,7 @@ test("ims-integration.html removes duplicate inline script, marks 3 managed tabl
   const html = fs.readFileSync(path.join(PUBLIC, "ims-integration.html"), "utf8");
 
   assert.doesNotMatch(html, /imsImportDssHelpBtn\?\.addEventListener/, "Duplicate inline script must be removed");
+  assert.doesNotMatch(html, /id="imsBranchFilter"/, "Redundant page-native branch select must be removed in favor of unified #apuyaBranch");
 
   for (const managed of [
     'data-filter-managed="ims-sync"',
@@ -92,6 +93,9 @@ test("ims-integration.js fixes Discrepancies spelling, realtime lifecycle, and f
   assert.match(src, /"Discrepancy"\s*:\s*"Discrepancies"/);
   assert.match(src, /table:\s*"ims_transaction_records"/);
   assert.match(src, /apuya:filters-applied/);
+  assert.match(src, /state\.filterBranch/);
+  assert.match(src, /\$\("apuyaBranch"\)\?\.value/);
+  assert.match(src, /\$\("imsBranchFilter"\)\?\.addEventListener/);
   assert.match(src, /visibilitychange/);
   assert.match(src, /pagehide/);
 });

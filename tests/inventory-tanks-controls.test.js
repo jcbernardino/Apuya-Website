@@ -72,7 +72,7 @@ test("inventory-tanks.html removes hardcoded confidence chips, adds favicon, man
   assert.ok(html.includes('id="tripSummaryChip"'), "Missing #tripSummaryChip");
 
   for (const asset of [
-    "css/inventory.css?v=20261207-inventory-header-v2",
+    "css/inventory.css?v=20261208-ims-entries-polish-v1",
     "css/filters.css?v=20261208-inline-toolbar-v1",
     "js/data.js?v=20261208-polish-v1",
     "js/inventory.js?v=20261208-polish-v1",
@@ -310,4 +310,11 @@ test("inventory.js groups FIESTA/TOWNPO with tank_transactions, calculates empti
   assert.equal(btn.dataset.tooltip, "View full screen");
 
   handle.destroy();
+});
+
+test("inventory.css polishes IMS Inventory Entries with sticky Product/Branch columns and scrollbar spacing", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "public", "css", "inventory.css"), "utf8");
+  assert.match(css, /\.ims-inventory-table-wrap\s*\{[^}]*scrollbar-gutter:\s*stable/s);
+  assert.match(css, /\.ims-inventory-table-wrap\s+tbody\s+td:not\(\[colspan\]\):nth-child\(1\)[\s\S]*position:\s*sticky;[\s\S]*left:\s*0;/);
+  assert.match(css, /\.ims-inventory-table-wrap\s+tbody\s+td:not\(\[colspan\]\):nth-child\(2\)[\s\S]*position:\s*sticky;/);
 });

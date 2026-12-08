@@ -70,6 +70,7 @@
     lastCheckedAt: null,
     customDateBounds: null,
     filterDate: "",
+    filterBranch: "",
     loading: false,
     user: null,
     branch: "",
@@ -684,7 +685,8 @@
   function applyPageFilters() {
     const query = String($("pageSearch")?.value || "").trim().toLowerCase();
     const catalog = window.ApuyaImsCatalog;
-    const branchKey = catalog ? catalog.branchKey($("imsBranchFilter")?.value) : String($("imsBranchFilter")?.value || "").trim().toUpperCase();
+    const rawBranch = state.filterBranch || $("apuyaBranch")?.value || $("imsBranchFilter")?.value || "";
+    const branchKey = catalog ? catalog.branchKey(rawBranch) : String(rawBranch).trim().toUpperCase();
     const bounds = dateRangeBounds();
     const isFiltered = Boolean(query || branchKey || bounds);
 
@@ -1297,11 +1299,12 @@
       try { await importReference(file); } catch (error) { showToast(error.message, "error"); }
     });
     $("imsValidationFilter").addEventListener("change", render);
-    $("imsBranchFilter").addEventListener("change", () => {
+    $("imsBranchFilter")?.addEventListener("change", () => {
       const branchControl = $("apuyaBranch");
       const catalog = window.ApuyaImsCatalog;
+      const selectedKey = $("imsBranchFilter")?.value || "";
+      state.filterBranch = selectedKey;
       if (branchControl && !branchControl.disabled) {
-        const selectedKey = $("imsBranchFilter").value;
         const label = selectedKey && catalog ? catalog.branchLabel(selectedKey) : "";
         const hasOpt = Array.from(branchControl.options || []).some((opt) => opt.value === label);
         branchControl.value = hasOpt ? label : "";
@@ -1331,7 +1334,8 @@
     });
     const onFiltersApplied = (event) => {
       const detail = event.detail || {};
-      if (detail.source === "panel-apply" || detail.source === "panel-reset") {
+      if (detail.source === "panel-apply" || detail.source === "panel-reset" || detail.branch !== undefined) {
+        state.filterBranch = String(detail.branch || "").trim();
         const branchSelect = $("imsBranchFilter");
         const catalog = window.ApuyaImsCatalog;
         if (branchSelect) {
@@ -1339,6 +1343,8 @@
           const hasOpt = Array.from(branchSelect.options || []).some((opt) => opt.value === targetKey);
           branchSelect.value = hasOpt ? targetKey : "";
         }
+      }
+      if (detail.source === "panel-apply" || detail.source === "panel-reset") {
         state.filterDate = String(detail.date || "").trim();
         if ($("dateRange")?.value !== "custom-applied") {
           state.customDateBounds = null;
