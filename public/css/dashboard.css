@@ -725,6 +725,7 @@
 .summary-scroll {
   overflow-x: hidden;
   scrollbar-gutter: stable;
+  padding-right: 10px;
 }
 
 .summary-scroll .data-table {
@@ -735,28 +736,28 @@
 
 .summary-scroll .data-table thead th,
 .summary-scroll .data-table tbody td {
-  padding: 9px 10px;
+  padding: 10px 12px;
 }
 
 .summary-scroll .data-table tbody td {
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.4;
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .summary-scroll .data-table th:nth-child(1),
-.summary-scroll .data-table td:nth-child(1) { width: 13%; }
+.summary-scroll .data-table td:nth-child(1) { width: 15%; }
 .summary-scroll .data-table th:nth-child(2),
-.summary-scroll .data-table td:nth-child(2) { width: 29%; }
+.summary-scroll .data-table td:nth-child(2) { width: 28%; }
 .summary-scroll .data-table th:nth-child(3),
-.summary-scroll .data-table td:nth-child(3) { width: 12%; }
+.summary-scroll .data-table td:nth-child(3) { width: 11%; }
 .summary-scroll .data-table th:nth-child(4),
-.summary-scroll .data-table td:nth-child(4) { width: 10%; }
+.summary-scroll .data-table td:nth-child(4) { width: 10%; text-align: center; }
 .summary-scroll .data-table th:nth-child(5),
-.summary-scroll .data-table td:nth-child(5) { width: 11%; }
+.summary-scroll .data-table td:nth-child(5) { width: 13%; }
 .summary-scroll .data-table th:nth-child(6),
-.summary-scroll .data-table td:nth-child(6) { width: 25%; }
+.summary-scroll .data-table td:nth-child(6) { width: 23%; }
 
 @media (max-width: 760px) {
   .summary-scroll {
