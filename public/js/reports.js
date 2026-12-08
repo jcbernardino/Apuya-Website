@@ -196,25 +196,25 @@
   function resolveForecastHorizon(range, bounds) {
     const key = String(range || "").trim();
     if (key === "today") {
-      return { days: 1, heading: "Demand Forecast — Today (1 Day)", colLabel: "Projected (1d)", dateLabel: "Today" };
+      return { days: 1, heading: "Demand Forecast", colLabel: "Projected (1d)", dateLabel: "Today" };
     }
     if (key === "week") {
-      return { days: 7, heading: "Demand Forecast — This Week (7 Days)", colLabel: "Projected (7d)", dateLabel: "This Week" };
+      return { days: 7, heading: "Demand Forecast", colLabel: "Projected (7d)", dateLabel: "This Week" };
     }
     if (key === "7d") {
-      return { days: 7, heading: "Demand Forecast — Last 7 Days (7d)", colLabel: "Projected (7d)", dateLabel: "Last 7 days" };
+      return { days: 7, heading: "Demand Forecast", colLabel: "Projected (7d)", dateLabel: "Last 7 days" };
     }
     if (key === "30d") {
-      return { days: 30, heading: "Demand Forecast — Next 30 Days", colLabel: "Projected (30d)", dateLabel: "Last 30 days" };
+      return { days: 30, heading: "Demand Forecast", colLabel: "Projected (30d)", dateLabel: "Last 30 days" };
     }
     if (key === "month") {
       const start = bounds && parseDateValue(bounds.start);
       const end = bounds && parseDateValue(bounds.end);
       const days = start && end ? Math.max(1, daysInclusive(start, end)) : 30;
-      return { days, heading: "Demand Forecast — This Month (" + days + "d)", colLabel: "Projected (" + days + "d)", dateLabel: "This month" };
+      return { days, heading: "Demand Forecast", colLabel: "Projected (" + days + "d)", dateLabel: "This month" };
     }
     if (key === "year") {
-      return { days: 365, heading: "Demand Forecast — This Year (365d)", colLabel: "Projected (365d)", dateLabel: "This Year" };
+      return { days: 365, heading: "Demand Forecast", colLabel: "Projected (365d)", dateLabel: "This Year" };
     }
     if (key === "custom-applied" && bounds && bounds.start && bounds.end) {
       const start = parseDateValue(bounds.start);
@@ -225,12 +225,12 @@
         : formatShortDateValue(bounds.start) + " – " + formatShortDateValue(bounds.end);
       return {
         days,
-        heading: "Demand Forecast — Next " + days + (days === 1 ? " Day" : " Days"),
+        heading: "Demand Forecast",
         colLabel: "Projected (" + days + "d)",
         dateLabel,
       };
     }
-    return { days: 7, heading: "Demand Forecast — Next 7 Days", colLabel: "Projected (7d)", dateLabel: "" };
+    return { days: 7, heading: "Demand Forecast", colLabel: "Projected (7d)", dateLabel: "" };
   }
 
   function projectDemandForHorizon(item, days) {

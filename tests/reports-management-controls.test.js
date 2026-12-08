@@ -73,7 +73,7 @@ test("reports-management.html adds favicon, updated cache-busters, managed filte
     "css/filters.css?v=20261207-filter-layer-v1",
     "js/data.js?v=20261208-polish-v1",
     "js/portal.js?v=20261208-reports-polish-v1",
-    "js/reports.js?v=20261208-reports-filter-v2",
+    "js/reports.js?v=20261208-reports-filter-v3",
     "js/filters.js?v=20261207-filter-layer-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
@@ -262,19 +262,19 @@ test("reports.js formats integer projections, normalizes branch filtering, debou
   // 6. Dynamic forecast horizon & demand scaling by active date filter
   assert.deepEqual(
     { days: api.resolveForecastHorizon("", null).days, heading: api.resolveForecastHorizon("", null).heading, colLabel: api.resolveForecastHorizon("", null).colLabel },
-    { days: 7, heading: "Demand Forecast — Next 7 Days", colLabel: "Projected (7d)" }
+    { days: 7, heading: "Demand Forecast", colLabel: "Projected (7d)" }
   );
   assert.deepEqual(
     { days: api.resolveForecastHorizon("today", null).days, heading: api.resolveForecastHorizon("today", null).heading, colLabel: api.resolveForecastHorizon("today", null).colLabel },
-    { days: 1, heading: "Demand Forecast — Today (1 Day)", colLabel: "Projected (1d)" }
+    { days: 1, heading: "Demand Forecast", colLabel: "Projected (1d)" }
   );
   assert.deepEqual(
     { days: api.resolveForecastHorizon("30d", null).days, heading: api.resolveForecastHorizon("30d", null).heading, colLabel: api.resolveForecastHorizon("30d", null).colLabel },
-    { days: 30, heading: "Demand Forecast — Next 30 Days", colLabel: "Projected (30d)" }
+    { days: 30, heading: "Demand Forecast", colLabel: "Projected (30d)" }
   );
   const customHorizon = api.resolveForecastHorizon("custom-applied", { start: "2026-12-01", end: "2026-12-10" });
   assert.equal(customHorizon.days, 10);
-  assert.equal(customHorizon.heading, "Demand Forecast — Next 10 Days");
+  assert.equal(customHorizon.heading, "Demand Forecast");
   assert.equal(customHorizon.colLabel, "Projected (10d)");
 
   const sampleRow = { forecastDemand7: 70, forecastDaily: [12, 11, 10, 10, 9, 9, 9] };
