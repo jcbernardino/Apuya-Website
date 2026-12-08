@@ -428,8 +428,8 @@
 .tank-view-btn,
 .inv-view-btn {
   position:relative;
-  display:inline-grid;place-items:center;flex:0 0 34px;width:34px;height:34px;padding:0;
-  border:1px solid var(--teal-line);border-radius:6px;background:var(--soft);color:var(--teal-ink);
+  display:inline-grid;place-items:center;flex:0 0 26px;width:26px;height:26px;padding:0;
+  border:1px solid var(--teal-line);border-radius:5px;background:var(--soft);color:var(--teal-ink);
   cursor:pointer;
   transition:background .16s ease,border-color .16s ease,transform .16s ease;
 }
@@ -439,7 +439,7 @@
 .inv-view-btn:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
 .tank-view-btn svg,
 .inv-view-btn svg {
-  width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
+  width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;
   stroke-linecap:round;stroke-linejoin:round;
 }
 .inv-view-btn[data-tooltip]::after,

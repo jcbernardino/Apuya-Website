@@ -310,12 +310,12 @@
   position: relative;
   display: inline-grid;
   place-items: center;
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 1px solid var(--teal-line);
-  border-radius: 6px;
+  border-radius: 5px;
   background: var(--soft);
   color: var(--teal-ink);
   cursor: pointer;
@@ -334,8 +334,8 @@
 }
 
 .ims-view-btn svg {
-  width: 16px;
-  height: 16px;
+  width: 13px;
+  height: 13px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -347,7 +347,7 @@
   content: "";
   position: absolute;
   top: calc(100% + 5px);
-  right: 12px;
+  right: 9px;
   z-index: 21;
   width: 8px;
   height: 8px;
