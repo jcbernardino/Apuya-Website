@@ -256,6 +256,25 @@ test("renderChart renders continuous Actual Dec 1-Today and Forecast Dec 8-14 wi
   const actualCoords = actualPath.split(/[ML]/).map((s) => s.trim()).filter(Boolean);
   const forecastCoords = forecastPath.split(/[ML]/).map((s) => s.trim()).filter(Boolean);
   assert.equal(actualCoords[actualCoords.length - 1], forecastCoords[0]);
+
+  // Centered peak callouts + straight vertical connectors + zero card overlap
+  const connectors = svg.querySelectorAll(".ch-peak-connector");
+  const cards = svg.querySelectorAll(".ch-peak-card");
+  assert.equal(connectors.length, 2);
+  assert.equal(cards.length, 2);
+  connectors.forEach((conn) => {
+    const match = conn.getAttribute("d").match(/^M([\d.-]+)\s+([\d.-]+)\s+L([\d.-]+)\s+([\d.-]+)$/);
+    assert.ok(match, "Connector should be a straight line path: " + conn.getAttribute("d"));
+    assert.equal(match[1], match[3], "Peak connector stem must align straight vertically with its peak dot");
+  });
+  const [c1, c2] = cards.map((card) => ({
+    x: Number(card.getAttribute("x")),
+    y: Number(card.getAttribute("y")),
+    w: Number(card.getAttribute("width")),
+    h: Number(card.getAttribute("height")),
+  })).sort((a, b) => a.x - b.x);
+  const overlaps = c1.x + c1.w > c2.x && Math.abs(c1.y - c2.y) < c1.h;
+  assert.equal(overlaps, false, "Actual and Forecast peak callout cards must not overlap");
 });
 
 test("renderChart bridges missing Dec 6-7 with Estimated points, sold-quantities copy, and no duplicate Today vertex", () => {

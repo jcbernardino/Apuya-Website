@@ -388,11 +388,16 @@ body.analytics-fullscreen-open {
   stroke: #1f9d92;
 }
 
+.ch-actual-area {
+  pointer-events: none;
+}
+
 .ch-peak-connector {
   fill: none;
-  stroke-width: 1.5px;
+  stroke-width: 1.6px;
   stroke-linecap: round;
-  opacity: 0.9;
+  stroke-dasharray: 3 3;
+  opacity: 0.82;
 }
 
 .ch-peak-connector-actual {
@@ -459,10 +464,10 @@ body.analytics-fullscreen-open {
   filter: drop-shadow(0 2px 3px rgba(0, 92, 86, 0.32));
 }
 
-.ch-peak-callout rect {
+.ch-peak-callout rect.ch-peak-card {
   fill: #fff;
-  stroke-width: 1.5px;
-  filter: drop-shadow(0 2px 5px rgba(0, 80, 74, 0.16));
+  stroke-width: 1.25px;
+  filter: drop-shadow(0 3px 8px rgba(0, 80, 74, 0.14));
 }
 
 .ch-peak-callout {
@@ -477,23 +482,32 @@ body.analytics-fullscreen-open {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.ch-peak-callout-actual rect {
-  stroke: #0a7c73;
+.ch-peak-callout-actual rect.ch-peak-card {
+  stroke: #8ad6ce;
 }
 
-.ch-peak-callout-forecast rect {
-  stroke: #1f9d92;
+.ch-peak-callout-forecast rect.ch-peak-card {
+  stroke: #9be0d8;
+}
+
+.ch-peak-accent-actual {
+  fill: #0a7c73;
+}
+
+.ch-peak-accent-forecast {
+  fill: #1f9d92;
 }
 
 .ch-peak-title {
   fill: #52716d;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .ch-peak-value {
   fill: #075f59;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 

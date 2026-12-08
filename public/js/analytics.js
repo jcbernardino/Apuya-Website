@@ -316,6 +316,33 @@ function renderChart(branch, forecast) {
     ? [latestDatedActualBeforeEnd].concat(estimatedBridge, trailingProjected)
     : projected;
   svg.appendChild(svgEl("path", { class: "ch-forecast", d: pathForPoints(forecastPath, false) }));
+  if (actual.length >= 2) {
+    const defs = svgEl("defs");
+    const grad = svgEl("linearGradient", { id: "chActualAreaGrad", x1: "0", y1: "0", x2: "0", y2: "1" });
+    grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#0a7c73", "stop-opacity": "0.16" }));
+    grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#0a7c73", "stop-opacity": "0" }));
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+    let areaD = "";
+    let seg = [];
+    const flushArea = () => {
+      if (seg.length >= 2) {
+        areaD += "M" + X(seg[0][0]).toFixed(1) + " " + Y(seg[0][1]).toFixed(1);
+        for (let i = 1; i < seg.length; i += 1) {
+          areaD += " L" + X(seg[i][0]).toFixed(1) + " " + Y(seg[i][1]).toFixed(1);
+        }
+        areaD += " L" + X(seg[seg.length - 1][0]).toFixed(1) + " " + B.toFixed(1) +
+          " L" + X(seg[0][0]).toFixed(1) + " " + B.toFixed(1) + " Z ";
+      }
+      seg = [];
+    };
+    actual.forEach((point, index) => {
+      if (index > 0 && point[0] - actual[index - 1][0] > 1) flushArea();
+      seg.push(point);
+    });
+    flushArea();
+    if (areaD) svg.appendChild(svgEl("path", { class: "ch-actual-area", d: areaD.trim(), fill: "url(#chActualAreaGrad)", "aria-hidden": "true" }));
+  }
   if (actual.length) svg.appendChild(svgEl("path", { class: "ch-actual", pathLength: 1, d: pathForPoints(actual, true) }));
 
   const futureProjected = projected.slice(1);
@@ -327,33 +354,55 @@ function renderChart(branch, forecast) {
     : "";
   if (details) details.textContent = defaultDetail;
   const peakEntries = (peakActual ? [{ point: peakActual, type: "actual" }] : []).concat([{ point: peakForecast, type: "forecast" }]);
+  const peakGap = 20;
   const peakCallouts = peakEntries.map(({ point, type }) => {
-    const labelWidth = 164;
-    const labelHeight = 42;
+    const labelWidth = 166;
+    const labelHeight = 44;
     const pointX = X(point[0]);
     const pointY = Y(point[1]);
-    const labelX = type === "actual" ? Math.max(8, pointX - labelWidth - 12) : Math.min(W - labelWidth - 8, pointX + 14);
-    const labelY = pointY < 104 ? Math.min(H - labelHeight - 8, pointY + 16) : Math.max(50, pointY - labelHeight - 16);
-    return { point, type, pointX, pointY, labelX, labelY, labelWidth, labelHeight };
+    const labelX = Math.max(L + 4, Math.min(R - labelWidth - 4, pointX - labelWidth / 2));
+    const above = pointY >= T + labelHeight + peakGap + 4;
+    const labelY = above
+      ? pointY - labelHeight - peakGap
+      : Math.min(B - labelHeight - 10, pointY + peakGap);
+    return { point, type, pointX, pointY, labelX, labelY, labelWidth, labelHeight, above };
   });
+  if (peakCallouts.length === 2) {
+    const [leftCard, rightCard] = peakCallouts[0].pointX <= peakCallouts[1].pointX
+      ? [peakCallouts[0], peakCallouts[1]]
+      : [peakCallouts[1], peakCallouts[0]];
+    const horizOverlap = leftCard.labelX + leftCard.labelWidth + 12 - rightCard.labelX;
+    const vertOverlap = Math.abs(leftCard.labelY - rightCard.labelY) < leftCard.labelHeight + 8;
+    if (horizOverlap > 0 && vertOverlap) {
+      const half = horizOverlap / 2;
+      leftCard.labelX = Math.max(L + 4, leftCard.labelX - half);
+      rightCard.labelX = Math.min(R - rightCard.labelWidth - 4, rightCard.labelX + half);
+      if (leftCard.labelX + leftCard.labelWidth + 8 > rightCard.labelX) {
+        const flipCard = rightCard.type === "forecast" ? rightCard : leftCard;
+        flipCard.above = !flipCard.above;
+        flipCard.labelY = flipCard.above
+          ? Math.max(T + 4, flipCard.pointY - flipCard.labelHeight - peakGap)
+          : Math.min(B - flipCard.labelHeight - 10, flipCard.pointY + peakGap);
+      }
+    }
+  }
   const connectors = svgEl("g", { class: "ch-peak-connectors", "aria-hidden": "true" });
-  peakCallouts.forEach(({ type, pointX, pointY, labelX, labelY, labelWidth, labelHeight }) => {
-    const anchorX = type === "actual" ? labelX + labelWidth : labelX;
-    const anchorY = pointY < labelY ? labelY : pointY > labelY + labelHeight ? labelY + labelHeight : labelY + labelHeight / 2;
-    const dx = pointX - anchorX;
-    const dy = pointY - anchorY;
-    const length = Math.max(1, Math.hypot(dx, dy));
-    const endX = pointX - (dx / length) * 10;
-    const endY = pointY - (dy / length) * 10;
-    const wing = 4;
+  peakCallouts.forEach(({ type, pointX, pointY, labelX, labelY, labelWidth, labelHeight, above }) => {
+    const stemX = Math.max(labelX + 14, Math.min(labelX + labelWidth - 14, pointX));
+    const startY = above ? labelY + labelHeight : labelY;
+    const tipY = above ? pointY - 10 : pointY + 10;
+    const endY = above ? tipY - 5 : tipY + 5;
     connectors.appendChild(svgEl("path", {
       class: "ch-peak-connector ch-peak-connector-" + type,
-      d: "M" + anchorX + " " + anchorY + " L" + endX.toFixed(1) + " " + endY.toFixed(1),
+      d: "M" + stemX.toFixed(1) + " " + startY.toFixed(1) + " L" + pointX.toFixed(1) + " " + endY.toFixed(1),
     }));
     connectors.appendChild(svgEl("polygon", {
       class: "ch-peak-arrow ch-peak-arrow-" + type,
-      points: [pointX + "," + pointY, (endX - dy / length * wing).toFixed(1) + "," + (endY + dx / length * wing).toFixed(1),
-        (endX + dy / length * wing).toFixed(1) + "," + (endY - dx / length * wing).toFixed(1)].join(" "),
+      points: [
+        pointX.toFixed(1) + "," + tipY.toFixed(1),
+        (pointX - 4).toFixed(1) + "," + endY.toFixed(1),
+        (pointX + 4).toFixed(1) + "," + endY.toFixed(1),
+      ].join(" "),
     }));
   });
   svg.appendChild(connectors);
@@ -429,10 +478,12 @@ function renderChart(branch, forecast) {
   svg.appendChild(dots);
 
   peakCallouts.forEach(({ point, type, labelX, labelY, labelWidth, labelHeight }) => {
+    const centerX = (labelX + labelWidth / 2).toFixed(1);
     const label = svgEl("g", { class: "ch-peak-callout ch-peak-callout-" + type, "aria-hidden": "true" });
-    label.appendChild(svgEl("rect", { x: labelX, y: labelY, width: labelWidth, height: labelHeight, rx: 8 }));
-    label.appendChild(svgEl("text", { class: "ch-peak-title", x: labelX + 11, y: labelY + 15 }, (type === "actual" ? "Actual" : "Forecast") + " peak"));
-    label.appendChild(svgEl("text", { class: "ch-peak-value", x: labelX + 11, y: labelY + 32 }, (type === "actual" ? formatDemand(point[1]) : formatForecastUnits(point[1])) + " units · " + labels[Math.round(point[0])]));
+    label.appendChild(svgEl("rect", { class: "ch-peak-card", x: labelX.toFixed(1), y: labelY.toFixed(1), width: labelWidth, height: labelHeight, rx: 8 }));
+    label.appendChild(svgEl("rect", { class: "ch-peak-accent ch-peak-accent-" + type, x: (labelX + 14).toFixed(1), y: (labelY + 1).toFixed(1), width: labelWidth - 28, height: 3, rx: 1.5 }));
+    label.appendChild(svgEl("text", { class: "ch-peak-title", x: centerX, y: (labelY + 18).toFixed(1), "text-anchor": "middle" }, (type === "actual" ? "Actual" : "Forecast") + " peak"));
+    label.appendChild(svgEl("text", { class: "ch-peak-value", x: centerX, y: (labelY + 35).toFixed(1), "text-anchor": "middle" }, (type === "actual" ? formatDemand(point[1]) : formatForecastUnits(point[1])) + " units · " + labels[Math.round(point[0])]));
     svg.appendChild(label);
   });
 
