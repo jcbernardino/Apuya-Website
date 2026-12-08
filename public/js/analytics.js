@@ -825,7 +825,7 @@ function initClusters() {
   function displayClusters() {
     clusters = window.ApuyaKMeans.cluster(locations, { maxClusters: 5 });
     selected = null;
-    const groupColors = ["#007f79", "#138f89", "#287f91", "#4b9b9b", "#236d74"];
+    const groupColors = ["#007f79", "#e07a16", "#2563eb", "#9333ea", "#dc2626"];
     clusterLayer?.clearLayers();
     const rows = document.createDocumentFragment();
     const allPoints = [];
@@ -837,8 +837,14 @@ function initClusters() {
         const coordinate = [point.lat, point.lng];
         allPoints.push(coordinate);
         if (!window.L || !clusterLayer) return;
-        const marker = window.L.circleMarker(coordinate, { radius: 8, color, weight: 2, fillColor: color, fillOpacity: 0.72 }).addTo(clusterLayer);
-        marker.bindTooltip(point.branch + " · " + cluster.id, { direction: "top", offset: [0, -7] });
+        const icon = window.L.divIcon({
+          className: "cluster-pin-icon",
+          html: '<span class="cluster-pin-dot" data-cluster="' + cluster.id + '" style="background:' + color + '"></span>',
+          iconSize: [16, 16],
+          iconAnchor: [8, 8],
+        });
+        const marker = window.L.marker(coordinate, { icon, title: point.branch + " · " + cluster.id }).addTo(clusterLayer);
+        marker.bindTooltip(point.branch + " · " + cluster.id, { direction: "top", offset: [0, -10] });
         marker.on("click", () => selectCluster(cluster.id));
       });
       const row = document.createElement("tr");
@@ -877,7 +883,10 @@ function initClusters() {
     if (details.centroid) details.centroid.textContent = "—";
     if (caption) caption.textContent = "K-Means groups are computed from " + locations.length + " verified DSS branch coordinates.";
     renderClusterControls();
-    if (map && allPoints.length) map.fitBounds(allPoints, { padding: [40, 40], maxZoom: 11 });
+    if (map && allPoints.length) {
+      map.invalidateSize({ pan: false });
+      map.fitBounds(allPoints, { padding: [40, 40], maxZoom: 11 });
+    }
     applyClusterFilters();
   }
 
@@ -968,6 +977,10 @@ function initClusters() {
     const selectedCluster = clusters.find((cluster) => cluster.id === selected);
     document.querySelectorAll("#clusterTable tbody tr[data-cluster]").forEach((row) => row.classList.toggle("is-selected", row.dataset.cluster === selected));
     document.querySelectorAll(".cl-btn").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.cluster === selected)));
+    document.querySelectorAll("#clusterMap .cluster-pin-dot[data-cluster]").forEach((dot) => {
+      dot.classList.toggle("is-selected", Boolean(selected && dot.dataset.cluster === selected));
+      dot.classList.toggle("is-dimmed", Boolean(selected && dot.dataset.cluster !== selected));
+    });
     if (selectedCluster && map) map.flyTo([selectedCluster.centroid.lat, selectedCluster.centroid.lng], 11);
     else if (map && locations.length) map.fitBounds(locations.map((point) => [point.lat, point.lng]), { padding: [40, 40], maxZoom: 11 });
     if (!selectedCluster) {

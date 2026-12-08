@@ -318,3 +318,18 @@ test("data.js marks zero-stock forecast rows Critical before checking insufficie
   assert.ok(criticalIdx > zeroStockIdx, "Expected zero-stock branch to return Critical (red)");
   assert.ok(collectingIdx > criticalIdx, "Zero-stock Critical check must precede model.state !== ready (Collecting data)");
 });
+
+test("cluster map uses Leaflet divIcon pins with distinct colors and does not collapse Leaflet overlay SVGs", () => {
+  const css = fs.readFileSync(path.join(PUBLIC, "css", "analytics.css"), "utf8");
+  assert.doesNotMatch(css, /\.map-panel\s+svg\s*\{/, "Unscoped .map-panel svg collapses Leaflet overlay SVG markers");
+  assert.match(css, /\.map-panel\s*>\s*svg\s*\{/);
+  assert.match(css, /\.cluster-pin-dot\s*\{/);
+  assert.match(css, /\.cluster-pin-dot\.is-selected/);
+  assert.match(css, /\.cluster-pin-dot\.is-dimmed/);
+
+  const js = fs.readFileSync(path.join(PUBLIC_JS, "analytics.js"), "utf8");
+  assert.match(js, /window\.L\.divIcon\(\{\s*className:\s*"cluster-pin-icon"/);
+  assert.match(js, /class="cluster-pin-dot"/);
+  assert.match(js, /const groupColors = \["#007f79", "#e07a16", "#2563eb", "#9333ea", "#dc2626"\];/);
+  assert.match(js, /#clusterMap \.cluster-pin-dot\[data-cluster\]/);
+});
