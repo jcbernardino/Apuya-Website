@@ -72,7 +72,7 @@ test("inventory-tanks.html removes hardcoded confidence chips, adds favicon, man
   assert.ok(html.includes('id="tripSummaryChip"'), "Missing #tripSummaryChip");
 
   for (const asset of [
-    "css/inventory.css?v=20261208-ims-entries-polish-v1",
+    "css/inventory.css?v=20261208-ims-entries-polish-v2",
     "css/filters.css?v=20261208-inline-toolbar-v1",
     "js/data.js?v=20261208-polish-v1",
     "js/inventory.js?v=20261208-polish-v1",

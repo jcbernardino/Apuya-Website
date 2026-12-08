@@ -388,16 +388,20 @@
   .ims-inventory-table-wrap tbody td:not([colspan]):nth-child(1) {
     position: sticky;
     left: 0;
-    min-width: 112px;
-    width: 112px;
+    min-width: 136px;
+    width: 136px;
+    max-width: 136px;
     box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .ims-inventory-table-wrap thead th:nth-child(2),
   .ims-inventory-table-wrap tbody td:not([colspan]):nth-child(2) {
     position: sticky;
-    left: 112px;
+    left: 136px;
     min-width: 136px;
     width: 136px;
+    max-width: 136px;
     box-sizing: border-box;
     box-shadow: 4px 0 8px -4px rgba(10, 62, 58, 0.16);
   }
