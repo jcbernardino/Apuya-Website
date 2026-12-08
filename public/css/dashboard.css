@@ -722,6 +722,52 @@
   box-shadow: 0 -6px 0 var(--card);
 }
 
+.summary-scroll {
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+
+.summary-scroll .data-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.summary-scroll .data-table thead th,
+.summary-scroll .data-table tbody td {
+  padding: 9px 10px;
+}
+
+.summary-scroll .data-table tbody td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  vertical-align: top;
+}
+
+.summary-scroll .data-table th:nth-child(1),
+.summary-scroll .data-table td:nth-child(1) { width: 13%; }
+.summary-scroll .data-table th:nth-child(2),
+.summary-scroll .data-table td:nth-child(2) { width: 29%; }
+.summary-scroll .data-table th:nth-child(3),
+.summary-scroll .data-table td:nth-child(3) { width: 12%; }
+.summary-scroll .data-table th:nth-child(4),
+.summary-scroll .data-table td:nth-child(4) { width: 10%; }
+.summary-scroll .data-table th:nth-child(5),
+.summary-scroll .data-table td:nth-child(5) { width: 11%; }
+.summary-scroll .data-table th:nth-child(6),
+.summary-scroll .data-table td:nth-child(6) { width: 25%; }
+
+@media (max-width: 760px) {
+  .summary-scroll {
+    overflow-x: auto;
+  }
+
+  .summary-scroll .data-table {
+    min-width: 640px;
+  }
+}
+
 .dash-fullscreen-card.is-fullscreen {
   position: fixed;
   inset: 0;

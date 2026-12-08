@@ -219,3 +219,10 @@ test("dashboard.js full-screen toggles handle native fullscreen, fallback .is-fu
   assert.equal(buttons[0].dataset.tooltip, "View full screen");
   assert.equal(buttons[0].getAttribute("aria-pressed"), "false");
 });
+
+test("dashboard.css fits Alert Summary Table within card width without horizontal scroll on desktop", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "public", "css", "dashboard.css"), "utf8");
+  assert.match(css, /\.summary-scroll\s*\{[^}]*overflow-x:\s*hidden;/);
+  assert.match(css, /\.summary-scroll\s+\.data-table\s*\{[^}]*min-width:\s*0;[^}]*table-layout:\s*fixed;/);
+  assert.match(css, /\.summary-scroll\s+\.data-table\s+tbody\s+td\s*\{[^}]*white-space:\s*normal;/);
+});
