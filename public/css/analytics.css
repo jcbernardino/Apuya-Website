@@ -1383,7 +1383,8 @@ body.analytics-fullscreen-open {
 }
 
 .dl-field .select {
-  padding-right: 38px;
+  padding: 8px 38px 8px 12px;
+  line-height: 1.35;
 }
 
 .dl-field input:focus {
