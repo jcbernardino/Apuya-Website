@@ -756,56 +756,11 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
 
-      frame = document.createElement("iframe");
-      frame.title = "APUYA module";
-      frame.className = "apuya-module-frame";
-      frame.tabIndex = 0;
-      frame.allow = "fullscreen";
-      frame.allowFullscreen = true;
-      frame.style.cssText =
-        "position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:2147483000;background:#f4fbfb;visibility:hidden;opacity:1";
-      document.body.appendChild(frame);
-
-      const finalUrl = await waitForModuleReady(frame, targetUrl);
-      if (window.Access && frame.contentDocument) {
-        window.Access.apply(frame.contentDocument);
-      }
-      if (
-        finalUrl.pathname === currentUrl.pathname &&
-        finalUrl.search === currentUrl.search &&
-        finalUrl.hash === currentUrl.hash
-      ) {
-        frame.remove();
-        return false;
-      }
-
-      const previousFrame = activeModuleFrame;
-      activeModuleFrame = frame;
-      frame.style.visibility = "visible";
-      if (settings.pushHistory !== false) {
-        window.history.pushState({ apuyaModule: true }, "", finalUrl.href);
-      } else if (finalUrl.href !== window.location.href) {
-        window.history.replaceState({ apuyaModule: true }, "", finalUrl.href);
-      }
-
-      document.title = frame.contentDocument.title || document.title;
-      frame.contentWindow.focus();
-      if (previousFrame) previousFrame.remove();
+      window.location.assign(targetUrl.href);
       return true;
     } catch (err) {
-      if (frame) frame.remove();
       console.error("[APUYA] Module navigation failed:", err);
       showNavigationToast("That page did not open. Your current page is still here; please try again.");
-
-      if (settings.fromPopState) {
-        const visibleUrl = activeModuleFrame
-          ? activeModuleFrame.contentWindow.location.href
-          : initialModuleUrl.href;
-        window.history.replaceState({ apuyaModule: Boolean(activeModuleFrame) }, "", visibleUrl);
-        document.title = activeModuleFrame
-          ? activeModuleFrame.contentDocument.title
-          : initialDocumentTitle;
-      }
       return false;
     } finally {
       hideNavigationProgress();

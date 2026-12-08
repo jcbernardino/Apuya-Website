@@ -65,7 +65,8 @@
 .reports-scroll-wrap {
   max-height: 360px;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--teal) #e5f1ef;
 }
