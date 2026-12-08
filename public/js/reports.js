@@ -182,12 +182,109 @@
   function selectedOverviewFilters() {
     const selected = window.ApuyaFilters?.getSelected?.() || {};
     const branch = selected.branch !== undefined ? String(selected.branch || "").trim() : overviewFilterState.branch;
-    const range = selected.date || document.getElementById("dateRange")?.value || overviewFilterState.date || "";
+    const dateEl = document.getElementById("dateRange");
+    const range = selected.date !== undefined
+      ? String(selected.date || "").trim()
+      : (dateEl ? String(dateEl.value || "").trim() : overviewFilterState.date || "");
     const searchEl = document.getElementById("pageSearch");
     const search = searchEl ? String(searchEl.value || "").trim().toLowerCase() : overviewFilterState.search;
     const bounds = range === "custom-applied" ? appliedCustomBounds : periodBounds(range);
     overviewFilterState = { branch, date: range, search };
-    return { branch, bounds, search };
+    return { branch, date: range, bounds, search };
+  }
+
+  function resolveForecastHorizon(range, bounds) {
+    const key = String(range || "").trim();
+    if (key === "today") {
+      return { days: 1, heading: "Demand Forecast — Today (1 Day)", colLabel: "Projected (1d)", dateLabel: "Today" };
+    }
+    if (key === "week") {
+      return { days: 7, heading: "Demand Forecast — This Week (7 Days)", colLabel: "Projected (7d)", dateLabel: "This Week" };
+    }
+    if (key === "7d") {
+      return { days: 7, heading: "Demand Forecast — Last 7 Days (7d)", colLabel: "Projected (7d)", dateLabel: "Last 7 days" };
+    }
+    if (key === "30d") {
+      return { days: 30, heading: "Demand Forecast — Next 30 Days", colLabel: "Projected (30d)", dateLabel: "Last 30 days" };
+    }
+    if (key === "month") {
+      const start = bounds && parseDateValue(bounds.start);
+      const end = bounds && parseDateValue(bounds.end);
+      const days = start && end ? Math.max(1, daysInclusive(start, end)) : 30;
+      return { days, heading: "Demand Forecast — This Month (" + days + "d)", colLabel: "Projected (" + days + "d)", dateLabel: "This month" };
+    }
+    if (key === "year") {
+      return { days: 365, heading: "Demand Forecast — This Year (365d)", colLabel: "Projected (365d)", dateLabel: "This Year" };
+    }
+    if (key === "custom-applied" && bounds && bounds.start && bounds.end) {
+      const start = parseDateValue(bounds.start);
+      const end = parseDateValue(bounds.end);
+      const days = start && end ? Math.max(1, daysInclusive(start, end)) : 7;
+      const dateLabel = bounds.start === bounds.end
+        ? formatShortDateValue(bounds.start)
+        : formatShortDateValue(bounds.start) + " – " + formatShortDateValue(bounds.end);
+      return {
+        days,
+        heading: "Demand Forecast — Next " + days + (days === 1 ? " Day" : " Days"),
+        colLabel: "Projected (" + days + "d)",
+        dateLabel,
+      };
+    }
+    return { days: 7, heading: "Demand Forecast — Next 7 Days", colLabel: "Projected (7d)", dateLabel: "" };
+  }
+
+  function projectDemandForHorizon(item, days) {
+    if (!item || item.forecastDemand7 == null || !Number.isFinite(Number(item.forecastDemand7))) return null;
+    const targetDays = Math.max(1, Math.round(Number(days) || 7));
+    if (targetDays === 7) return Number(item.forecastDemand7);
+    if (targetDays < 7 && Array.isArray(item.forecastDaily) && item.forecastDaily.length >= targetDays) {
+      let sum = 0;
+      for (let i = 0; i < targetDays; i += 1) {
+        const val = Number(item.forecastDaily[i]);
+        if (!Number.isFinite(val)) return (Number(item.forecastDemand7) / 7) * targetDays;
+        sum += Math.max(0, val);
+      }
+      return sum;
+    }
+    return (Number(item.forecastDemand7) / 7) * targetDays;
+  }
+
+  function formatDepletionForHorizon(item, days, projected) {
+    const base = item && item.depletionDate ? String(item.depletionDate) : "Unavailable";
+    if (days === 7 || base !== "Beyond 7 days") return base;
+    const stock = Number(item && item.currentStock);
+    if (Number.isFinite(stock) && stock > 0 && projected != null && projected > 0) {
+      const dailyRate = projected / days;
+      const estDays = Math.ceil(stock / dailyRate);
+      if (estDays <= days) {
+        const dateKey = shiftDateValue(localDateValue(new Date()), estDays);
+        const date = parseDateValue(dateKey);
+        if (date) return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      }
+    }
+    return "Beyond " + days + (days === 1 ? " day" : " days");
+  }
+
+  function updateOverviewFilterIndicators(filters, horizonOverride) {
+    const active = filters || selectedOverviewFilters();
+    const horizon = horizonOverride || resolveForecastHorizon(active.date, active.bounds);
+    const titleEl = document.getElementById("forecastTitle");
+    const colEl = document.getElementById("forecastProjectedCol");
+    if (titleEl) titleEl.textContent = horizon.heading;
+    if (colEl) colEl.textContent = horizon.colLabel;
+
+    const parts = [];
+    if (horizon.dateLabel) parts.push(horizon.dateLabel);
+    if (active.branch) parts.push(active.branch);
+    if (active.search) parts.push('"' + active.search + '"');
+    const text = parts.length ? "Filtered: " + parts.join(" · ") : "";
+
+    ["forecastFilterBadge", "branchFilterBadge"].forEach((id) => {
+      const badge = document.getElementById(id);
+      if (!badge) return;
+      badge.textContent = text;
+      badge.hidden = !text;
+    });
   }
 
   function filterSoldRows(rows, bounds, branch) {
@@ -330,6 +427,7 @@
     const q = query !== undefined
       ? String(query || "").trim().toLowerCase()
       : String(document.getElementById("pageSearch")?.value || overviewFilterState.search || "").trim().toLowerCase();
+    overviewFilterState.search = q;
 
     [
       { bodyId: "forecastBody", emptyId: "reportForecastEmpty" },
@@ -347,9 +445,16 @@
       });
       if (empty) empty.hidden = !items.length || visible > 0 || !q;
     });
+    updateOverviewFilterIndicators({
+      branch: overviewFilterState.branch,
+      date: overviewFilterState.date,
+      bounds: overviewFilterState.date === "custom-applied" ? appliedCustomBounds : periodBounds(overviewFilterState.date),
+      search: q,
+    });
   }
 
-  function renderForecastTable(forecast, error, branch) {
+  function renderForecastTable(forecast, error, branch, horizon) {
+    const activeHorizon = horizon || resolveForecastHorizon("", null);
     const body = document.getElementById("forecastBody");
     const empty = document.getElementById("reportForecastEmpty");
     if (error) {
@@ -381,13 +486,15 @@
       row.dataset.filterItem = "";
       row.dataset.branch = normalizedBranchKey(item.branch);
       const currentStock = item.currentStock == null ? "Unavailable" : num(item.currentStock);
-      const projected = item.forecastDemand7 == null ? "Insufficient history" : formatProjectedDemand(item.forecastDemand7);
+      const projectedValue = projectDemandForHorizon(item, activeHorizon.days);
+      const projected = projectedValue == null ? "Insufficient history" : formatProjectedDemand(projectedValue);
+      const depletion = formatDepletionForHorizon(item, activeHorizon.days, projectedValue);
       [
         el("td", null, item.branch),
         el("td", null, item.product),
         el("td", null, currentStock),
         el("td", null, projected),
-        el("td", null, item.depletionDate || "Unavailable"),
+        el("td", null, depletion),
         el("td", item.status?.tone === "red" ? "tone-red" : item.status?.tone === "orange" ? "tone-orange" : "tone-green", item.status?.label || "Unavailable"),
       ].forEach((cell) => row.appendChild(cell));
       fragment.appendChild(row);
@@ -975,12 +1082,16 @@
         if (override.branch !== undefined) filters.branch = String(override.branch || "").trim();
         if (override.date !== undefined) {
           const range = String(override.date || "").trim();
+          filters.date = range;
           filters.bounds = range === "custom-applied" ? appliedCustomBounds : periodBounds(range);
         }
         if (override.search !== undefined) filters.search = String(override.search || "").trim().toLowerCase();
       }
+      overviewFilterState = { branch: filters.branch, date: filters.date, search: filters.search };
+      const horizon = resolveForecastHorizon(filters.date, filters.bounds);
+      updateOverviewFilterIndicators(filters, horizon);
       renderBranchTable(liveInventoryRows, filters.bounds, filters.branch, liveDataError);
-      renderForecastTable(liveForecast, liveForecastError, filters.branch);
+      renderForecastTable(liveForecast, liveForecastError, filters.branch, horizon);
       applyReportsSearchFilter(filters.search);
     };
 
@@ -1284,6 +1395,8 @@
     periodBounds,
     filterSoldRows,
     formatProjectedDemand,
+    resolveForecastHorizon,
+    projectDemandForHorizon,
     buildInventoryReportRows,
     bindReportsFullscreenToggle,
   };

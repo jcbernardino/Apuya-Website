@@ -69,11 +69,11 @@ test("reports-management.html adds favicon, updated cache-busters, managed filte
   assert.match(html, /<link rel="icon" href="assets\/images\/apuya-logo-dss\.svg"/);
   for (const asset of [
     "css/portal.css?v=20261208-reports-polish-v1",
-    "css/reports.css?v=20261208-reports-polish-v1",
+    "css/reports.css?v=20261208-reports-filter-v2",
     "css/filters.css?v=20261207-filter-layer-v1",
     "js/data.js?v=20261208-polish-v1",
     "js/portal.js?v=20261208-reports-polish-v1",
-    "js/reports.js?v=20261208-reports-polish-v1",
+    "js/reports.js?v=20261208-reports-filter-v2",
     "js/filters.js?v=20261207-filter-layer-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
@@ -88,6 +88,10 @@ test("reports-management.html adds favicon, updated cache-busters, managed filte
     assert.ok(match, "Missing empty note #" + noteId);
     assert.match(match[0], /data-search-empty/, "#" + noteId + " must declare data-search-empty");
   }
+
+  assert.ok(html.includes('id="forecastProjectedCol"'));
+  assert.ok(html.includes('id="forecastFilterBadge"'));
+  assert.ok(html.includes('id="branchFilterBadge"'));
 
   for (const btnId of ["reportForecastFullscreenBtn", "reportBranchFullscreenBtn", "reportExportFullscreenBtn"]) {
     const match = html.match(new RegExp(`<button[^>]*id="${btnId}"[^>]*>`));
@@ -104,6 +108,7 @@ test("reports.css layers brand-teal tooltips above sticky thead and supports ful
   assert.match(css, /\.reports-card-heading,[\s\S]*?z-index:\s*3;/);
   assert.match(css, /body\.reports-fullscreen-open/);
   assert.match(css, /\.fm-field \.select:disabled\s*\{[^}]*background-color:\s*#eef4f3;/);
+  assert.match(css, /\.reports-filter-pill\s*\{/);
 
   const portalCss = fs.readFileSync(path.join(PUBLIC_CSS, "portal.css"), "utf8");
   assert.match(portalCss, /\.select::picker-icon\s*\{\s*display:\s*none;\s*\}/);
@@ -253,4 +258,28 @@ test("reports.js formats integer projections, normalizes branch filtering, debou
   assert.equal(manualBuilt.source, "manual");
   assert.equal(manualBuilt.rows.length, 1);
   assert.equal(manualBuilt.rows[0][2], "B-1");
+
+  // 6. Dynamic forecast horizon & demand scaling by active date filter
+  assert.deepEqual(
+    { days: api.resolveForecastHorizon("", null).days, heading: api.resolveForecastHorizon("", null).heading, colLabel: api.resolveForecastHorizon("", null).colLabel },
+    { days: 7, heading: "Demand Forecast — Next 7 Days", colLabel: "Projected (7d)" }
+  );
+  assert.deepEqual(
+    { days: api.resolveForecastHorizon("today", null).days, heading: api.resolveForecastHorizon("today", null).heading, colLabel: api.resolveForecastHorizon("today", null).colLabel },
+    { days: 1, heading: "Demand Forecast — Today (1 Day)", colLabel: "Projected (1d)" }
+  );
+  assert.deepEqual(
+    { days: api.resolveForecastHorizon("30d", null).days, heading: api.resolveForecastHorizon("30d", null).heading, colLabel: api.resolveForecastHorizon("30d", null).colLabel },
+    { days: 30, heading: "Demand Forecast — Next 30 Days", colLabel: "Projected (30d)" }
+  );
+  const customHorizon = api.resolveForecastHorizon("custom-applied", { start: "2026-12-01", end: "2026-12-10" });
+  assert.equal(customHorizon.days, 10);
+  assert.equal(customHorizon.heading, "Demand Forecast — Next 10 Days");
+  assert.equal(customHorizon.colLabel, "Projected (10d)");
+
+  const sampleRow = { forecastDemand7: 70, forecastDaily: [12, 11, 10, 10, 9, 9, 9] };
+  assert.equal(api.projectDemandForHorizon(sampleRow, 1), 12);
+  assert.equal(api.projectDemandForHorizon(sampleRow, 7), 70);
+  assert.equal(api.projectDemandForHorizon(sampleRow, 30), 300);
+  assert.equal(api.projectDemandForHorizon({ forecastDemand7: null }, 30), null);
 });

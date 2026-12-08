@@ -56,6 +56,35 @@
   margin: 0;
 }
 
+.reports-heading-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.reports-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--teal-line);
+  background: #dcf6f4;
+  color: var(--teal-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reports-filter-pill[hidden] {
+  display: none;
+}
+
 .export-header-actions {
   display: inline-flex;
   align-items: center;

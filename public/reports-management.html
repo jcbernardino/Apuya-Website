@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261208-reports-polish-v1" />
-  <link rel="stylesheet" href="css/reports.css?v=20261208-reports-polish-v1" />
+  <link rel="stylesheet" href="css/reports.css?v=20261208-reports-filter-v2" />
   <link rel="stylesheet" href="css/filters.css?v=20261207-filter-layer-v1">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="js/config.js"></script>
@@ -314,7 +314,10 @@
         <div class="report-pair">
           <section class="card reports-fullscreen-card" id="reportForecastCard" aria-labelledby="forecastTitle">
             <div class="reports-card-heading">
-              <h2 class="card-title" id="forecastTitle">Demand Forecast — Next 7 Days</h2>
+              <div class="reports-heading-group">
+                <h2 class="card-title" id="forecastTitle">Demand Forecast — Next 7 Days</h2>
+                <span class="reports-filter-pill" id="forecastFilterBadge" hidden></span>
+              </div>
               <button class="reports-view-btn" type="button" id="reportForecastFullscreenBtn" aria-controls="reportForecastCard" aria-label="Open demand forecast in full screen" data-tooltip="View full screen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
               </button>
@@ -327,7 +330,7 @@
                     <th scope="col">Branch</th>
                     <th scope="col">Product</th>
                     <th scope="col">Current Stock</th>
-                    <th scope="col">Projected (7d)</th>
+                    <th scope="col" id="forecastProjectedCol">Projected (7d)</th>
                     <th scope="col">Est. Depletion</th>
                     <th scope="col">Data Status</th>
                   </tr>
@@ -340,7 +343,10 @@
 
           <section class="card reports-fullscreen-card" id="reportBranchCard" aria-labelledby="branchTitle">
             <div class="reports-card-heading">
-              <h2 class="card-title" id="branchTitle">Branch Comparative Analysis</h2>
+              <div class="reports-heading-group">
+                <h2 class="card-title" id="branchTitle">Branch Comparative Analysis</h2>
+                <span class="reports-filter-pill" id="branchFilterBadge" hidden></span>
+              </div>
               <button class="reports-view-btn" type="button" id="reportBranchFullscreenBtn" aria-controls="reportBranchCard" aria-label="Open branch comparative analysis in full screen" data-tooltip="View full screen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5" /></svg>
               </button>
@@ -456,7 +462,7 @@
   <script src="js/manual-sync.js?v=confirmed-sync-v1"></script>
   <script src="js/portal.js?v=20261208-reports-polish-v1"></script>
   <script src="js/fleet.js"></script>
-  <script src="js/reports.js?v=20261208-reports-polish-v1"></script>
+  <script src="js/reports.js?v=20261208-reports-filter-v2"></script>
   <script src="js/filters.js?v=20261207-filter-layer-v1"></script>
 </body>
 </html>
