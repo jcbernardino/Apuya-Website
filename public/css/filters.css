@@ -1,20 +1,13 @@
 /* =========================================================
-   APUYA DSS — GLOBAL FILTER STYLING
+   APUYA DSS — INLINE TOOLBAR FILTER STYLING
    Matches the existing teal dashboard interface.
    ========================================================= */
 
-/* Keep search and filter controls grouped across every module. */
-.toolbar-search-group {
-  display: flex;
-  flex: 0 1 392px;
+.toolbar-filters {
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  min-width: 0;
-}
-
-.toolbar-search-group > .search,
-.toolbar-search-group > .search-box {
-  flex: 1 1 340px;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -27,196 +20,38 @@
   z-index: 9;
 }
 
-@media (max-width: 720px) {
-  .toolbar-search-group {
-    width: 100%;
-    flex: 0 1 auto;
-  }
-
-  .toolbar-search-group > .search,
-  .toolbar-search-group > .search-box {
-    flex: 1 1 auto;
-  }
+.apuya-branch-select {
+  min-width: 170px;
+  max-width: 240px;
 }
 
-.apuya-filter-toggle {
-  width: 42px;
-  height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #36aaa4;
-  border-radius: 6px;
-  background: #168c86;
-  color: #ffffff;
-  cursor: pointer;
-  transition: background .18s ease, box-shadow .18s ease;
-}
-
-.apuya-filter-toggle:hover,
-.apuya-filter-toggle[aria-expanded="true"] {
-  background: #087a74;
-  box-shadow: 0 2px 7px rgba(0, 92, 86, .2);
-}
-
-.apuya-filter-toggle:focus-visible {
-  outline: 3px solid rgba(0, 169, 158, .25);
-  outline-offset: 2px;
-}
-
-.apuya-filter-toggle:disabled {
-  cursor: not-allowed;
-  opacity: 0.62;
-}
-
-.apuya-filter-toggle svg {
-  width: 19px;
-  height: 19px;
-}
-
-.apuya-filter-panel {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  width: 370px;
-  max-width: calc(100vw - 30px);
-  padding: 16px;
-  background: #ffffff;
-  color: #24514e;
-  border: 1px solid #c5e5e2;
-  border-radius: 7px;
-  box-shadow: 0 12px 32px rgba(16, 65, 61, .2);
-  z-index: 9999;
-}
-
-.apuya-filter-panel[hidden] {
-  display: none !important;
-}
-
-.apuya-filter-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-  color: #087c76;
-  font-size: 13px;
-}
-
-.apuya-filter-title button {
-  border: 0;
-  background: transparent;
-  color: #078d85;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.apuya-filter-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.apuya-filter-grid label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.apuya-filter-grid label span {
-  color: #4d7773;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.apuya-filter-grid select {
-  appearance: none;
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  width: 100%;
-  height: 36px;
-  padding: 7px 32px 7px 9px;
-  border: 1px solid #8ed3cd;
-  border-radius: 5px;
-  background-color: #eafffc;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'><path d='M6 9l6 6 6-6' fill='none' stroke='%23006b65' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 16px 16px;
-  color: #24514e;
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 1.35;
-  outline: none;
-}
-
-.apuya-filter-grid select::picker-icon {
-  display: none;
-}
-
-.apuya-filter-grid select:open {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24'><path d='M6 15l6-6 6 6' fill='none' stroke='%23006b65' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-}
-
-.apuya-filter-grid select:focus {
-  border-color: #078d85;
-  box-shadow: 0 0 0 2px rgba(0, 141, 133, .12);
-}
-
-.apuya-filter-grid select:disabled {
+.apuya-branch-select:disabled {
   background-color: #edf4f3;
   background-image: none;
-  padding-right: 9px;
+  padding-right: 14px;
   color: #65817e;
   cursor: not-allowed;
 }
 
-.apuya-filter-date {
-  grid-column: 1 / -1;
-}
-
-.apuya-filter-message {
-  margin: 12px 0 0;
-  color: #68817e;
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.apuya-filter-footer {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 13px;
-}
-
-.apuya-filter-footer button {
-  min-height: 34px;
-  padding: 0 16px;
-  border: 1px solid #078d85;
-  border-radius: 5px;
-  background: #078d85;
-  color: #ffffff;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.apuya-filter-footer button:hover {
-  background: #08756f;
-}
-
-@media (max-width: 600px) {
-  .apuya-filter-panel {
-    right: 0;
-    width: min(360px, calc(100vw - 24px));
+@media (max-width: 720px) {
+  .toolbar-filters {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
-  .apuya-filter-grid {
+  .apuya-filter-root,
+  .apuya-branch-select,
+  .toolbar-filters > .select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .toolbar-filters {
     grid-template-columns: 1fr;
-  }
-
-  .apuya-filter-date {
-    grid-column: auto;
   }
 }

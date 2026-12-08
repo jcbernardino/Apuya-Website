@@ -123,127 +123,37 @@
     root.className = "apuya-filter-root";
 
     root.innerHTML = `
-      <button
-        type="button"
-        id="apuyaFilterToggle"
-        class="apuya-filter-toggle"
-        aria-label="Open filters"
-        aria-expanded="false"
-        aria-controls="apuyaFilterPanel"
-        title="Filter records"
+      <select
+        id="apuyaBranch"
+        class="select apuya-branch-select is-placeholder"
+        aria-label="Filter by branch"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 6h16M7 12h10m-7 6h4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"/>
-          <circle cx="8" cy="6" r="1.4" fill="currentColor"/>
-          <circle cx="15" cy="12" r="1.4" fill="currentColor"/>
-          <circle cx="11" cy="18" r="1.4" fill="currentColor"/>
-        </svg>
-      </button>
-
-      <div
-        id="apuyaFilterPanel"
-        class="apuya-filter-panel"
-        hidden
-      >
-        <div class="apuya-filter-title">
-          <strong>Filter</strong>
-          <button type="button" id="apuyaFilterReset">
-            Reset
-          </button>
-        </div>
-
-        <div class="apuya-filter-grid">
-          <label>
-            <span>Province</span>
-            <select id="apuyaProvince" disabled aria-label="Province fixed to Camarines Norte">
-              <option value="${escapeHTML(FILTER_PROVINCE)}" selected>${escapeHTML(FILTER_PROVINCE)}</option>
-            </select>
-          </label>
-
-          <label>
-            <span>Branch</span>
-            <select id="apuyaBranch">
-              <option value="">All Branches</option>
-              ${BRANCHES.map(item =>
-                `<option value="${escapeHTML(item.name)}">${escapeHTML(catalog.branchOptionLabel(item.name))}</option>`
-              ).join("")}
-            </select>
-          </label>
-
-          <label class="apuya-filter-date">
-            <span>Date Range</span>
-            <select id="apuyaDateRange">
-              <option value="">All Dates</option>
-              <option value="today">Today</option>
-              <option value="week">This Week</option>
-              <option value="7d">Last 7 Days</option>
-              <option value="30d">Last 30 Days</option>
-              <option value="month">This Month</option>
-            </select>
-          </label>
-        </div>
-
-        <p id="apuyaFilterMessage" class="apuya-filter-message">
-          Choose your filters and click Apply.
-        </p>
-
-        <div class="apuya-filter-footer">
-          <button type="button" id="apuyaFilterApply">
-            Apply Filters
-          </button>
-        </div>
-      </div>
+        <option value="">All Branches</option>
+        ${BRANCHES.map(item =>
+          `<option value="${escapeHTML(item.name)}">${escapeHTML(catalog.branchOptionLabel(item.name))}</option>`
+        ).join("")}
+      </select>
     `;
 
-    // Keep the filter beside the search control in every filter-enabled module.
-    const searchBox = searchInput?.closest(".search, .search-box");
+    // Place the inline Branch selector cleanly beside the Date Range selector on the right.
+    if (dateSelect && dateSelect.parentElement) {
+      let filterGroup = dateSelect.closest(".toolbar-filters");
 
-    if (searchBox) {
-      let searchGroup = searchBox.closest(".toolbar-search-group");
-
-      if (!searchGroup) {
-        searchGroup = document.createElement("div");
-        searchGroup.className = "toolbar-search-group";
-        searchBox.parentElement.insertBefore(searchGroup, searchBox);
-        searchGroup.appendChild(searchBox);
+      if (!filterGroup) {
+        filterGroup = document.createElement("div");
+        filterGroup.className = "toolbar-filters";
+        dateSelect.parentElement.insertBefore(filterGroup, dateSelect);
+        filterGroup.appendChild(root);
+        filterGroup.appendChild(dateSelect);
+      } else {
+        filterGroup.insertBefore(root, dateSelect);
       }
-
-      searchGroup.appendChild(root);
-    } else if (dateSelect) {
-      dateSelect.insertAdjacentElement("beforebegin", root);
     } else {
       toolbar.appendChild(root);
     }
 
-    const $ = id => document.getElementById(id);
-
-    const toggle = $("apuyaFilterToggle");
-    const panel = $("apuyaFilterPanel");
-    const sidebar =
-      document.getElementById("sidebar") ||
-      document.getElementById("branchSidebar");
-
-    toggle.disabled = Boolean(sidebar && sidebar.classList.contains("is-open"));
-
-    const provinceSelect = $("apuyaProvince");
-    provinceSelect.value = FILTER_PROVINCE;
-    provinceSelect.disabled = true;
-    const branchSelect = $("apuyaBranch");
-    const dateFilter = $("apuyaDateRange");
-    const message = $("apuyaFilterMessage");
+    const branchSelect = document.getElementById("apuyaBranch");
     let customDateBounds = null;
-
-    function syncToolbarDateSelect(value) {
-      if (!dateSelect) return;
-      const target = String(value || "");
-      const hasOption = Array.from(dateSelect.options || []).some(opt => opt.value === target);
-      dateSelect.value = hasOption ? target : "";
-      dateSelect.classList.toggle("is-placeholder", dateSelect.value === "");
-    }
 
     const { role, branch } = getRoleAndUser();
     const assignedBranch = catalog.branchLabel(branch);
@@ -264,22 +174,19 @@
 
       branchSelect.value = assignedBranch;
       branchSelect.disabled = true;
+      branchSelect.classList.remove("is-placeholder");
     } else if (!isOwner) {
       // Fail closed if role data is unavailable.
-      provinceSelect.disabled = true;
       branchSelect.disabled = true;
-
-      message.textContent =
-        "Account role could not be verified. Please reload or contact the administrator.";
     }
 
     function getSelectedFilters() {
       return {
-        province: provinceSelect.value,
+        province: FILTER_PROVINCE,
         branch: isBranchLimited && assignedBranch
           ? assignedBranch
           : branchSelect.value,
-        date: dateFilter.value,
+        date: dateSelect ? String(dateSelect.value || "").trim() : "",
         search: normalize(searchInput?.value || "")
       };
     }
@@ -385,8 +292,7 @@
     }
 
     function updateMessageCount(unmanagedRecords) {
-      message.textContent =
-        `${countVisibleRecords(unmanagedRecords)} matching record(s) displayed.`;
+      root.dataset.visibleCount = String(countVisibleRecords(unmanagedRecords));
     }
 
     function applyFilters(source) {
@@ -413,57 +319,24 @@
       return selected;
     }
 
-    toggle.addEventListener("click", () => {
-      const willOpen = panel.hidden;
-
-      if (willOpen) {
-        updateMessageCount();
-      }
-
-      panel.hidden = !willOpen;
-
-      toggle.setAttribute(
-        "aria-expanded",
-        String(willOpen)
-      );
-    });
-
-    $("apuyaFilterApply").addEventListener("click", () => {
-      customDateBounds = null;
-      syncToolbarDateSelect(dateFilter.value);
-      applyFilters("panel-apply");
-
-      panel.hidden = true;
-      toggle.setAttribute("aria-expanded", "false");
-    });
-
-    $("apuyaFilterReset").addEventListener("click", () => {
-      if (isOwner) {
-        branchSelect.value = "";
-      }
-
-      dateFilter.value = "";
-      customDateBounds = null;
-      syncToolbarDateSelect("");
-
-      if (isBranchLimited && assignedBranch) {
-        branchSelect.value = assignedBranch;
-      }
-
-      applyFilters("panel-reset");
-    });
+    // Inline Branch selector applies immediately on change.
+    if (branchSelect) {
+      branchSelect.addEventListener("change", () => {
+        branchSelect.classList.toggle("is-placeholder", branchSelect.value === "");
+        applyFilters("branch-select");
+      });
+    }
 
     // Search updates results immediately.
     if (searchInput) {
       searchInput.addEventListener("input", () => applyFilters("search"));
     }
 
-    // Keep the existing date dropdown working too.
+    // Single Date Range dropdown updates results immediately.
     if (dateSelect) {
       dateSelect.addEventListener("change", () => {
         if (dateSelect.value === "custom" || dateSelect.value === "custom-applied") return;
         customDateBounds = null;
-        dateFilter.value = dateSelect.value;
         applyFilters("date-select");
       });
     }
@@ -476,16 +349,7 @@
       const end = new Date(detail.end);
       end.setHours(23, 59, 59, 999);
       customDateBounds = { start, end };
-      dateFilter.value = "";
       applyFilters("custom-date");
-    });
-
-    // Close when clicking outside the dropdown.
-    document.addEventListener("click", event => {
-      if (!root.contains(event.target)) {
-        panel.hidden = true;
-        toggle.setAttribute("aria-expanded", "false");
-      }
     });
 
     window.ApuyaFilters = {

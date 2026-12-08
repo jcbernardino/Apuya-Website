@@ -73,10 +73,10 @@ test("inventory-tanks.html removes hardcoded confidence chips, adds favicon, man
 
   for (const asset of [
     "css/inventory.css?v=20261207-inventory-header-v2",
-    "css/filters.css?v=20261207-filter-layer-v1",
+    "css/filters.css?v=20261208-inline-toolbar-v1",
     "js/data.js?v=20261208-polish-v1",
     "js/inventory.js?v=20261208-polish-v1",
-    "js/filters.js?v=20261207-filter-layer-v1",
+    "js/filters.js?v=20261208-inline-toolbar-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
   }

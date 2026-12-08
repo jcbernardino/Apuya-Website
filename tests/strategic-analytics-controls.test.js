@@ -301,6 +301,9 @@ test("filters.css layers .apuya-filter-root above card headers and filters.js co
 
   const filtersJs = fs.readFileSync(path.join(PUBLIC_JS, "filters.js"), "utf8");
   assert.match(filtersJs, /\[data-filter-managed\] \[data-filter-item\]/);
+  assert.match(filtersJs, /id="apuyaBranch"/);
+  assert.doesNotMatch(filtersJs, /id="apuyaDateRange"/, "filters.js must not duplicate the toolbar Date Range select");
+  assert.doesNotMatch(filtersJs, /id="apuyaFilterPanel"/, "filters.js should render inline Branch select without redundant popup panel");
   const dispatchIdx = filtersJs.indexOf('new CustomEvent("apuya:filters-applied"');
   const countIdx = filtersJs.indexOf("updateMessageCount(records)");
   assert.ok(dispatchIdx > 0 && countIdx > dispatchIdx, "filters.js must update visible count after dispatching apuya:filters-applied");

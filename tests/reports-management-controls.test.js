@@ -70,11 +70,11 @@ test("reports-management.html adds favicon, updated cache-busters, managed filte
   for (const asset of [
     "css/portal.css?v=20261208-reports-polish-v1",
     "css/reports.css?v=20261208-reports-filter-v2",
-    "css/filters.css?v=20261207-filter-layer-v1",
+    "css/filters.css?v=20261208-inline-toolbar-v1",
     "js/data.js?v=20261208-polish-v1",
     "js/portal.js?v=20261208-reports-polish-v1",
     "js/reports.js?v=20261208-reports-filter-v3",
-    "js/filters.js?v=20261207-filter-layer-v1",
+    "js/filters.js?v=20261208-inline-toolbar-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
   }
