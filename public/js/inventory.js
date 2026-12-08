@@ -570,6 +570,11 @@
     const productPicker = createPagedPicker(productFilter, "Filter IMS inventory by product");
     productPicker.element.classList.add("ims-product-picker");
     actions.append(productPicker.element, badge("Synced IMS · Read only", "badge-teal"));
+    const colsBtn = el("button", "ims-cols-toggle", "All columns (16)");
+    colsBtn.type = "button";
+    colsBtn.id = "imsInventoryColsBtn";
+    colsBtn.setAttribute("aria-pressed", "false");
+    colsBtn.setAttribute("aria-controls", "imsInventoryWrap");
     const refresh = el("button", "btn-add ims-inventory-refresh");
     refresh.type = "button";
     refresh.id = "imsInventoryRefreshBtn";
@@ -582,7 +587,7 @@
     fsBtn.setAttribute("aria-label", "Open IMS inventory entries in full screen");
     fsBtn.dataset.tooltip = "View full screen";
     fsBtn.innerHTML = EXPAND_ICON;
-    actions.append(refresh, fsBtn);
+    actions.append(colsBtn, refresh, fsBtn);
     heading.append(title, actions);
 
     const card = el("section", "card");
@@ -594,6 +599,12 @@
     const wrap = el("div", "table-wrap ims-inventory-table-wrap");
     wrap.id = "imsInventoryWrap";
     wrap.setAttribute("data-filter-managed", "inventory-ims");
+    colsBtn.addEventListener("click", () => {
+      const expanded = wrap.classList.toggle("is-expanded-cols");
+      colsBtn.setAttribute("aria-pressed", String(expanded));
+      colsBtn.textContent = expanded ? "Compact view (8)" : "All columns (16)";
+      if (!expanded) wrap.scrollLeft = 0;
+    });
     const table = el("table", "data-table");
     const caption = el("caption", "sr-only", "Read-only IMS inventory summary. Calculated empties are sold minus borrowed tanks plus returned tanks; TOWNPO and FIESTA are grouped together.");
     const thead = el("thead");

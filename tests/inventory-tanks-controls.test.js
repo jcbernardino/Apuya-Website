@@ -72,10 +72,10 @@ test("inventory-tanks.html removes hardcoded confidence chips, adds favicon, man
   assert.ok(html.includes('id="tripSummaryChip"'), "Missing #tripSummaryChip");
 
   for (const asset of [
-    "css/inventory.css?v=20261208-ims-entries-polish-v2",
+    "css/inventory.css?v=20261208-ims-compact-v1",
     "css/filters.css?v=20261208-inline-toolbar-v1",
     "js/data.js?v=20261208-polish-v1",
-    "js/inventory.js?v=20261208-polish-v1",
+    "js/inventory.js?v=20261208-ims-compact-v1",
     "js/filters.js?v=20261208-inline-toolbar-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
@@ -312,9 +312,14 @@ test("inventory.js groups FIESTA/TOWNPO with tank_transactions, calculates empti
   handle.destroy();
 });
 
-test("inventory.css polishes IMS Inventory Entries with sticky Product/Branch columns and scrollbar spacing", () => {
+test("inventory.css and inventory.js provide spacious 8-column compact view and 16-column expanded sticky toggle", () => {
   const css = fs.readFileSync(path.join(__dirname, "..", "public", "css", "inventory.css"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "..", "public", "js", "inventory.js"), "utf8");
   assert.match(css, /\.ims-inventory-table-wrap\s*\{[^}]*scrollbar-gutter:\s*stable/s);
-  assert.match(css, /\.ims-inventory-table-wrap\s+tbody\s+td:not\(\[colspan\]\):nth-child\(1\)[\s\S]*position:\s*sticky;[\s\S]*left:\s*0;/);
-  assert.match(css, /\.ims-inventory-table-wrap\s+tbody\s+td:not\(\[colspan\]\):nth-child\(2\)[\s\S]*position:\s*sticky;/);
+  assert.match(css, /\.ims-inventory-table-wrap:not\(\.is-expanded-cols\)\s*\{[^}]*overflow-x:\s*hidden/s);
+  assert.match(css, /\.ims-inventory-table-wrap\.is-expanded-cols\s+\.data-table\s*\{[^}]*min-width:\s*1560px/s);
+  assert.match(css, /\.ims-inventory-table-wrap\.is-expanded-cols\s+tbody\s+td:not\(\[colspan\]\):nth-child\(1\)[\s\S]*position:\s*sticky;[\s\S]*left:\s*0;/);
+  assert.match(css, /\.ims-inventory-table-wrap\.is-expanded-cols\s+tbody\s+td:not\(\[colspan\]\):nth-child\(2\)[\s\S]*position:\s*sticky;[\s\S]*left:\s*136px;/);
+  assert.match(js, /id\s*=\s*"imsInventoryColsBtn"/);
+  assert.match(js, /is-expanded-cols/);
 });
