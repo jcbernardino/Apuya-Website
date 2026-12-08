@@ -264,7 +264,7 @@ function renderChart(branch, forecast) {
   const H = 340;
   const L = 56;
   const R = 980;
-  const T = 58;
+  const T = 76;
   const B = 278;
   const xPad = 28;
   const X = (index) => L + xPad + index * ((R - L - 2 * xPad) / (labels.length - 1));
@@ -297,9 +297,9 @@ function renderChart(branch, forecast) {
       class: "ch-axis-text", x: X(index), y: B + 22, "text-anchor": "middle", "font-weight": index === TODAY_INDEX ? 700 : 400,
     }, label));
   });
-  svg.appendChild(svgEl("line", { class: "ch-today", x1: X(TODAY_INDEX), x2: X(TODAY_INDEX), y1: 16, y2: B }));
-  svg.appendChild(svgEl("text", { class: "ch-zone-text", x: (L + X(TODAY_INDEX)) / 2, y: 40, "text-anchor": "middle" }, "HISTORICAL (Actual)"));
-  svg.appendChild(svgEl("text", { class: "ch-zone-text", x: (X(TODAY_INDEX) + R) / 2, y: 40, "text-anchor": "middle" }, "FORECAST (Projected)"));
+  svg.appendChild(svgEl("line", { class: "ch-today", x1: X(TODAY_INDEX), x2: X(TODAY_INDEX), y1: 10, y2: B }));
+  svg.appendChild(svgEl("text", { class: "ch-zone-text", x: (L + X(TODAY_INDEX)) / 2, y: 24, "text-anchor": "middle" }, "HISTORICAL (Actual)"));
+  svg.appendChild(svgEl("text", { class: "ch-zone-text", x: (X(TODAY_INDEX) + R) / 2, y: 24, "text-anchor": "middle" }, "FORECAST (Projected)"));
 
   const pathForPoints = (points, splitGaps) => {
     let path = "";
@@ -354,16 +354,16 @@ function renderChart(branch, forecast) {
     : "";
   if (details) details.textContent = defaultDetail;
   const peakEntries = (peakActual ? [{ point: peakActual, type: "actual" }] : []).concat([{ point: peakForecast, type: "forecast" }]);
-  const peakGap = 20;
+  const peakGap = 16;
   const peakCallouts = peakEntries.map(({ point, type }) => {
     const labelWidth = 166;
-    const labelHeight = 44;
+    const labelHeight = 42;
     const pointX = X(point[0]);
     const pointY = Y(point[1]);
     const labelX = Math.max(L + 4, Math.min(R - labelWidth - 4, pointX - labelWidth / 2));
-    const above = pointY >= T + labelHeight + peakGap + 4;
+    const above = pointY >= 36 + labelHeight + peakGap;
     const labelY = above
-      ? pointY - labelHeight - peakGap
+      ? Math.max(34, pointY - labelHeight - peakGap)
       : Math.min(B - labelHeight - 10, pointY + peakGap);
     return { point, type, pointX, pointY, labelX, labelY, labelWidth, labelHeight, above };
   });
@@ -381,7 +381,7 @@ function renderChart(branch, forecast) {
         const flipCard = rightCard.type === "forecast" ? rightCard : leftCard;
         flipCard.above = !flipCard.above;
         flipCard.labelY = flipCard.above
-          ? Math.max(T + 4, flipCard.pointY - flipCard.labelHeight - peakGap)
+          ? Math.max(34, flipCard.pointY - flipCard.labelHeight - peakGap)
           : Math.min(B - flipCard.labelHeight - 10, flipCard.pointY + peakGap);
       }
     }
@@ -482,8 +482,8 @@ function renderChart(branch, forecast) {
     const label = svgEl("g", { class: "ch-peak-callout ch-peak-callout-" + type, "aria-hidden": "true" });
     label.appendChild(svgEl("rect", { class: "ch-peak-card", x: labelX.toFixed(1), y: labelY.toFixed(1), width: labelWidth, height: labelHeight, rx: 8 }));
     label.appendChild(svgEl("rect", { class: "ch-peak-accent ch-peak-accent-" + type, x: (labelX + 14).toFixed(1), y: (labelY + 1).toFixed(1), width: labelWidth - 28, height: 3, rx: 1.5 }));
-    label.appendChild(svgEl("text", { class: "ch-peak-title", x: centerX, y: (labelY + 18).toFixed(1), "text-anchor": "middle" }, (type === "actual" ? "Actual" : "Forecast") + " peak"));
-    label.appendChild(svgEl("text", { class: "ch-peak-value", x: centerX, y: (labelY + 35).toFixed(1), "text-anchor": "middle" }, (type === "actual" ? formatDemand(point[1]) : formatForecastUnits(point[1])) + " units · " + labels[Math.round(point[0])]));
+    label.appendChild(svgEl("text", { class: "ch-peak-title", x: centerX, y: (labelY + 17).toFixed(1), "text-anchor": "middle" }, (type === "actual" ? "Actual" : "Forecast") + " peak"));
+    label.appendChild(svgEl("text", { class: "ch-peak-value", x: centerX, y: (labelY + 33).toFixed(1), "text-anchor": "middle" }, (type === "actual" ? formatDemand(point[1]) : formatForecastUnits(point[1])) + " units · " + labels[Math.round(point[0])]));
     svg.appendChild(label);
   });
 

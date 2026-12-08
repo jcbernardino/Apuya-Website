@@ -275,6 +275,15 @@ test("renderChart renders continuous Actual Dec 1-Today and Forecast Dec 8-14 wi
   })).sort((a, b) => a.x - b.x);
   const overlaps = c1.x + c1.w > c2.x && Math.abs(c1.y - c2.y) < c1.h;
   assert.equal(overlaps, false, "Actual and Forecast peak callout cards must not overlap");
+  // Neither peak card should cover any rendered data point dot
+  for (const card of [c1, c2]) {
+    for (const pt of points) {
+      const px = Number(pt.getAttribute("cx"));
+      const py = Number(pt.getAttribute("cy"));
+      const covered = px >= card.x - 4 && px <= card.x + card.w + 4 && py >= card.y - 4 && py <= card.y + card.h + 4;
+      assert.equal(covered, false, `Peak card (${card.x},${card.y}) must not cover data point (${px},${py})`);
+    }
+  }
 });
 
 test("renderChart bridges missing Dec 6-7 with Estimated points, sold-quantities copy, and no duplicate Today vertex", () => {
