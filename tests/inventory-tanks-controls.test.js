@@ -72,8 +72,8 @@ test("inventory-tanks.html removes hardcoded confidence chips, adds favicon, man
   assert.ok(html.includes('id="tripSummaryChip"'), "Missing #tripSummaryChip");
 
   for (const asset of [
-    "css/inventory.css?v=20261208-ims-compact-v1",
-    "css/filters.css?v=20261208-inline-toolbar-v1",
+    "css/inventory.css?v=20261208-ims-compact-v2",
+    "css/filters.css?v=20261208-inline-toolbar-v2",
     "js/data.js?v=20261208-polish-v1",
     "js/inventory.js?v=20261208-ims-compact-v1",
     "js/filters.js?v=20261208-inline-toolbar-v1",
@@ -322,4 +322,5 @@ test("inventory.css and inventory.js provide spacious 8-column compact view and 
   assert.match(css, /\.ims-inventory-table-wrap\.is-expanded-cols\s+tbody\s+td:not\(\[colspan\]\):nth-child\(2\)[\s\S]*position:\s*sticky;[\s\S]*left:\s*136px;/);
   assert.match(js, /id\s*=\s*"imsInventoryColsBtn"/);
   assert.match(js, /is-expanded-cols/);
+  assert.match(css, /@media\s*\(max-width:\s*640px\)[\s\S]*\.head-actions\s+\.chip[\s\S]*white-space:\s*normal/);
 });

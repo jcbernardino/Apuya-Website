@@ -298,6 +298,7 @@ test("filters.css layers .apuya-filter-root above card headers and filters.js co
   assert.ok(zMatch, "Missing z-index on .apuya-filter-root");
   const z = Number(zMatch[1]);
   assert.ok(z > 8 && z < 10, "Expected .apuya-filter-root z-index=9 (above KPI hover 8 & headers 3, below topbar 10), got " + z);
+  assert.match(filtersCss, /@media\s*\(min-width:\s*721px\)\s+and\s+\(max-width:\s*1024px\)[\s\S]*\.toolbar-filters[\s\S]*flex-wrap:\s*nowrap/);
 
   const filtersJs = fs.readFileSync(path.join(PUBLIC_JS, "filters.js"), "utf8");
   assert.match(filtersJs, /\[data-filter-managed\] \[data-filter-item\]/);

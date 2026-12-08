@@ -33,6 +33,26 @@
   cursor: not-allowed;
 }
 
+@media (min-width: 721px) and (max-width: 1024px) {
+  .toolbar {
+    flex-wrap: nowrap;
+  }
+
+  .toolbar > .search {
+    flex: 1 1 180px;
+    min-width: 160px;
+  }
+
+  .toolbar-filters {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+
+  .apuya-branch-select {
+    min-width: 150px;
+  }
+}
+
 @media (max-width: 720px) {
   .toolbar-filters {
     width: 100%;

@@ -908,6 +908,19 @@ body.inventory-fullscreen-open { overflow:hidden; }
   .tank-table-card { height:350px; }
 }
 
+@media (max-width: 640px) {
+  .head-actions {
+    justify-content: flex-start;
+    max-width: 100%;
+  }
+  .head-actions .chip {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+}
+
 @media (max-width: 520px) {
   .fm-grid {
     grid-template-columns: 1fr;
