@@ -107,14 +107,11 @@ input {
 
 .profile-topbar-logo {
   display: block;
-  width: clamp(132px, 15vw, 178px);
-  max-width: 44%;
+  width: clamp(148px, 16vw, 200px);
+  max-width: 48%;
   height: auto;
   flex: 0 1 auto;
-  padding: 5px 12px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 2px 10px rgba(0, 40, 38, 0.16);
+  background: transparent;
   object-fit: contain;
 }
 

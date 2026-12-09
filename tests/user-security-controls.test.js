@@ -101,7 +101,7 @@ test("security.css fixes stray syntax error before .role-card and layers tooltip
   assert.match(css, /\.log-wrap \.data-table tbody td:nth-child\(3\)\s*\{[^}]*white-space:\s*normal;/);
 
   const profileCss = fs.readFileSync(path.join(PUBLIC_CSS, "profile.css"), "utf8");
-  assert.match(profileCss, /\.profile-topbar-logo\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.94\);/);
+  assert.match(profileCss, /\.profile-topbar-logo\s*\{[^}]*background:\s*transparent;/);
 });
 
 test("security.js computes log date bounds, syncs topbar filters, cleans up realtime on pagehide, and toggles fullscreen cleanly", async () => {
