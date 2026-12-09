@@ -728,8 +728,8 @@ body.analytics-fullscreen-open {
 
 .cluster-map-layout {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(210px, 3fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  gap: 14px;
   align-items: stretch;
 }
 
@@ -739,87 +739,87 @@ body.analytics-fullscreen-open {
   display: flex;
   min-height: 0;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  overflow: hidden;
-  padding: 9px;
+  justify-content: flex-start;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 12px;
   border: 1px solid var(--soft-line);
-  border-radius: 7px;
-  background: #e9f9f7;
+  border-radius: 10px;
+  background: #effbfa;
 }
 
-#clusterMapControls { display: grid; flex: 0 0 auto; gap: 5px; }
+#clusterMapControls { display: grid; flex: 0 0 auto; gap: 8px; }
 #deliveryMapLegend { flex: 0 0 auto; }
 
 .cluster-map-sidebar .map-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
+  gap: 6px;
   margin: 0;
 }
 
 .cluster-map-sidebar .map-action {
   width: 100%;
   min-width: 0;
-  padding: 6px 4px;
-  font-size: 10px;
-  line-height: 1.15;
+  padding: 7px 6px;
+  font-size: 11px;
+  line-height: 1.2;
 }
 
 .cluster-map-sidebar .cluster-priority-legend,
 .cluster-map-sidebar .map-legend {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
-  gap: 5px 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px 10px;
   margin: 0;
 }
 
-.cluster-map-sidebar .cluster-priority-legend { padding-top: 5px; border-top: 1px solid var(--soft-line); }
-.cluster-map-sidebar .map-legend { padding-top: 6px; border-top: 1px solid var(--soft-line); }
-.cluster-map-sidebar .map-legend-title { grid-column: 1 / -1; margin: 0; }
-.cluster-map-sidebar .cluster-priority-item { font-size: 10px; gap: 4px; white-space: nowrap; }
+.cluster-map-sidebar .cluster-priority-legend { padding-top: 8px; border-top: 1px solid var(--soft-line); }
+.cluster-map-sidebar .map-legend { padding-top: 8px; border-top: 1px solid var(--soft-line); }
+.cluster-map-sidebar .map-legend-title { grid-column: 1 / -1; margin: 0 0 2px; font-size: 11px; }
+.cluster-map-sidebar .cluster-priority-item { font-size: 11px; gap: 6px; white-space: nowrap; }
 .cluster-map-sidebar .cluster-priority-dot { width: 10px; height: 10px; }
-.cluster-map-sidebar .map-legend-hint { line-height: 1.2; font-size: 9px; }
-.cluster-map-sidebar .map-legend .lg { gap: 4px; font-size: 9.5px; line-height: 1.2; }
-.cluster-map-sidebar .map-legend .rider-key { align-items: center; }
-.cluster-map-sidebar .map-vehicle-count { grid-column: 1 / -1; display: block; width: 100%; padding: 5px 7px; }
+.cluster-map-sidebar .map-legend-hint { display: none; }
+.cluster-map-sidebar .map-legend .lg { gap: 6px; font-size: 11px; line-height: 1.25; }
+.cluster-map-sidebar .map-legend .rider-key { grid-column: 1 / -1; align-items: center; }
+.cluster-map-sidebar .map-vehicle-count { grid-column: 1 / -1; display: block; width: 100%; padding: 6px 8px; font-size: 11px; }
 
 .cluster-map-sidebar .map-accuracy-note {
   margin: 0;
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--soft-line);
 }
 
 .cluster-map-sidebar .cluster-detail-panel {
   grid-template-columns: minmax(0, 1fr);
-  gap: 7px;
+  gap: 8px;
   margin: 0;
-  padding: 8px;
+  padding: 10px;
 }
 
-.cluster-map-sidebar .cluster-detail-summary { align-items: center; gap: 7px; }
-.cluster-map-sidebar .cluster-detail-code { width: 32px; height: 32px; border-radius: 8px; font-size: 10px; }
-.cluster-map-sidebar .cluster-detail-eyebrow { font-size: 8px; }
-.cluster-map-sidebar .cluster-detail-copy h4 { font-size: 12px; }
-.cluster-map-sidebar .cluster-detail-copy p { font-size: 9px; line-height: 1.25; }
-.cluster-map-sidebar .cluster-detail-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.cluster-map-sidebar .cluster-detail-summary { align-items: center; gap: 8px; }
+.cluster-map-sidebar .cluster-detail-code { width: 34px; height: 34px; border-radius: 8px; font-size: 11px; }
+.cluster-map-sidebar .cluster-detail-eyebrow { font-size: 9px; }
+.cluster-map-sidebar .cluster-detail-copy h4 { font-size: 13px; }
+.cluster-map-sidebar .cluster-detail-copy p { font-size: 10.5px; line-height: 1.3; }
+.cluster-map-sidebar .cluster-detail-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .cluster-map-sidebar .cluster-detail-metric {
   min-height: 0;
-  gap: 3px;
-  padding: 6px;
+  gap: 4px;
+  padding: 7px 6px;
 }
-.cluster-map-sidebar .cluster-detail-metric > span { white-space: normal; font-size: 8px; line-height: 1.15; }
-.cluster-map-sidebar .cluster-detail-metric > strong { flex: 0 0 auto; font-size: 11px; }
+.cluster-map-sidebar .cluster-detail-metric > span { white-space: normal; font-size: 9px; line-height: 1.2; }
+.cluster-map-sidebar .cluster-detail-metric > strong { flex: 0 0 auto; font-size: 11.5px; }
 
 .cluster-map-sidebar .cl-btns {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
+  gap: 6px;
   margin-top: 2px;
 }
 
-.cluster-map-sidebar .cl-btn { min-width: 0; width: 100%; padding: 6px 4px; font-size: 10px; }
+.cluster-map-sidebar .cl-btn { min-width: 0; width: 100%; padding: 7px 6px; font-size: 11px; }
 
 .map-actions {
   display: flex;
@@ -1214,6 +1214,9 @@ body.analytics-fullscreen-open {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  max-height: 410px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .rec-card {

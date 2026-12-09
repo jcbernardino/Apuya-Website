@@ -73,7 +73,7 @@ test("reports-management.html adds favicon, updated cache-busters, managed filte
     "css/filters.css?v=20261208-inline-toolbar-v2",
     "js/data.js?v=20261208-polish-v1",
     "js/portal.js?v=20261208-reports-polish-v1",
-    "js/reports.js?v=20261208-reports-filter-v3",
+    "js/reports.js?v=20261209-pdf-inventory-v1",
     "js/filters.js?v=20261208-inline-toolbar-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
@@ -235,11 +235,17 @@ test("reports.js formats integer projections, normalizes branch filtering, debou
   assert.equal(imsFallback.source, "ims");
   assert.equal(imsFallback.rows.length, 3);
   const sanFelipeRow = imsFallback.rows.find((r) => r[1] === "SAN_FELIPE");
-  assert.deepEqual(Array.from(sanFelipeRow), ["TOWN GRIPO", "SAN_FELIPE", "--", "5", "3", "0", "--", "Not counted", "20", "Critical"]);
+  assert.deepEqual(Array.from(sanFelipeRow), ["TOWN GRIPO", "SAN_FELIPE", "IMS-20261207", "5", "3", "0", "0", "Matched 0", "20", "Critical"]);
   const daetRow = imsFallback.rows.find((r) => r[1] === "Daet");
-  assert.deepEqual(Array.from(daetRow), ["T-GASUL", "Daet", "--", "100", "15", "15", "--", "Not counted", "20", "Watch"]);
+  assert.deepEqual(Array.from(daetRow), ["T-GASUL", "Daet", "IMS-20261207", "100", "15", "15", "15", "Matched 0", "20", "Watch"]);
   const basudRow = imsFallback.rows.find((r) => r[1] === "Basud");
-  assert.deepEqual(Array.from(basudRow), ["T-GASUL", "Basud", "--", "200", "0", "180", "--", "Not counted", "50", "Good"]);
+  assert.deepEqual(Array.from(basudRow), ["T-GASUL", "Basud", "IMS-20261207", "200", "0", "180", "180", "Matched 0", "50", "Good"]);
+
+  // IMS variance calculation when sold/movement fields are present
+  const varianceFallback = api.buildInventoryReportRows([], [
+    { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-08", beginning_stock: 100, added_stock: 0, refill_stock: 0, full_in: 0, full_out: 0, sold: 20, defective: 0, actual_count: 75, safety_threshold: 20 },
+  ], "All Branch");
+  assert.deepEqual(Array.from(varianceFallback.rows[0]), ["T-GASUL", "Daet", "IMS-20261208", "100", "0", "80", "75", "Shortage −5", "20", "Good"]);
 
   // Branch filter on IMS fallback normalizes aliases
   const filteredFallback = api.buildInventoryReportRows([], [

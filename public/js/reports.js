@@ -369,8 +369,8 @@
     imsEntries.forEach((entry) => {
       const branchName = String(entry && entry.branch || "").trim();
       const rawProduct = String(entry && entry.product || "").trim();
-      const remaining = Number(entry && entry.actual_count);
-      if (!branchName || !rawProduct || !Number.isFinite(remaining) || remaining < 0) return;
+      const physical = Number(entry && entry.actual_count);
+      if (!branchName || !rawProduct || !Number.isFinite(physical) || physical < 0) return;
       if (!all && normalizedBranchKey(branchName) !== branchKey) return;
       const product = catalog?.productLabel ? (catalog.productLabel(rawProduct) || rawProduct) : rawProduct;
       const key = normalizedBranchKey(branchName) + "\u0000" + product.toUpperCase();
@@ -383,12 +383,34 @@
         const beginning = Number(entry.beginning_stock);
         const added = Number(entry.added_stock);
         const refill = Number(entry.refill_stock);
+        const fullIn = Number(entry.full_in);
+        const fullOut = Number(entry.full_out);
+        const sold = Number(entry.sold);
+        const defective = Number(entry.defective);
+        const hasMovements = [entry.full_in, entry.full_out, entry.sold, entry.defective]
+          .some((v) => v != null && v !== "" && Number.isFinite(Number(v)));
+        const beginSafe = Number.isFinite(beginning) && beginning >= 0 ? beginning : 0;
+        const addedSafe = Number.isFinite(added) && added >= 0 ? added : 0;
+        const refillSafe = Number.isFinite(refill) && refill >= 0 ? refill : 0;
+        const remaining = hasMovements
+          ? Math.max(0, Math.round((
+            beginSafe + addedSafe + refillSafe
+            + (Number.isFinite(fullIn) && fullIn >= 0 ? fullIn : 0)
+            - (Number.isFinite(fullOut) && fullOut >= 0 ? fullOut : 0)
+            - (Number.isFinite(sold) && sold >= 0 ? sold : 0)
+            - (Number.isFinite(defective) && defective >= 0 ? defective : 0)
+          ) * 100) / 100)
+          : physical;
+        const rawBatch = String(entry.batch_number || "").trim();
+        const batchNumber = rawBatch || (day ? "IMS-" + day.replace(/-/g, "") : "--");
         latest.set(key, {
           product,
           branch: branchName,
-          beginning: Number.isFinite(beginning) && beginning >= 0 ? beginning : 0,
-          additional: (Number.isFinite(added) && added >= 0 ? added : 0) + (Number.isFinite(refill) && refill >= 0 ? refill : 0),
+          batchNumber,
+          beginning: beginSafe,
+          additional: addedSafe + refillSafe,
           remaining,
+          physicalCount: physical,
           safety,
           day,
           eventAt,
@@ -402,12 +424,12 @@
       rows: sorted.map((r) => [
         r.product,
         r.branch,
-        "--",
+        r.batchNumber,
         num(r.beginning),
         num(r.additional),
         num(r.remaining),
-        "--",
-        "Not counted",
+        num(r.physicalCount),
+        inventoryVariance(r),
         num(r.safety),
         stockStatus(r),
       ]),
@@ -615,7 +637,7 @@
         columns: ["Product", "Branch", "Batch #", "Beginning", "Additional", "Remaining (IMS)", "Physical Count", "Variance", "Safety Level", "Status"],
         rows: built.rows,
         note: built.source === "ims"
-          ? "Source: latest synced IMS inventory snapshot per branch and product (no manual Inventory Checker stock records entered yet). Physical Count is not yet recorded (Variance: Not counted). This is a current snapshot, so the date range does not change it."
+          ? "Source: latest synced IMS inventory snapshot per branch and product. Batch # uses the IMS entry date code when no manual Inventory Checker batch is saved; Variance compares Physical Count against Remaining (IMS). This is a current snapshot, so the date range does not change it."
           : "Uses the inventory records and variance process from Inventory & Tank Monitoring. Variance is physical count minus Remaining (IMS); records without a physical count are marked Not counted. This is a current snapshot, so the date range does not change it.",
       };
     }
@@ -760,16 +782,57 @@
         "<p>" + esc(rep.note) + "</p><table border=\"1\">" + head + body + "</table></body></html>";
       saveBlob(html, "application/vnd.ms-excel", fileName("xls"));
     } else {
-      // PDF: the browser's print dialog, limited to the report. Choose "Save as PDF".
-      document.title = "APUYA-" + rep.type + "-report";
-      document.body.classList.add("print-report");
-      const done = () => {
-        document.body.classList.remove("print-report");
-        document.title = "APUYA: DSS - Reports & Management";
-        window.removeEventListener("afterprint", done);
-      };
-      window.addEventListener("afterprint", done);
-      window.print();
+      const JsPdfCtor = window.jspdf && window.jspdf.jsPDF;
+      if (typeof JsPdfCtor !== "function") {
+        throw new Error("PDF generator is still loading or unavailable. Refresh and try again.");
+      }
+      const landscape = rep.columns.length > 6;
+      const doc = new JsPdfCtor({ orientation: landscape ? "landscape" : "portrait", unit: "pt", format: "a4" });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const margin = 36;
+
+      doc.setFillColor(0, 127, 121);
+      doc.rect(0, 0, pageWidth, 54, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(15);
+      doc.text("APUYA: DSS - " + String(rep.title || "Report"), margin, 34);
+
+      doc.setTextColor(31, 51, 50);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9.5);
+      const metaLine = "Selected dates: " + rep.rangeLabel + "   |   Branch: " + (rep.ignoresBranch ? "All Branch" : rep.branch) + "   |   Generated: " + rep.generated;
+      const metaWrapped = doc.splitTextToSize(metaLine, pageWidth - margin * 2);
+      doc.text(metaWrapped, margin, 74);
+
+      let startY = 74 + metaWrapped.length * 13 + 4;
+      if (rep.note) {
+        doc.setTextColor(92, 114, 112);
+        doc.setFontSize(8.5);
+        const noteWrapped = doc.splitTextToSize(rep.note + " (" + rep.rows.length + " rows)", pageWidth - margin * 2);
+        doc.text(noteWrapped, margin, startY);
+        startY += noteWrapped.length * 11 + 8;
+      }
+
+      if (typeof doc.autoTable === "function") {
+        doc.autoTable({
+          head: [rep.columns],
+          body: rep.rows.map((r) => r.map((c) => (c == null ? "" : String(c)))),
+          startY,
+          margin: { left: margin, right: margin, bottom: 32 },
+          styles: { fontSize: landscape ? 8 : 9, cellPadding: 5, textColor: [24, 42, 41], lineColor: [216, 232, 230], lineWidth: 0.4 },
+          headStyles: { fillColor: [45, 184, 175], textColor: [255, 255, 255], fontStyle: "bold" },
+          alternateRowStyles: { fillColor: [244, 251, 250] },
+          didDrawPage: (data) => {
+            const pageCount = doc.internal.getNumberOfPages();
+            doc.setFontSize(8);
+            doc.setTextColor(120, 140, 138);
+            doc.text("Page " + data.pageNumber + " of " + pageCount, pageWidth - margin, doc.internal.pageSize.getHeight() - 14, { align: "right" });
+          },
+        });
+      }
+
+      doc.save(fileName("pdf"));
     }
   }
 
@@ -1377,7 +1440,7 @@
       try {
         exportCurrent();
         const message = formatSel.value === "pdf"
-          ? "Print dialog opened. Choose Save as PDF to complete the export."
+          ? "PDF export started. Check your downloads."
           : (formatSel.value === "xls" ? "Excel export started. Check your downloads." : "CSV export started. Check your downloads.");
         setStatus(message, "success");
         Portal.toast(message);
