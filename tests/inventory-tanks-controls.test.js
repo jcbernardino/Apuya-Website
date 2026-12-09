@@ -72,10 +72,10 @@ test("inventory-tanks.html removes hardcoded confidence chips, adds favicon, man
   assert.ok(html.includes('id="tripSummaryChip"'), "Missing #tripSummaryChip");
 
   for (const asset of [
-    "css/inventory.css?v=20261208-ims-compact-v2",
+    "css/inventory.css?v=20261209-inv-fit-v1",
     "css/filters.css?v=20261208-inline-toolbar-v2",
     "js/data.js?v=20261208-polish-v1",
-    "js/inventory.js?v=20261209-branch-default-v1",
+    "js/inventory.js?v=20261209-inv-fit-v1",
     "js/filters.js?v=20261208-inline-toolbar-v1",
   ]) {
     assert.ok(html.includes(asset), "Missing updated asset " + asset);
@@ -261,6 +261,8 @@ test("inventory.js groups FIESTA/TOWNPO with tank_transactions, calculates empti
   assert.equal(daetDisplay.beginning, 123);
   assert.equal(daetDisplay.additional, 6);
   assert.equal(daetDisplay.remaining, 111);
+  assert.equal(daetDisplay.physicalCount, 111);
+  assert.equal(daetDisplay.batchNumber, "IMS-20261208");
   assert.equal(daetDisplay.safety, 20);
   assert.equal(daetDisplay.source, "ims");
 

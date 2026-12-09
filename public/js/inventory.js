@@ -940,8 +940,8 @@
     imsEntries.forEach((entry) => {
       const branch = String(entry && entry.branch || "").trim();
       const rawProduct = String(entry && entry.product || "").trim();
-      const remaining = Number(entry && entry.actual_count);
-      if (!branch || !rawProduct || !Number.isFinite(remaining) || remaining < 0) return;
+      const physical = Number(entry && entry.actual_count);
+      if (!branch || !rawProduct || !Number.isFinite(physical) || physical < 0) return;
       const product = catalog?.productLabel ? (catalog.productLabel(rawProduct) || rawProduct) : rawProduct;
       const key = normalizedBranchKey(branch) + "\u0000" + product.toUpperCase();
       const day = String(entry.entry_date || "").slice(0, 10);
@@ -953,16 +953,35 @@
         const beginning = Number(entry.beginning_stock);
         const added = Number(entry.added_stock);
         const refill = Number(entry.refill_stock);
+        const fullIn = Number(entry.full_in);
+        const fullOut = Number(entry.full_out);
+        const sold = Number(entry.sold);
+        const defective = Number(entry.defective);
+        const hasMovements = [entry.full_in, entry.full_out, entry.sold, entry.defective]
+          .some((v) => v != null && v !== "" && Number.isFinite(Number(v)));
+        const beginSafe = Number.isFinite(beginning) && beginning >= 0 ? beginning : 0;
+        const addedSafe = Number.isFinite(added) && added >= 0 ? added : 0;
+        const refillSafe = Number.isFinite(refill) && refill >= 0 ? refill : 0;
+        const remaining = hasMovements
+          ? Math.max(0, Math.round((
+            beginSafe + addedSafe + refillSafe
+            + (Number.isFinite(fullIn) && fullIn >= 0 ? fullIn : 0)
+            - (Number.isFinite(fullOut) && fullOut >= 0 ? fullOut : 0)
+            - (Number.isFinite(sold) && sold >= 0 ? sold : 0)
+            - (Number.isFinite(defective) && defective >= 0 ? defective : 0)
+          ) * 100) / 100)
+          : physical;
+        const rawBatch = String(entry.batch_number || "").trim();
         latest.set(key, {
           id: "ims:" + key,
           source: "ims",
           product,
           branch,
-          batchNumber: "",
-          beginning: Number.isFinite(beginning) && beginning >= 0 ? beginning : 0,
-          additional: (Number.isFinite(added) && added >= 0 ? added : 0) + (Number.isFinite(refill) && refill >= 0 ? refill : 0),
+          batchNumber: rawBatch || (day ? "IMS-" + day.replace(/-/g, "") : ""),
+          beginning: beginSafe,
+          additional: addedSafe + refillSafe,
           remaining,
-          physicalCount: null,
+          physicalCount: physical,
           safety,
           day,
           eventAt,

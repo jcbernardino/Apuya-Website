@@ -354,6 +354,21 @@
 .inv-scroll-wrap::-webkit-scrollbar-thumb,
 .ims-inventory-table-wrap::-webkit-scrollbar-thumb,
 .bullet-scroll-wrap::-webkit-scrollbar-thumb { background: var(--teal); border: 2px solid #e5f1ef; border-radius: 8px; }
+.inv-scroll-wrap .data-table {
+  width: 100%;
+  min-width: 0;
+}
+.inv-scroll-wrap .data-table th,
+.inv-scroll-wrap .data-table td {
+  padding: 9px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.inv-scroll-wrap .data-table th {
+  font-size: 10.5px;
+  white-space: normal;
+  line-height: 1.2;
+}
 .inv-scroll-wrap thead th,
 .ims-inventory-table-wrap thead th,
 .tank-table-wrap thead th {
