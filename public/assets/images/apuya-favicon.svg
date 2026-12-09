@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="apuyaFlame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#00d2ff" />
+      <stop offset="48%" stop-color="#0066ff" />
+      <stop offset="78%" stop-color="#ff2a00" />
+      <stop offset="100%" stop-color="#ffcc00" />
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="#007f79" />
+  <circle cx="32" cy="32" r="27" fill="#ffffff" />
+  <path d="M27 11c3 8 15 14 14 27 0 8-5.5 14-12.5 15.5 3.5-3.2 4.5-6.5 3.5-9.8-2.2 2.4-6.2 3.8-10.2 3.8-6.4 0-10.8-4.5-10.8-10.6 0-5.4 3.2-10.4 7-13.5-.7 3.6.7 6.3 3.2 7.5-.8-6.5 1.8-13.6 5.8-19.9Zm-1.2 22.8c-3.8 1.5-6.3 4.2-6.3 7.2 0 2.7 2.1 4.5 4.9 4.5 3.2 0 5.7-2 6.6-4.8-.9-2.7-2.6-5.1-5.2-6.9Z" fill="url(#apuyaFlame)" />
+  <path d="M40.5 38.5h12.2v4.6H45.2v2.4h6.4v4.2h-6.4v2.7h7.7v4.6H40.5V38.5Z" fill="#e51c23" opacity="0" />
+  <circle cx="46.5" cy="43.5" r="7.5" fill="#ffd400" stroke="#e51c23" stroke-width="2.2" />
+  <rect x="43.2" y="33.5" width="6.6" height="3.2" rx="1" fill="#e51c23" />
+</svg>

@@ -66,7 +66,7 @@ function makeNode(tag) {
 test("reports-management.html adds favicon, updated cache-busters, managed filter containers, search-empty notes, and 3 fullscreen buttons without title", () => {
   const html = fs.readFileSync(path.join(PUBLIC, "reports-management.html"), "utf8");
 
-  assert.match(html, /<link rel="icon" href="assets\/images\/apuya-logo-dss\.svg"/);
+  assert.match(html, /<link rel="icon" href="assets\/images\/apuya-favicon\.svg"/);
   for (const asset of [
     "css/portal.css?v=20261208-reports-polish-v1",
     "css/reports.css?v=20261208-reports-filter-v2",
@@ -245,7 +245,7 @@ test("reports.js formats integer projections, normalizes branch filtering, debou
   const varianceFallback = api.buildInventoryReportRows([], [
     { branch: "Daet", product: "T-GASUL", entry_date: "2026-12-08", beginning_stock: 100, added_stock: 0, refill_stock: 0, full_in: 0, full_out: 0, sold: 20, defective: 0, actual_count: 75, safety_threshold: 20 },
   ], "All Branch");
-  assert.deepEqual(Array.from(varianceFallback.rows[0]), ["T-GASUL", "Daet", "IMS-20261208", "100", "0", "80", "75", "Shortage −5", "20", "Good"]);
+  assert.deepEqual(Array.from(varianceFallback.rows[0]), ["T-GASUL", "Daet", "IMS-20261208", "100", "0", "80", "75", "Shortage \u22125", "20", "Good"]);
 
   // Branch filter on IMS fallback normalizes aliases
   const filteredFallback = api.buildInventoryReportRows([], [

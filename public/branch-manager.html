@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <title>APUYA: DSS | Branch Manager</title>
-  <link rel="icon" href="assets/images/apuya-logo-dss.svg" type="image/svg+xml" />
+  <link rel="icon" href="assets/images/apuya-favicon.svg" type="image/svg+xml" sizes="any" />
 
   <!-- Shared Admin font -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -51,27 +51,27 @@
       <nav class="sidebar-nav" aria-label="Branch Manager navigation">
 
         <a href="#overview" class="nav-item active" data-section="overview">
-          <span class="nav-icon">▦</span>
+          <span class="nav-icon">Ã¢â€“Â¦</span>
           <span class="nav-label">Dashboard</span>
         </a>
 
         <a href="#inventory" class="nav-item" data-section="inventory">
-          <span class="nav-icon">▤</span>
+          <span class="nav-icon">Ã¢â€“Â¤</span>
           <span class="nav-label">Inventory Monitoring</span>
         </a>
 
         <a href="#tanks" class="nav-item" data-section="tanks">
-          <span class="nav-icon">♙</span>
+          <span class="nav-icon">Ã¢â„¢â„¢</span>
           <span class="nav-label">Tank Monitoring</span>
         </a>
 
         <a href="#transactions" class="nav-item" data-section="transactions">
-          <span class="nav-icon">⇄</span>
+          <span class="nav-icon">Ã¢â€¡â€ž</span>
           <span class="nav-label">Transactions</span>
         </a>
 
         <a href="#reports" class="nav-item" data-section="reports">
-          <span class="nav-icon">▥</span>
+          <span class="nav-icon">Ã¢â€“Â¥</span>
           <span class="nav-label">Branch Reports</span>
         </a>
 
@@ -101,7 +101,7 @@
           type="button"
           title="Log out"
         >
-          ↪
+          Ã¢â€ Âª
         </button>
       </div>
 
@@ -123,7 +123,7 @@
             aria-label="Toggle sidebar"
             aria-expanded="false"
           >
-            ☰
+            Ã¢ËœÂ°
           </button>
 
           <div>
@@ -150,7 +150,7 @@
               aria-controls="notificationPanel"
               aria-expanded="false"
             >
-              ♧
+              Ã¢â„¢Â§
               <span class="notification-badge" id="notificationCount">3</span>
             </button>
 
@@ -219,7 +219,7 @@
             aria-label="Refresh page"
             title="Refresh page"
           >
-            ↻
+            Ã¢â€ Â»
           </button>
 
         </div>
@@ -282,10 +282,10 @@
             <article class="kpi-card">
               <div class="kpi-top">
                 <span>Total Sales</span>
-                <span class="kpi-icon teal">₱</span>
+                <span class="kpi-icon teal">Ã¢â€šÂ±</span>
               </div>
 
-              <h3 id="totalSales">—</h3>
+              <h3 id="totalSales">Ã¢â‚¬â€</h3>
               <p>Current reporting period</p>
               <span class="kpi-footnote">Requires transaction data</span>
             </article>
@@ -293,10 +293,10 @@
             <article class="kpi-card">
               <div class="kpi-top">
                 <span>Inventory Items</span>
-                <span class="kpi-icon blue">▤</span>
+                <span class="kpi-icon blue">Ã¢â€“Â¤</span>
               </div>
 
-              <h3 id="inventoryCount">—</h3>
+              <h3 id="inventoryCount">Ã¢â‚¬â€</h3>
               <p>Items recorded for the branch</p>
               <span class="kpi-footnote">Requires inventory data</span>
             </article>
@@ -307,7 +307,7 @@
                 <span class="kpi-icon orange">!</span>
               </div>
 
-              <h3 id="lowStockCount">—</h3>
+              <h3 id="lowStockCount">Ã¢â‚¬â€</h3>
               <p>Items requiring review</p>
               <span class="kpi-footnote">Requires stock thresholds</span>
             </article>
@@ -315,10 +315,10 @@
             <article class="kpi-card">
               <div class="kpi-top">
                 <span>Pending Transactions</span>
-                <span class="kpi-icon purple">⇄</span>
+                <span class="kpi-icon purple">Ã¢â€¡â€ž</span>
               </div>
 
-              <h3 id="pendingTransactions">—</h3>
+              <h3 id="pendingTransactions">Ã¢â‚¬â€</h3>
               <p>Transactions awaiting review</p>
               <span class="kpi-footnote">Requires transaction data</span>
             </article>
@@ -349,19 +349,19 @@
                 <div class="stock-summary-row">
                   <span class="stock-dot good"></span>
                   <span>Available stock</span>
-                  <strong id="availableStockSummary">—</strong>
+                  <strong id="availableStockSummary">Ã¢â‚¬â€</strong>
                 </div>
 
                 <div class="stock-summary-row">
                   <span class="stock-dot warning"></span>
                   <span>Low stock</span>
-                  <strong id="lowStockSummary">—</strong>
+                  <strong id="lowStockSummary">Ã¢â‚¬â€</strong>
                 </div>
 
                 <div class="stock-summary-row">
                   <span class="stock-dot critical"></span>
                   <span>Out of stock</span>
-                  <strong id="outOfStockSummary">—</strong>
+                  <strong id="outOfStockSummary">Ã¢â‚¬â€</strong>
                 </div>
 
               </div>
@@ -389,10 +389,10 @@
               </div>
 
               <div class="tank-summary">
-                <div class="tank-illustration">▥</div>
+                <div class="tank-illustration">Ã¢â€“Â¥</div>
 
                 <div>
-                  <h3 id="tankCount">—</h3>
+                  <h3 id="tankCount">Ã¢â‚¬â€</h3>
                   <p>Registered branch tanks</p>
                   <small>
                     Tank levels require current readings from the system.
@@ -462,7 +462,7 @@
 
             <div class="toolbar">
               <div class="search-box">
-                <span>⌕</span>
+                <span>Ã¢Å’â€¢</span>
 
                 <input
                   type="search"
@@ -536,7 +536,7 @@
 
             <div class="toolbar">
               <div class="search-box">
-                <span>⌕</span>
+                <span>Ã¢Å’â€¢</span>
 
                 <input
                   type="search"
@@ -591,7 +591,7 @@
 
             <div class="toolbar">
               <div class="search-box">
-                <span>⌕</span>
+                <span>Ã¢Å’â€¢</span>
 
                 <input
                   type="search"
@@ -650,7 +650,7 @@
           <div class="report-grid">
 
             <article class="report-card">
-              <div class="report-icon">▤</div>
+              <div class="report-icon">Ã¢â€“Â¤</div>
               <h3>Inventory Report</h3>
               <p>Review recorded stock levels and inventory movement.</p>
 
@@ -664,7 +664,7 @@
             </article>
 
             <article class="report-card">
-              <div class="report-icon">▥</div>
+              <div class="report-icon">Ã¢â€“Â¥</div>
               <h3>Sales Report</h3>
               <p>Review sales totals for the authorized branch.</p>
 
@@ -678,7 +678,7 @@
             </article>
 
             <article class="report-card">
-              <div class="report-icon">♙</div>
+              <div class="report-icon">Ã¢â„¢â„¢</div>
               <h3>Tank Report</h3>
               <p>Review registered tanks and their recorded readings.</p>
 
@@ -729,7 +729,7 @@
                 data-modal-close
                 aria-label="Close inventory form"
               >
-                ×
+                Ãƒâ€”
               </button>
             </div>
 
@@ -804,7 +804,7 @@
                 data-modal-close
                 aria-label="Close tank form"
               >
-                ×
+                Ãƒâ€”
               </button>
             </div>
 
