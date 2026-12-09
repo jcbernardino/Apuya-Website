@@ -62,7 +62,7 @@ function makeNode(tag) {
 test("user-security.html adds favicon, updated cache-busters, search-empty markers, and 2 fullscreen buttons without title", () => {
   const html = fs.readFileSync(path.join(PUBLIC, "user-security.html"), "utf8");
 
-  assert.match(html, /<link rel="icon" href="assets\/images\/apuya-favicon\.svg"/);
+  assert.match(html, /<link rel="icon" href="assets\/images\/apuya-favicon\.png"/);
   for (const asset of [
     "css/portal.css?v=20261208-reports-polish-v1",
     "css/security.css?v=20261208-ui-polish-v1",

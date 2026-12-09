@@ -66,7 +66,7 @@ function makeNode(tag) {
 test("inventory-tanks.html removes hardcoded confidence chips, adds favicon, managed filters, and fullscreen buttons without title", () => {
   const html = fs.readFileSync(path.join(PUBLIC, "inventory-tanks.html"), "utf8");
 
-  assert.match(html, /<link rel="icon" href="assets\/images\/apuya-favicon\.svg"/);
+  assert.match(html, /<link rel="icon" href="assets\/images\/apuya-favicon\.png"/);
   assert.doesNotMatch(html, /Confidence:\s*Avg\s*87%/i);
   assert.ok(html.includes('id="invSummaryChip"'), "Missing #invSummaryChip");
   assert.ok(html.includes('id="tripSummaryChip"'), "Missing #tripSummaryChip");

@@ -66,7 +66,7 @@ function makeNode(tag) {
 test("reports-management.html adds favicon, updated cache-busters, managed filter containers, search-empty notes, and 3 fullscreen buttons without title", () => {
   const html = fs.readFileSync(path.join(PUBLIC, "reports-management.html"), "utf8");
 
-  assert.match(html, /<link rel="icon" href="assets\/images\/apuya-favicon\.svg"/);
+  assert.match(html, /<link rel="icon" href="assets\/images\/apuya-favicon\.png"/);
   for (const asset of [
     "css/portal.css?v=20261208-reports-polish-v1",
     "css/reports.css?v=20261208-reports-filter-v2",
