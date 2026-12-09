@@ -287,6 +287,7 @@
 @media (max-width:760px) {
   .ims-live-card .table-wrap { max-height:360px; }
   .ims-live-table { min-width:560px; }
+  .ims-sync-table-card .ims-table { min-width:520px; }
   .ims-live-footnote { padding:9px 10px; }
 }
 
