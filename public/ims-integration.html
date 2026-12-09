@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/portal.css?v=20261208-reports-polish-v1" />
   <link rel="stylesheet" href="css/inventory.css?v=20261208-ims-compact-v2" />
-  <link rel="stylesheet" href="css/ims-integration.css?v=20261207-ims-audit-v1" />
+  <link rel="stylesheet" href="css/ims-integration.css?v=20261209-layout-v1" />
   <link rel="stylesheet" href="css/filters.css?v=20261208-inline-toolbar-v2">
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -256,7 +256,7 @@
         <a href="profile.html"
    class="avatar profile-avatar-link"
    aria-label="Loading profile photo"
-   title="Loading profile photoÃ¢â‚¬Â¦"
+   title="Loading profile photo…"
    aria-busy="true"
    data-avatar-state="loading"><svg class="default-avatar-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="24" fill="#e2f7f5"></circle><circle cx="24" cy="17" r="7" fill="#168f88"></circle><path d="M8 44c1-8.5 7.2-14 16-14s15 5.5 16 14" fill="#168f88"></path></svg></a>
         <div class="user-meta">
@@ -331,7 +331,7 @@
         <section class="ims-kpi-grid" aria-label="IMS synchronization summary" data-feature="ims_sync">
           <article class="ims-kpi-card">
             <div class="ims-kpi-top"><span>LAST SYNCHRONIZATION</span><span class="ims-kpi-icon"><svg class="icon"><use href="#icon-calendar"/></svg></span></div>
-            <strong class="ims-kpi-value ims-kpi-date" id="imsLastSync">Ã¢â‚¬â€</strong>
+            <strong class="ims-kpi-value ims-kpi-date" id="imsLastSync">—</strong>
             <small id="imsLastSyncStatus">Awaiting first import</small>
             <div class="ims-kpi-foot"><span class="ims-kpi-dot teal"></span> Latest recorded batch</div>
           </article>
@@ -405,7 +405,7 @@
                     </tr>
                   </thead>
                   <tbody id="imsSyncBody" aria-busy="true">
-                    <tr><td colspan="5" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading synchronization historyÃ¢â‚¬Â¦</span></td></tr>
+                    <tr><td colspan="5" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading synchronization history…</span></td></tr>
                   </tbody>
                 </table>
                 <p class="empty-note" id="imsNoSyncMatch" data-search-empty hidden>No sync batches match your search or filters.</p>
@@ -413,10 +413,10 @@
             </section>
             <aside class="card ims-sync-side-card">
               <h3 class="card-title">Today's Sync Success Rate</h3>
-              <div class="ims-donut-large" id="imsRateDonutLarge" aria-hidden="true"><span id="imsRateLargeText">Ã¢â‚¬â€</span></div>
+              <div class="ims-donut-large" id="imsRateDonutLarge" aria-hidden="true"><span id="imsRateLargeText">—</span></div>
               <div class="ims-sync-legend">
-                <span><i class="ims-legend-dot green"></i>Successful Ã¢â‚¬â€ <strong id="imsTodaySuccessCount">0 syncs</strong></span>
-                <span><i class="ims-legend-dot red"></i>Failed Ã¢â‚¬â€ <strong id="imsTodayFailedCount">0 syncs</strong></span>
+                <span><i class="ims-legend-dot green"></i>Successful — <strong id="imsTodaySuccessCount">0 syncs</strong></span>
+                <span><i class="ims-legend-dot red"></i>Failed — <strong id="imsTodayFailedCount">0 syncs</strong></span>
               </div>
               <div class="ims-sync-side-foot">
                 <span>Latest synchronization</span><strong id="imsLastSyncStatusSide">Awaiting data</strong>
@@ -432,7 +432,7 @@
 
             </div>
             <div class="ims-head-actions">
-              <span class="ims-refresh-stamp"><strong id="imsLiveRecordCount">0</strong> records Ã‚Â· live updates</span>
+              <span class="ims-refresh-stamp"><strong id="imsLiveRecordCount">0</strong> records · live updates</span>
               <button
                 class="ims-view-btn"
                 id="imsLiveFullscreenBtn"
@@ -459,7 +459,7 @@
                   </tr>
                 </thead>
                 <tbody id="imsLiveRecordsBody" aria-busy="true">
-                  <tr><td colspan="4" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Connecting to IMS recordsÃ¢â‚¬Â¦</span></td></tr>
+                  <tr><td colspan="4" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Connecting to IMS records…</span></td></tr>
                 </tbody>
               </table>
               <p class="empty-note" id="imsNoLiveMatch" data-search-empty hidden>No live IMS records match your search or filters.</p>
@@ -486,7 +486,7 @@
             <div class="ims-validation-toolbar">
               <div>
                 <strong>Validation Records</strong>
-                <span class="ims-mini-label">Matched Ã‚Â· Mismatched Ã‚Â· Pending Ã‚Â· Reviewed</span>
+                <span class="ims-mini-label">Matched · Mismatched · Pending · Reviewed</span>
               </div>
               <div class="ims-card-actions">
                 <label class="ims-status-filter">
@@ -528,7 +528,7 @@
                   </tr>
                 </thead>
                 <tbody id="imsTransactionBody" aria-busy="true">
-                  <tr><td colspan="8" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading validation recordsÃ¢â‚¬Â¦</span></td></tr>
+                  <tr><td colspan="8" class="ims-empty"><span class="apuya-loading-message" role="status"><span class="apuya-loading-spinner" aria-hidden="true"></span>Loading validation records…</span></td></tr>
                 </tbody>
               </table>
               <p class="empty-note" id="imsNoValidation" data-search-empty hidden>No transaction records match your search or status filter.</p>
@@ -540,7 +540,7 @@
           <div class="ims-import-help-icon"><svg class="icon"><use href="#icon-report"/></svg></div>
           <div>
             <strong>CSV exchange format</strong>
-            <p>Import an IMS transaction CSV using Transaction ID, Branch, Transaction Date, Product, Quantity, and optional Cylinder Size and Total Amount. Import a DSS reference CSV with the same columns to run field-by-field validation. <a href="templates/ims-transaction-template.csv" download>IMS CSV template</a> Ã‚Â· <a href="templates/dss-reference-template.csv" download>DSS reference template</a>.</p>
+            <p>Import an IMS transaction CSV using Transaction ID, Branch, Transaction Date, Product, Quantity, and optional Cylinder Size and Total Amount. Import a DSS reference CSV with the same columns to run field-by-field validation. <a href="templates/ims-transaction-template.csv" download>IMS CSV template</a> · <a href="templates/dss-reference-template.csv" download>DSS reference template</a>.</p>
           </div>
           <button class="ims-text-btn" type="button" id="imsImportDssHelpBtn">Choose DSS file</button>
         </section>

@@ -1217,7 +1217,7 @@
       title: "Add Stock Record",
       note: "Save one record per product, branch and batch. Variance compares the physical tank count with the remaining quantity recorded by IMS; saving an existing batch updates its counts.",
       fields: stockFields(false),
-      values: { product: "11kg", branch: "", batchNumber: "", beginning: "", additional: "0", remaining: "", physicalCount: "", safety: "" },
+      values: { product: "11kg", branch: (Data.user && Data.user.branch) || "", batchNumber: "", beginning: "", additional: "0", remaining: "", physicalCount: "", safety: "" },
       confirmText: "Save Record",
       validate: (v) => validateBatchNumber(v, null, true),
       onSave: async (v) => {
@@ -1485,7 +1485,7 @@
         { key: "status", label: "Status", type: "select", options: Object.keys(TANK_STATUS).map((k) => ({ value: k, label: TANK_STATUS[k].label })) },
         { key: "location", label: "Location", type: "select", options: STOCK_BRANCHES, paged: true },
       ],
-      values: { id: "", size: "11kg", status: "full", location: "" },
+      values: { id: "", size: "11kg", status: "full", location: (Data.user && Data.user.branch) || "" },
       confirmText: "Add Tank",
       validate: (v) => {
         if (!/^[A-Za-z0-9-]{3,12}$/.test(v.id)) return "Tank ID must be 3 to 12 letters, numbers or dashes.";

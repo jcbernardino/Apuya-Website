@@ -84,6 +84,7 @@
 .ims-connection-pill.is-connected { background:#e7f9ef;color:#16834f; }
 .ims-connection-pill.is-error { background:#fff0f0;color:#b63838; }
 .ims-outline-btn {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
   min-height:33px;padding:0 12px;border:1px solid #9bd8d3;border-radius:5px;
   background:#fff;color:#087f78;font-family:inherit;font-size:10px;font-weight:600;cursor:pointer;
   transition:background .18s ease,border-color .18s ease;
@@ -140,7 +141,7 @@
 .ims-card-heading .card-title,.ims-sync-side-card .card-title { margin:0;color:#087a74;font-size:12px; }
 .ims-mini-label { color:#78928f;font-size:9px; }
 .ims-table { min-width:620px; }
-.ims-sync-table-card .ims-table { width:100%;min-width:620px;table-layout:fixed; }
+.ims-sync-table-card .ims-table { width:100%;min-width:0;table-layout:fixed; }
 .ims-sync-table-card .ims-table th:nth-child(1) { width:27%; }
 .ims-sync-table-card .ims-table th:nth-child(2) { width:22%; }
 .ims-sync-table-card .ims-table th:nth-child(3) { width:20%; }
