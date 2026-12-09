@@ -7,15 +7,26 @@
 window.Fleet = (function () {
   "use strict";
 
-  // Camarines Norte towns (approximate centers) used as From / To.
+  // Camarines Norte towns and Apuya branches (approximate centers) used as From / To.
   const PLACES = {
     "Daet": [14.1122, 122.9553],
+    "Magang": [14.1228, 122.9489],
+    "Alawihao": [14.1014, 122.9317],
     "Basud": [14.0667, 122.9667],
-    "Mercedes (Pambuhan)": [14.1094, 123.0114],
-    "Vinzons": [14.1719, 122.9067],
-    "Talisay": [14.1367, 122.9256],
-    "San Vicente": [14.0997, 122.9086],
+    "Batobalani": [14.2367, 122.7433],
+    "INC": [14.1180, 122.9502],
+    "JPANG": [14.2917, 122.6975],
     "Labo": [14.1547, 122.8275],
+    "Manguisoc": [14.0956, 123.0283],
+    "Mercedes Centro": [14.1094, 123.0114],
+    "Mercedes (Pambuhan)": [14.1094, 123.0114],
+    "Pambuhan": [14.0842, 123.0358],
+    "San Felipe": [14.0950, 122.9817],
+    "San Lorenzo Ruiz": [14.0631, 122.9114],
+    "San Roque": [14.1167, 123.0019],
+    "Talisay": [14.1367, 122.9256],
+    "Vinzons": [14.1719, 122.9067],
+    "San Vicente": [14.0997, 122.9086],
     "Paracale": [14.2833, 122.7833],
     "Jose Panganiban": [14.2917, 122.6975],
     "Capalonga": [14.3383, 122.4958],

@@ -1693,11 +1693,14 @@
 
   function addTrip() {
     if (!requireStockWriteAccess()) return;
+    const userBranch = String(Data.user && Data.user.branch || "").trim();
+    const matchedFrom = PLACE_NAMES.find((p) => normalizedBranchKey(p) === normalizedBranchKey(userBranch)) || "Daet";
+    const defaultTo = matchedFrom === "Daet" ? "Magang" : "Daet";
     openForm({
       title: "Add Trip",
       note: "The trip also appears on the map. Leave Empties returned blank if the trip has not come back yet.",
       fields: tripFields(),
-      values: { driver: "", type: "Truck", make: "", plate: "", from: "Daet", to: "Jose Panganiban", full: "", empties: "", timeIn: "", timeOut: "", status: "pending" },
+      values: { driver: "", type: "Truck", make: "", plate: "", from: matchedFrom, to: defaultTo, full: "", empties: "", timeIn: "", timeOut: "", status: "pending" },
       confirmText: "Add Trip",
       validate: (v) => validateTrip(v, null),
       onSave: async (v) => {
